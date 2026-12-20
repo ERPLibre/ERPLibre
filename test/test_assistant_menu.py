@@ -26,6 +26,10 @@ laisse des tours qui n'ont jamais eu lieu — durée nulle, comptes absents — 
 milieu de vrais, et rien ne les distingue à la relecture. Les deux sont donc
 détournés vers un dossier temporaire pour TOUT le fichier, par `setUpModule` :
 un correctif posé dans chaque aide ne protège que les tests déjà écrits.
+
+Le journal d'installation d'Apertus suit le même chemin : le menu le LIT dès
+qu'il ouvre l'état d'Apertus, et le journal réel de qui lance la suite
+déciderait sinon du moteur et du port que les tests voient.
 """
 
 from __future__ import annotations
@@ -34,19 +38,25 @@ import ast
 import collections
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from script.todo import todo as todo_module
+from script.todo import todo_telemetry as _telemetrie
+from script.todo import todo_prefs as _todo_prefs
+from script.todo.assistant import apertus_state as _apertus_state
 from script.todo.assistant import mesure as _mesure
 from script.todo.assistant import sessions as _sessions
 from script.todo.todo_i18n import t
 
-# Les DEUX écrivains que la boucle de conversation nourrit, détournés pour
-# tout le fichier. Chacun vise le dossier personnel de qui lance la suite —
-# le journal des mesures et les séances gardées — et un test qui les
-# oublierait y laisserait des tours qui n'ont jamais eu lieu, au milieu de
-# vrais. Les détourner ICI couvre aussi les tests qu'on écrira demain, là où
-# un correctif par aide ne couvre que ceux d'aujourd'hui.
+# Les écrivains que ces menus nourrissent, détournés pour tout le fichier.
+# Chacun vise le dossier personnel de qui lance la suite — le journal des
+# mesures, les séances gardées, l'état de l'installation d'Apertus et les
+# compteurs de navigation que chaque menu affiché incrémente — et un test
+# qui les oublierait y laisserait des tours ou des visites qui n'ont jamais
+# eu lieu, au milieu de vrais. Les détourner ICI couvre aussi les tests
+# qu'on écrira demain, là où un correctif par aide ne couvre que ceux
+# d'aujourd'hui.
 _ECRIVAINS = []
 
 
@@ -62,9 +72,19 @@ def setUpModule():
         mesure, racine=racine
     )
     _mesure.__dict__["_vrai_ecrire"] = _ECRIVAINS[2]
+    _ECRIVAINS.append(_apertus_state._path)
+    _apertus_state._path = lambda: Path(racine) / "apertus_install.json"
+    _ECRIVAINS.append(_telemetrie._path)
+    _telemetrie._path = lambda: Path(racine) / "todo_telemetry.json"
+    # Les préférences : l'installation d'Apertus retient où le moteur écoute.
+    _ECRIVAINS.append(_todo_prefs._path)
+    _todo_prefs._path = lambda: Path(racine) / "todo_prefs.json"
 
 
 def tearDownModule():
+    _todo_prefs._path = _ECRIVAINS[5]
+    _telemetrie._path = _ECRIVAINS[4]
+    _apertus_state._path = _ECRIVAINS[3]
     _mesure.ecrire = _ECRIVAINS[2]
     _sessions.BASE = _ECRIVAINS[1]
     _ECRIVAINS[0].cleanup()
@@ -113,6 +133,19 @@ def cles_de_traduction(chemin):
                 if valeur is not None:
                     cles.add(valeur)
     return cles
+
+
+class LesEcrivainsSontDetournes(unittest.TestCase):
+    """Chaque écrivain que setUpModule détourne vise bien le dossier
+    temporaire du fichier, et non le dossier personnel de qui lance la
+    suite."""
+
+    def test_les_compteurs_de_navigation_vont_dans_le_dossier_du_fichier(self):
+        """TODO._prompt_header appelle todo_telemetry.record() à chaque menu
+        affiché : sans détournement, chaque passage de la suite ajouterait
+        ses menus aux statistiques réelles de l'utilisateur."""
+        racine = Path(_ECRIVAINS[0].name)
+        self.assertEqual(racine, _telemetrie._path().parent)
 
 
 class Cablage(unittest.TestCase):
@@ -3661,7 +3694,7 @@ class LeDefautAnnonceEstCeluiQueDonneEntree(unittest.TestCase):
         return choix, invites[0]
 
     def test_enter_picks_the_starred_line_by_line_prompts(self):
-        for methode in ("_llm_ask_ui",):
+        for methode in ("_llm_ask_ui", "_apertus_ask_ui"):
             with self.subTest(methode=methode):
                 choix, invite = self._demander(methode)
                 self.assertEqual(choix, "cli")
@@ -3844,6 +3877,1411 @@ class InstallerUnHarnaisDepuisIA(unittest.TestCase):
 
         _, poses = self._sous_menu([str(len(reg.HARNAIS) + 1), "x", "0"])
         self.assertEqual([], poses)
+
+
+class LePortDApertus(unittest.TestCase):
+    """Le port que l'installation retient et note, puis que la vérification,
+    la conversation et la désinstallation relisent. Rien ne part vers une
+    cible : le lanceur de commandes est remplacé, et le journal vit dans le
+    dossier temporaire du module."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        self.state = self.todo._apertus_state()
+        self.state["moteur"], self.state["modele"] = "vllm", "8b-q4"
+
+    def _sonde(self, code, lignes):
+        import io
+        from contextlib import redirect_stdout
+
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                self.todo.execute,
+                "exec_command_live",
+                return_value=(code, lignes),
+            ) as lanceur,
+            redirect_stdout(sortie),
+        ):
+            port = self.todo._apertus_choisir_port("vllm", "8b-q4", self.state["cible"])
+        self.lanceur = lanceur
+        return port, sortie.getvalue()
+
+    def test_le_port_note_est_relu_pour_le_meme_moteur(self):
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8003)
+        self.assertEqual(8003, self.todo._apertus_port())
+
+    def test_un_journal_d_un_autre_moteur_rend_le_port_par_defaut(self):
+        _apertus_state.commencer("local", "llamacpp", "8b-q4", 9, port=8083)
+        self.assertEqual(8000, self.todo._apertus_port())
+
+    def test_un_journal_sans_port_rend_le_port_par_defaut(self):
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9)
+        self.assertEqual(8000, self.todo._apertus_port())
+
+    def test_la_sonde_retient_un_port_libre_et_le_dit(self):
+        port, sortie = self._sonde(0, ["8002"])
+        self.assertEqual(8002, port)
+        self.assertIn(
+            t("Port %s is taken on this target; %s will listen on %s.")
+            % (8000, "vLLM", 8002),
+            sortie,
+        )
+        self.assertIn("seq 8000", self.lanceur.call_args.args[0])
+
+    def test_notre_serveur_repris_n_est_pas_dit_port_pris(self):
+        """8000 est libre, notre serveur tourne sur 8003 : il est repris, et
+        rien n'annonce un conflit sur 8000."""
+        from script.todo.assistant import apertus as apt
+
+        port, sortie = self._sonde(0, [f"{apt.MARQUE_REPRIS}: 8003", "8003"])
+        self.assertEqual(8003, port)
+        self.assertIn(
+            t("%s already serves this model on port %s; it is reused.")
+            % ("vLLM", 8003),
+            sortie,
+        )
+        self.assertNotIn(
+            t("Port %s is taken on this target; %s will listen on %s.")
+            % (8000, "vLLM", 8003),
+            sortie,
+        )
+
+    def test_un_outil_manquant_garde_le_port_par_defaut_et_le_dit(self):
+        from script.todo.assistant import apertus as apt
+
+        port, sortie = self._sonde(2, [f"{apt.MARQUE_OUTIL}: curl"])
+        self.assertEqual(8000, port)
+        self.assertIn(
+            t("%s is missing on this target; the port is not probed, %s keeps %s.")
+            % ("curl", "vLLM", 8000),
+            sortie,
+        )
+
+    def test_sans_port_libre_l_installation_s_arrete(self):
+        port, sortie = self._sonde(1, ["apertus: no free port: 8000-8009"])
+        self.assertIsNone(port)
+        self.assertIn(
+            t("No free port from %s to %s on this target.") % (8000, 8009), sortie
+        )
+
+    def test_une_sonde_muette_rend_le_port_par_defaut(self):
+        port, _sortie = self._sonde(255, [])
+        self.assertEqual(8000, port)
+
+    def test_un_moteur_sans_port_en_argument_ne_sonde_rien(self):
+        with patch.object(self.todo.execute, "exec_command_live") as lanceur:
+            port = self.todo._apertus_choisir_port(
+                "ollama", "8b-q4", self.state["cible"]
+            )
+        self.assertEqual(11434, port)
+        lanceur.assert_not_called()
+
+    def test_la_desinstallation_vise_le_port_note(self):
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004)
+        lances = []
+        with (
+            patch.object(
+                self.todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande) or 0,
+            ),
+            patch("click.prompt", return_value=self.state["cible"]["label"]),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_desinstaller()
+        arrets = [c for c in lances if "pkill" in c]
+        self.assertEqual(1, len(arrets))
+        self.assertIn("--port 8004", arrets[0])
+
+    def test_l_installation_note_le_port_retenu(self):
+        from script.todo.assistant import apertus as apt
+
+        lances = []
+
+        def lancer(commande, **kw):
+            lances.append(commande)
+            if "seq 8000" in commande:
+                return 0, ["8001"]
+            # Les tests de complétion échouent : chaque étape se joue.
+            if "command -v" in commande or "grep -qF" in commande:
+                return 1, []
+            return 0, []
+
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value="o"),
+            patch.object(type(self.todo), "_apertus_ask_ui", return_value="cli"),
+            patch.object(
+                type(self.todo), "_apertus_ecoute", return_value=("127.0.0.1", "")
+            ),
+            patch.object(type(self.todo), "_apertus_verifier"),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_installer()
+        self.assertEqual(8001, _apertus_state.lire("local").get("port"))
+        self.assertEqual(
+            apt.MODELES["8b-q4"].reference["vllm"],
+            _apertus_state.lire("local").get("reference"),
+        )
+        service = [c for c in lances if "nohup vllm" in c]
+        self.assertEqual(1, len(service))
+        self.assertIn("--port 8001 ", service[0])
+
+
+class LesReservesDuBuildVllm(unittest.TestCase):
+    """Le build vLLM d'un modèle porte ses réserves en données — provenance
+    communautaire, génération de GPU exigée — et le menu les affiche sous
+    vLLM seulement : ligne du modèle du menu Apertus, liste des modèles et
+    plan. Rien ne part vers une cible."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        self.state = self.todo._apertus_state()
+
+    def _liste_des_modeles(self, moteur):
+        self.state["moteur"] = moteur
+        with (
+            patch("click.prompt", return_value="0") as question,
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_modele()
+        return question.call_args.args[0]
+
+    def _plan(self, moteur, modele):
+        import io
+        from contextlib import redirect_stdout
+
+        self.state["moteur"], self.state["modele"] = moteur, modele
+
+        def lancer(commande, **kw):
+            if "seq " in commande:
+                return 0, [str(self.todo._apertus_port())]
+            return 1, []
+
+        sortie = io.StringIO()
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value="n"),
+            patch.object(
+                type(self.todo), "_apertus_ecoute", return_value=("127.0.0.1", "")
+            ),
+            redirect_stdout(sortie),
+        ):
+            self.todo._apertus_installer()
+        return sortie.getvalue()
+
+    def _ligne(self, liste, cle, moteur):
+        """La ligne de la liste qui porte le modèle `cle`, choisie par son
+        nom sous ce moteur, que le catalogue donne."""
+        from script.todo.assistant import apertus as apt
+
+        nom = self.todo._apertus_nom(apt.MODELES[cle], moteur)
+        (ligne,) = [x for x in liste.splitlines() if f"{nom}  (" in x]
+        return ligne
+
+    def test_la_liste_des_modeles_signale_le_build_communautaire(self):
+        q4 = [t("community build"), t("native on NVIDIA %s") % "Blackwell"]
+        q8 = t("native from NVIDIA %s on") % "Ada/Hopper"
+        liste = self._liste_des_modeles("vllm")
+        ligne = self._ligne(liste, "8b-q4", "vllm")
+        self.assertIn("(NVFP4)", ligne)
+        for note in q4:
+            self.assertIn(note, ligne)
+        ligne = self._ligne(liste, "8b-q8", "vllm")
+        self.assertIn("(FP8)", ligne)
+        self.assertIn(q8, ligne)
+        self.assertNotIn(q4[0], ligne)
+        liste = self._liste_des_modeles("ollama")
+        self.assertIn("(Q4_K_M)", self._ligne(liste, "8b-q4", "ollama"))
+        for note in q4 + [q8]:
+            self.assertNotIn(note, liste)
+        liste = self._liste_des_modeles("mlx")
+        self.assertIn("(MLX INT4)", self._ligne(liste, "8b-q4", "mlx"))
+        ligne = self._ligne(liste, "mini-1.5b", "mlx")
+        self.assertIn(f"({t('distilled')}, MLX INT4)", ligne)
+
+    def test_le_menu_apertus_signale_le_build_sur_la_ligne_du_modele(self):
+        courtes = [t("community build"), t("native on NVIDIA %s") % "Blackwell"]
+        for moteur, attendu in (("vllm", True), ("llamacpp", False)):
+            self.state["moteur"], self.state["modele"] = moteur, "8b-q4"
+            with (
+                self.subTest(moteur=moteur),
+                patch.object(self.todo, "_apertus_label", return_value=""),
+                patch("click.prompt", return_value="0") as question,
+                patch("builtins.print"),
+            ):
+                self.todo._apertus_menu()
+                (ligne,) = [
+                    x
+                    for x in question.call_args.args[0].splitlines()
+                    if t("Model - full 8B, or distilled Mini") in x
+                ]
+                for note in courtes:
+                    self.assertEqual(attendu, note in ligne)
+                schema = "(NVFP4)" if attendu else "(Q4_K_M)"
+                self.assertIn(schema, ligne)
+
+    def test_le_plan_vllm_porte_les_reserves_du_build(self):
+        communautaire = t(
+            "Community build, published by neither the model's publisher nor a vendor."
+        )
+        gpu = (
+            t(
+                "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM"
+                " falls back by default to 16-bit activations if a weight-only"
+                " kernel runs there (Marlin: Turing or later)."
+            )
+            % "Blackwell"
+        )
+        gpu_suivants = (
+            t(
+                "Its native kernels need an NVIDIA %s GPU or newer; on an older"
+                " one, vLLM falls back by default to 16-bit activations if a"
+                " weight-only kernel runs there (Marlin: Turing or later)."
+            )
+            % "Ada/Hopper"
+        )
+        sortie = self._plan("vllm", "8b-q4")
+        self.assertIn(t("Cancelled."), sortie)
+        self.assertIn("🧠 Apertus 8B Instruct (NVFP4) —", sortie)
+        self.assertIn(communautaire, sortie)
+        self.assertIn(gpu, sortie)
+        sortie = self._plan("vllm", "8b-q8")
+        self.assertIn("🧠 Apertus 8B Instruct (FP8) —", sortie)
+        self.assertIn(gpu_suivants, sortie)
+        self.assertNotIn(communautaire, sortie)
+        self.assertNotIn(gpu, sortie)
+        sortie = self._plan("llamacpp", "8b-q4")
+        self.assertIn(t("Cancelled."), sortie)
+        self.assertIn("🧠 Apertus 8B Instruct (Q4_K_M) —", sortie)
+        for phrase in (communautaire, gpu, gpu_suivants):
+            self.assertNotIn(phrase, sortie)
+
+
+class LeJournalFaitFoi(unittest.TestCase):
+    """Le journal d'installation dit ce qui a été POSÉ sur une cible ; la
+    session ne dit que ce que le menu propose. Installer, reprendre et
+    désinstaller suivent le journal. Rien ne part vers une cible."""
+
+    def setUp(self):
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        return TODO()
+
+    def test_la_session_adopte_le_journal_a_son_ouverture(self):
+        _apertus_state.commencer("local", "vllm", "mini-1.5b", 9)
+        state = self._todo()._apertus_state()
+        self.assertEqual(("vllm", "mini-1.5b"), (state["moteur"], state["modele"]))
+
+    def test_un_journal_aux_cles_inconnues_laisse_la_session(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "moteur-invente", "8b-q4", 9)
+        state = self._todo()._apertus_state()
+        self.assertEqual(
+            (apt.MOTEUR_DEFAUT, apt.MODELE_DEFAUT), (state["moteur"], state["modele"])
+        )
+
+    def test_choisir_une_cible_adopte_son_journal(self):
+        from script.todo.assistant import discover as llm_disc
+
+        _apertus_state.commencer("atelier.invalid", "llamacpp", "70b-q4", 9)
+        todo = self._todo()
+        reponses = ["2", "atelier.invalid"]
+        with (
+            patch.object(llm_disc, "qemu_hosts", return_value=[]),
+            patch.object(llm_disc, "ssh_hosts", return_value=[]),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            todo._apertus_cible()
+        state = todo._apertus_state()
+        self.assertEqual("atelier.invalid", state["cible"]["destination"])
+        self.assertEqual(("llamacpp", "70b-q4"), (state["moteur"], state["modele"]))
+
+    def test_la_desinstallation_suit_le_journal_et_non_la_session(self):
+        from script.todo.assistant import apertus as apt
+
+        ref = apt.MODELES["8b-q4"].reference["vllm"]
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8004, reference=ref)
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "ollama", "mini-0.5b"
+        lances = []
+        with (
+            patch.object(
+                todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande) or 0,
+            ),
+            patch("click.prompt", return_value=state["cible"]["label"]),
+            patch("builtins.print"),
+        ):
+            todo._apertus_desinstaller()
+        self.assertEqual(1, len(lances))
+        self.assertFalse([c for c in lances if "ollama" in c], lances)
+        motif = apt.motif_service("vllm", ref, 8004)
+        self.assertIn(motif, lances[0])
+
+    def _desinstaller(self, todo, code=0, reponses=()):
+        """Désinstalle, chaque commande rendant `code`. La cible se retape
+        d'abord, puis viennent `reponses`. Rend (commandes, sortie)."""
+        import io
+        from contextlib import redirect_stdout
+
+        lances = []
+        file = [todo._apertus_state()["cible"]["label"], *reponses]
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                todo.execute,
+                "exec_command_live",
+                side_effect=lambda commande, **kw: lances.append(commande) or code,
+            ),
+            patch("click.prompt", side_effect=lambda *a, **kw: file.pop(0)),
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_desinstaller()
+        self.assertEqual([], file)
+        self.sortie = sortie.getvalue()
+        return lances
+
+    def test_une_desinstallation_en_echec_garde_le_journal(self):
+        """Cible injoignable : ssh sort 255. Le journal est la seule trace
+        du serveur qui tourne peut-être encore ; il reste, et ne s'efface
+        que sur un oui explicite."""
+        _apertus_state.commencer("local", "vllm", "8b-q4", 8, port=8001)
+        avant = _apertus_state.lire("local")
+        self._desinstaller(self._todo(), code=255, reponses=["n"])
+        self.assertEqual(avant, _apertus_state.lire("local"))
+        self.assertNotIn(t("Removed."), self.sortie)
+        self.assertIn(
+            t("The install record of this target is kept, so Uninstall can retry."),
+            self.sortie,
+        )
+        self._desinstaller(self._todo(), code=255, reponses=["o"])
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_sous_ollama_le_demon_ne_s_arrete_que_s_il_a_ete_lance(self):
+        """Un démon trouvé en marche sert peut-être d'autres modèles : seul
+        le modèle part. Lancé par l'installation, il s'arrête aussi."""
+        for lance, arret in ((False, False), (True, True)):
+            with self.subTest(service_lance=lance):
+                _apertus_state.commencer("local", "ollama", "8b-q4", 9)
+                _apertus_state.noter_tire("local")
+                if lance:
+                    _apertus_state.noter_service("local")
+                lances = self._desinstaller(self._todo())
+                self.assertIn("ollama rm", lances[0])
+                self.assertEqual(
+                    arret, any("systemctl" in c or "pkill" in c for c in lances)
+                )
+                self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_le_rendu_texte_note_le_service_qu_il_lance(self):
+        """Le service qui répondait déjà est sauté, et n'est pas noté ;
+        celui que l'étape lance l'est. Une étape de service sortie en
+        erreur rend la note d'avant : elle n'a rien démarré qu'une
+        désinstallation doive arrêter. Sous Ollama, l'installation du moteur
+        compte aussi : l'installateur amont démarre le démon, et l'étape de
+        service se saute ensuite."""
+        from script.todo.assistant import apertus as apt
+
+        cible = {"kind": "local", "destination": ""}
+        liste = apt.etapes("ollama", "8b-q4", cible)
+        service = [e for e in liste if e.cle == "service"][0]
+        paquet = [e for e in liste if e.cle == "paquet"][0]
+        cas = ((0, 0, 1, False), (0, 1, 1, False), (0, 1, 0, True), (1, 0, 1, True))
+        for present, deja, code_service, attendu in cas:
+            with self.subTest(
+                moteur_present=present == 0,
+                service_actif=deja == 0,
+                service_reussi=code_service == 0,
+            ):
+                # Sans l'oubli, le champ survivrait d'un cas au suivant.
+                _apertus_state.oublier("local")
+                _apertus_state.commencer("local", "ollama", "8b-q4", len(liste))
+
+                def lancer(commande, **kw):
+                    # Le service échoue ; les autres tests de complétion
+                    # échouent, leurs étapes passent.
+                    if commande == service.deja_fait:
+                        return deja, []
+                    if commande == paquet.deja_fait:
+                        return present, []
+                    if commande == service.commande:
+                        return code_service, []
+                    return (1 if commande in faits else 0), []
+
+                faits = {e.deja_fait for e in liste if e.deja_fait}
+
+                todo = self._todo()
+                with (
+                    patch.object(todo.execute, "exec_command_live", side_effect=lancer),
+                    patch("builtins.print"),
+                ):
+                    todo._apertus_jouer(liste, "local", 1, "ollama")
+                self.assertEqual(
+                    attendu, _apertus_state.lire("local").get("service_lance")
+                )
+
+    def test_tout_recommencer_puis_renoncer_garde_le_journal(self):
+        """Le journal d'une tentative interrompue ne s'efface pas avant la
+        confirmation : renoncer au plan laisse la trace de ce qu'elle a
+        lancé."""
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 8, port=8003)
+        _apertus_state.noter_service("local")
+        _apertus_state.avancer("local", 5)
+        _apertus_state.noter_echec("local", "tirer", "tirer", 1, "")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        with (
+            patch.object(todo.execute, "exec_command_live", return_value=(0, ["8003"])),
+            patch.object(TODO, "_apertus_reprise", return_value=1),
+            patch("click.prompt", return_value="n"),
+            patch("builtins.print"),
+        ):
+            todo._apertus_installer()
+        self.assertEqual(avant, _apertus_state.lire("local"))
+
+    def test_une_installation_posee_bloque_un_autre_moteur(self):
+        """Le journal ne tient qu'une installation par cible : en ouvrir une
+        autre ferait perdre à Désinstaller le serveur qui tourne."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 8, port=8000)
+        _apertus_state.terminer("local")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "llamacpp", "8b-q4"
+        sortie = io.StringIO()
+        with (
+            patch.object(todo.execute, "exec_command_live") as lanceur,
+            patch("click.prompt") as question,
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        lanceur.assert_not_called()
+        question.assert_not_called()
+        self.assertIn(
+            t(
+                "This target already has %s with %s; uninstall it before"
+                " installing another engine or model."
+            )
+            % ("vLLM", todo._apertus_nom(apt.MODELES["8b-q4"], "vllm")),
+            sortie.getvalue(),
+        )
+        self.assertEqual(avant, _apertus_state.lire("local"))
+
+    def test_un_ecran_ferme_en_route_laisse_une_reprise(self):
+        """L'écran plein fermé après deux étapes : la troisième est notée
+        interrompue, rien n'est dit installé, et ni la vérification ni le
+        message de succès ne suivent."""
+        from script.todo import apertus_form, textual_setup
+        from script.todo.assistant import apertus as apt
+
+        def ferme_en_route(liste, depart, on_step=None, on_launch=None):
+            on_step(1, liste[0].cle, 0, "", 0, False)
+            on_step(2, liste[1].cle, 0, "", 0, True)
+            return None
+
+        todo = self._todo()
+        verifier = []
+        with (
+            patch.object(
+                todo.execute, "exec_command_live", return_value=(0, ["11434"])
+            ),
+            patch("click.prompt", return_value="o"),
+            patch.object(type(todo), "_apertus_ask_ui", return_value="tui"),
+            patch.object(
+                type(todo), "_apertus_verifier", side_effect=lambda: verifier.append(1)
+            ),
+            patch.object(textual_setup, "ensure", return_value=True),
+            patch.object(apertus_form, "run_apertus_progress", ferme_en_route),
+            patch("builtins.print"),
+        ):
+            todo._apertus_installer()
+        liste = apt.etapes("ollama", "8b-q4", {"kind": "local"})
+        etat = _apertus_state.lire("local")
+        self.assertEqual(liste[2].cle, etat["etape_echouee"])
+        self.assertEqual(2, etat["etape_faite"])
+        self.assertFalse(etat.get("fin"))
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+        self.assertEqual([], verifier)
+
+    def test_la_desinstallation_arrete_la_reference_notee(self):
+        """Le catalogue a changé de build depuis le lancement : l'arrêt vise
+        ce qui tourne, et non ce que le catalogue nomme aujourd'hui."""
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer(
+            "local", "vllm", "8b-q4", 9, port=8000, reference="modele-invente/lance"
+        )
+        lances = self._desinstaller(self._todo())
+        self.assertIn(
+            apt.motif_service("vllm", "modele-invente/lance", 8000), lances[0]
+        )
+        catalogue = apt.MODELES["8b-q4"].reference["vllm"]
+        self.assertNotIn(catalogue, lances[0])
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_un_journal_sans_reference_arrete_les_poids_pleins_du_8b(self):
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q8", 9)
+        lances = self._desinstaller(self._todo())
+        depot = apt.MODELES["8b-q8"].depot
+        self.assertIn(apt.motif_service("vllm", depot, 8000), lances[0])
+
+    def test_un_autre_build_pose_bloque_l_installation(self):
+        """Reprendre tirerait le nouveau build à côté de l'ancien ;
+        recommencer effacerait la seule trace de celui qui tourne."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8000)
+        _apertus_state.avancer("local", 6)
+        _apertus_state.noter_echec("local", "tirer", "tirer", 1, "")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        sortie = io.StringIO()
+        with (
+            patch.object(todo.execute, "exec_command_live") as lanceur,
+            patch("click.prompt") as question,
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        lanceur.assert_not_called()
+        question.assert_not_called()
+        modele = apt.MODELES["8b-q4"]
+        self.assertIn(
+            t(
+                "This target serves %s, which the catalogue no longer names"
+                " for this model; remove it before installing %s."
+            )
+            % (modele.depot, modele.reference["vllm"]),
+            sortie.getvalue(),
+        )
+        self.assertEqual(avant, _apertus_state.lire("local"))
+
+    def test_une_reprise_d_un_autre_moteur_repart_du_debut(self):
+        """Le rang noté pour vLLM ne désigne pas la même étape sous Ollama :
+        l'écran de reprise ne s'ouvre pas, et la tentative repart à neuf."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8001)
+        _apertus_state.avancer("local", 4)
+        _apertus_state.noter_echec("local", "version", "version", 1, "trop ancien")
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "ollama", "mini-0.5b"
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                todo.execute, "exec_command_live", return_value=(0, [])
+            ) as lanceur,
+            patch.object(TODO, "_apertus_reprise") as reprise,
+            patch("click.prompt", return_value="n"),
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        reprise.assert_not_called()
+        lanceur.assert_not_called()
+        self.assertIn(
+            t(
+                "The interrupted install on this target used %s and %s;"
+                " this one starts over."
+            )
+            % ("vllm", "8b-q4"),
+            sortie.getvalue(),
+        )
+        self.assertIn("1. atteindre", sortie.getvalue())
+
+
+class LaMemoireGpuDeVllm(unittest.TestCase):
+    """La part de mémoire GPU de vLLM : demandée au choix du moteur, notée
+    au journal, reprise avec lui. Rien n'est passé tant qu'elle est vide."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+
+    def _choisir_vllm(self, *reponses):
+        from script.todo.assistant import apertus as apt
+
+        rang = str(list(apt.MOTEURS).index("vllm") + 1)
+        file = [rang, *reponses]
+        sortie = []
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: file.pop(0)),
+            patch("builtins.print", side_effect=lambda *a, **kw: sortie.append(a)),
+        ):
+            self.todo._apertus_moteur()
+        self.assertEqual([], file)
+        return " ".join(str(x) for ligne in sortie for x in ligne)
+
+    def test_la_session_part_sans_part_fixee(self):
+        self.assertIsNone(self.todo._apertus_state()["gpu"])
+
+    def test_choisir_vllm_demande_la_part(self):
+        self._choisir_vllm("0.6")
+        state = self.todo._apertus_state()
+        self.assertEqual(("vllm", 0.6), (state["moteur"], state["gpu"]))
+        self.assertEqual(", GPU 0.6", self.todo._apertus_gpu_suffixe())
+
+    def test_une_part_hors_bornes_est_refusee(self):
+        self._choisir_vllm("0.6")
+        dit = self._choisir_vllm("1.5")
+        self.assertIn(t("A fraction above 0 and at most 1, such as 0.5."), dit)
+        self.assertEqual(0.6, self.todo._apertus_state()["gpu"])
+
+    def test_un_tiret_revient_au_defaut_de_vllm(self):
+        self._choisir_vllm("0.6")
+        self._choisir_vllm("-")
+        self.assertIsNone(self.todo._apertus_state()["gpu"])
+        self.assertEqual("", self.todo._apertus_gpu_suffixe())
+
+    def test_la_part_notee_est_reprise_avec_le_journal(self):
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer("local", "vllm", "8b-q4", 9, port=8000, gpu=0.4)
+        self.assertEqual(0.4, TODO()._apertus_state()["gpu"])
+        _apertus_state.ecrire("local", gpu="illisible")
+        self.assertIsNone(TODO()._apertus_state()["gpu"])
+
+    def test_l_installation_passe_et_note_la_part(self):
+        state = self.todo._apertus_state()
+        state["moteur"], state["gpu"] = "vllm", 0.7
+        lances = []
+
+        def lancer(commande, **kw):
+            lances.append(commande)
+            if "seq 8000" in commande:
+                return 0, ["8000"]
+            if "command -v" in commande or "grep -qF" in commande:
+                return 1, []
+            return 0, []
+
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value="o"),
+            patch.object(type(self.todo), "_apertus_ask_ui", return_value="cli"),
+            patch.object(
+                type(self.todo), "_apertus_ecoute", return_value=("127.0.0.1", "")
+            ),
+            patch.object(type(self.todo), "_apertus_verifier"),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_installer()
+        self.assertEqual(0.7, _apertus_state.lire("local").get("gpu"))
+        (service,) = [c for c in lances if "nohup vllm" in c]
+        self.assertIn("--gpu-memory-utilization 0.7", service)
+
+
+class LesGardesDuJournal(unittest.TestCase):
+    """Ce que le journal garde d'une installation coupée, refusée ou
+    reprise. Rien ne part vers une cible : les commandes sont simulées."""
+
+    def setUp(self):
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        return TODO()
+
+    def _tui(self, jouer):
+        """`_apertus_jouer_tui` sur Ollama, l'écran plein remplacé par
+        `jouer(liste, depart, on_step, on_launch)` ; rend (liste, rang)."""
+        from script.todo import apertus_form, textual_setup
+        from script.todo.assistant import apertus as apt
+
+        liste = apt.etapes("ollama", "8b-q4", {"kind": "local", "destination": ""})
+        _apertus_state.commencer("local", "ollama", "8b-q4", len(liste))
+        todo = self._todo()
+        with (
+            patch.object(textual_setup, "ensure", return_value=True),
+            patch.object(
+                apertus_form,
+                "run_apertus_progress",
+                side_effect=lambda l, d, on_step=None, on_launch=None: jouer(
+                    l, d, on_step, on_launch
+                ),
+            ),
+            patch.object(todo.execute, "exec_command_live", return_value=(1, [])),
+            patch("builtins.print"),
+        ):
+            rang = todo._apertus_jouer_tui(liste, "local", 1, "ollama")
+        return liste, rang
+
+    def test_l_ecran_ferme_apres_une_etape_ne_marque_pas_la_suivante(self):
+        """« q » laisse l'étape en cours finir : celle d'après n'a jamais
+        tourné, et ne se note ni tirée ni lancée."""
+
+        def jouer(liste, depart, on_step, on_launch):
+            for rang, etape in enumerate(liste[:6], 1):
+                on_step(rang, etape.cle, 0, "", 0, True)
+            return None
+
+        liste, rang = self._tui(jouer)
+        self.assertEqual("tirer", liste[rang - 1].cle)
+        etat = _apertus_state.lire("local")
+        self.assertFalse(etat.get("modele_tire"))
+        self.assertFalse(etat.get("service_lance"))
+        self.assertEqual("tirer", etat["etape_echouee"])
+
+    def test_un_ctrl_c_pendant_l_ecran_garde_ce_que_l_etape_a_pu_poser(self):
+        """Lancé, le téléchargement a pu tirer le modèle : la marque posée
+        au lancement reste, et ce que le fil note après l'interruption ne
+        l'efface pas."""
+        tard = {}
+
+        def jouer(liste, depart, on_step, on_launch):
+            for rang, etape in enumerate(liste[:6], 1):
+                on_step(rang, etape.cle, 0, "", 0, True)
+            on_launch(7, "tirer")
+            tard["note"] = on_step
+            raise KeyboardInterrupt
+
+        liste, rang = self._tui(jouer)
+        self.assertEqual(7, rang)
+        tard["note"](7, "tirer", -2, "", 0, False)
+        etat = _apertus_state.lire("local")
+        self.assertTrue(etat["modele_tire"])
+        self.assertEqual("tirer", etat["etape_echouee"])
+
+    def test_un_installateur_en_echec_qui_a_lance_le_demon_reste_note(self):
+        """L'installateur d'Ollama démarre son unité en sortant, même en
+        erreur : le démon qui répond après l'échec est le sien, et la
+        désinstallation doit l'arrêter. Sans démon, la marque d'avant
+        revient."""
+        from script.todo.assistant import apertus as apt
+
+        liste = apt.etapes("ollama", "8b-q4", {"kind": "local", "destination": ""})
+        paquet = [e for e in liste if e.cle == "paquet"][0]
+        service = [e for e in liste if e.cle == "service"][0]
+        for repond, attendu in ((0, True), (1, False)):
+            with self.subTest(demon_apres_echec=repond == 0):
+                _apertus_state.oublier("local")
+                _apertus_state.commencer("local", "ollama", "8b-q4", len(liste))
+
+                def lancer(commande, **kw):
+                    if commande == paquet.commande:
+                        return 1, []
+                    if commande == service.deja_fait:
+                        return repond, []
+                    return (1 if commande in faits else 0), []
+
+                faits = {e.deja_fait for e in liste if e.deja_fait}
+                todo = self._todo()
+                with (
+                    patch.object(todo.execute, "exec_command_live", side_effect=lancer),
+                    patch("builtins.print"),
+                ):
+                    todo._apertus_jouer(liste, "local", 1, "ollama")
+                self.assertEqual(
+                    attendu, bool(_apertus_state.lire("local").get("service_lance"))
+                )
+
+    def test_desinstaller_dit_que_le_modele_non_tire_reste(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import apertus as apt
+
+        reference = apt.MODELES["8b-q4"].reference["ollama"]
+        _apertus_state.commencer("local", "ollama", "8b-q4", 9, reference=reference)
+        todo = self._todo()
+        sortie = io.StringIO()
+        with (
+            patch("click.prompt", return_value="pas-la-cible"),
+            patch.object(todo.execute, "exec_command_live") as lancer,
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_desinstaller()
+        lancer.assert_not_called()
+        phrase = t(
+            "%s stays: this install record does not say it pulled it;"
+            " ollama rm %s removes it."
+        )
+        self.assertIn(phrase % (reference, reference), sortie.getvalue())
+
+    def test_l_etiquette_d_un_journal_illisible_compte_zero(self):
+        _apertus_state.ecrire(
+            "local", moteur="vllm", etape_faite="3", etape_echouee="tirer"
+        )
+        todo = self._todo()
+        self.assertNotIn("None", todo._apertus_label())
+
+    def test_un_ctrl_c_pendant_une_etape_note_l_interruption(self):
+        """Un Ctrl+C pendant une étape ne ferme pas le CLI : l'étape coupée
+        est notée interrompue, et la reprise se propose à partir d'elle."""
+        from script.todo.assistant import apertus as apt
+
+        liste = apt.etapes("vllm", "8b-q4", {"kind": "local", "destination": ""})
+        _apertus_state.commencer("local", "vllm", "8b-q4", len(liste), port=8000)
+        appels = []
+
+        def lancer(commande, **kw):
+            appels.append(commande)
+            if commande == liste[2].commande:
+                raise KeyboardInterrupt
+            return 1 if commande in faits else 0, []
+
+        faits = {e.deja_fait for e in liste if e.deja_fait}
+        todo = self._todo()
+        with (
+            patch.object(todo.execute, "exec_command_live", side_effect=lancer),
+            patch("builtins.print"),
+        ):
+            rang = todo._apertus_jouer(liste, "local", 1, "vllm")
+        self.assertEqual(3, rang)
+        etat = _apertus_state.lire("local")
+        self.assertEqual(liste[2].cle, etat["etape_echouee"])
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+
+    def test_le_modele_ollama_n_est_note_tire_que_si_l_etape_tourne(self):
+        """Un modèle déjà là fait sauter le téléchargement : il n'est pas
+        noté, et la désinstallation ne le retirera pas. Tiré par l'étape,
+        il l'est ; une étape en échec rend la note d'avant."""
+        from script.todo.assistant import apertus as apt
+
+        cible = {"kind": "local", "destination": ""}
+        liste = apt.etapes("ollama", "8b-q4", cible)
+        tirer = [e for e in liste if e.cle == "tirer"][0]
+        for present, code, attendu in ((0, 0, False), (1, 0, True), (1, 1, False)):
+            with self.subTest(modele_present=present == 0, tirage_reussi=code == 0):
+                _apertus_state.oublier("local")
+                _apertus_state.commencer("local", "ollama", "8b-q4", len(liste))
+
+                def lancer(commande, **kw):
+                    if commande == tirer.deja_fait:
+                        return present, []
+                    if commande == tirer.commande:
+                        return code, []
+                    return (1 if commande in faits else 0), []
+
+                faits = {e.deja_fait for e in liste if e.deja_fait}
+                todo = self._todo()
+                with (
+                    patch.object(todo.execute, "exec_command_live", side_effect=lancer),
+                    patch("builtins.print"),
+                ):
+                    todo._apertus_jouer(liste, "local", 1, "ollama")
+                self.assertEqual(
+                    attendu, bool(_apertus_state.lire("local").get("modele_tire"))
+                )
+
+    def test_reprendre_puis_renoncer_garde_l_echec(self):
+        """La reprise ne touche au journal qu'après le oui : renoncer au
+        plan garde l'étape en échec et son erreur, et la reprise se
+        propose encore."""
+        avant, reprise, invite = self._reprendre_puis(ui=None, reponse="n")
+        reprise.assert_called_once()
+        invite.assert_called_once()
+        self.assertEqual(avant, _apertus_state.lire("local"))
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+
+    def test_un_ctrl_c_au_choix_du_rendu_garde_l_echec(self):
+        """Le choix du rendu est la dernière question, et passe avant toute
+        écriture : un Ctrl+C à cette invite ne ferme pas le CLI et laisse
+        la reprise se proposer."""
+        avant, _, _ = self._reprendre_puis(ui=KeyboardInterrupt, reponse="o")
+        self.assertEqual(avant, _apertus_state.lire("local"))
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+
+    def _reprendre_puis(self, ui, reponse):
+        """Une installation vLLM en échec à l'étape 6, reprise sur cette
+        machine ; rend (journal d'avant, reprise simulée, invite du plan).
+        `ui` est ce que lève la question du rendu, None pour ne pas
+        l'atteindre."""
+        from script.todo import todo_prefs
+        from script.todo.assistant import apertus as apt
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer(
+            "local",
+            "vllm",
+            "8b-q4",
+            8,
+            port=8003,
+            reference=apt.MODELES["8b-q4"].reference["vllm"],
+        )
+        _apertus_state.avancer("local", 5)
+        _apertus_state.noter_echec("local", "tirer", "tirer", 1, "sortie")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "vllm", "8b-q4"
+        with (
+            patch.object(TODO, "_apertus_reprise", return_value=6) as reprise,
+            patch("click.prompt", return_value=reponse) as invite,
+            patch.object(todo_prefs, "get", return_value="ask"),
+            patch("builtins.input", side_effect=ui or AssertionError),
+            patch.object(TODO, "_apertus_jouer") as jouer,
+            patch("builtins.print"),
+        ):
+            todo._apertus_installer()
+        jouer.assert_not_called()
+        return avant, reprise, invite
+
+    def test_une_installation_posee_garde_son_ecoute_sans_la_sonde(self):
+        """LocalAI ne reçoit pas de port, une cible sans pgrep ne se sonde
+        pas : la sonde ne voit pas toujours notre serveur. Le journal, qui
+        dit qu'il a pu être lancé, suffit à garder son écoute."""
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer(
+            "local",
+            "localai",
+            "8b-q4",
+            8,
+            port=8080,
+            reference=apt.MODELES["8b-q4"].reference["localai"],
+            ecoute="0.0.0.0",
+            cle="",
+        )
+        _apertus_state.terminer("local")
+        ecoute, sortie = self._installer_sur_serveur_repris(
+            moteur="localai", sonde=(8080, False)
+        )
+        ecoute.assert_not_called()
+        self.assertIn("0.0.0.0:8080", sortie)
+
+    def test_une_installation_coupee_avant_le_service_redemande_l_ecoute(self):
+        _apertus_state.commencer("local", "localai", "8b-q4", 8, ecoute="0.0.0.0")
+        ecoute, _ = self._installer_sur_serveur_repris(
+            moteur="localai", sonde=(8080, False)
+        )
+        ecoute.assert_called_once()
+
+    def _installer_sur_serveur_repris(self, moteur="vllm", sonde=(8003, True)):
+        """Installe pendant que la sonde rend `sonde` — par défaut, notre
+        serveur repris sur 8003 ; rend (questions d'écoute posées, sortie)."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = moteur, "8b-q4"
+        with (
+            patch.object(TODO, "_apertus_sonder_port", return_value=sonde),
+            patch.object(TODO, "_apertus_ecoute", return_value=None) as ecoute,
+            patch("click.prompt", return_value="n"),
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        return ecoute, sortie.getvalue()
+
+    def test_un_serveur_repris_garde_l_ecoute_que_note_le_journal(self):
+        """Notre serveur tourne déjà : l'étape de service se sautera, et
+        une autre écoute ne serait notée qu'au journal. La question n'est
+        pas posée ; le plan montre l'écoute et la clé notées."""
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer(
+            "local",
+            "vllm",
+            "8b-q4",
+            8,
+            port=8003,
+            reference=apt.MODELES["8b-q4"].reference["vllm"],
+            ecoute="0.0.0.0",
+            cle="",
+        )
+        _apertus_state.terminer("local")
+        ecoute, sortie = self._installer_sur_serveur_repris()
+        ecoute.assert_not_called()
+        self.assertIn("0.0.0.0:8003", sortie)
+        self.assertIn(
+            t(
+                "This install keeps where the engine listens and its key;"
+                " uninstall it to change them."
+            ),
+            sortie,
+        )
+
+    def test_un_serveur_repris_sans_journal_est_refuse(self):
+        """Un serveur de ce modèle tourne sans que le journal décrive son
+        lancement : rien ne dit où il écoute ni quelle clé il lit. Rien ne
+        s'installe par-dessus."""
+        ecoute, sortie = self._installer_sur_serveur_repris()
+        ecoute.assert_not_called()
+        phrase = t(
+            "%s already runs this model on port %s, launched outside"
+            " this install record; stop it before installing here."
+        )
+        self.assertIn(phrase % ("vLLM", 8003), sortie)
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_un_journal_inconnu_ne_se_desinstalle_pas(self):
+        """Un journal d'une autre version nomme ce que celle-ci ne sait pas
+        défaire : rien ne part, et le journal reste."""
+        _apertus_state.commencer("local", "moteur-invente", "8b-q4", 9)
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        with (
+            patch.object(todo.execute, "exec_command_live") as lancer,
+            patch("click.prompt") as demander,
+            patch("builtins.print"),
+        ):
+            todo._apertus_desinstaller()
+        lancer.assert_not_called()
+        demander.assert_not_called()
+        self.assertEqual(avant, _apertus_state.lire("local"))
+
+    def test_une_vm_se_retrouve_par_son_nom_et_non_par_son_bail(self):
+        from script.todo.todo import TODO
+
+        vm = {"kind": "ssh", "destination": "192.0.2.5", "journal": "qemu:vm-a"}
+        self.assertEqual("qemu:vm-a", TODO._apertus_cle(vm))
+        hote = {"kind": "ssh", "destination": "atelier.invalid"}
+        self.assertEqual("atelier.invalid", TODO._apertus_cle(hote))
+
+
+class LeDiagnosticApertus(unittest.TestCase):
+    """Les marques fixes qu'impriment le service et l'attente du modèle sur
+    la cible deviennent une phrase traduite dans le rendu texte."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        self.todo = TODO()
+
+    def _etape(self, cle):
+        from script.todo.assistant import apertus as apt
+
+        return apt.Etape(cle=cle, label=cle, commande="true")
+
+    def test_un_moteur_mort_au_demarrage_nomme_son_journal(self):
+        from script.todo.assistant import apertus as apt
+
+        texte = f"{apt.MARQUE_MORT}: 8000\nCUDA out of memory"
+        dit = self.todo._apertus_diagnostic(self._etape("tirer"), "vllm", texte)
+        self.assertEqual(
+            t("%s stopped while starting; the end of %s says why.")
+            % ("vLLM", "~/.apertus-vllm.log"),
+            dit,
+        )
+
+    def test_un_port_tenu_par_un_autre_modele_le_dit(self):
+        from script.todo.assistant import apertus as apt
+
+        for cle in ("service", "tirer"):
+            with self.subTest(etape=cle):
+                marque = f"{apt.MARQUE_PORT_PRIS}: 8003, not modele-invente/attendu"
+                texte = f"{marque}\n{{}}"
+                dit = self.todo._apertus_diagnostic(self._etape(cle), "vllm", texte)
+                self.assertEqual(
+                    t("Port %s already serves another model, not %s.")
+                    % ("8003", "modele-invente/attendu"),
+                    dit,
+                )
+
+    def test_une_sortie_sans_marque_ne_dit_rien_de_plus(self):
+        dit = self.todo._apertus_diagnostic(self._etape("tirer"), "vllm", "rien")
+        self.assertEqual("", dit)
+
+
+class DiscuterAvecApertus(unittest.TestCase):
+    """Assistant › IA › Apertus › Discuter : Apertus, et nul autre serveur.
+
+    Rien ne part sur le réseau : la sonde, l'empreinte, le registre, la
+    conversation et l'installation sont remplacés, et seul ce qu'ils
+    reçoivent est lu. Le serveur courant de départ est un AUTRE logiciel :
+    la conversation ne lui parle jamais.
+    """
+
+    def setUp(self):
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        self.apt = apt
+        self.todo = TODO()
+        self.ref_8b = apt.MODELES["8b-q4"].reference["ollama"]
+        self.ref_mini = apt.MODELES["mini-1.5b"].reference["ollama"]
+        self.autre = llm_servers.Server(
+            handle="server-1",
+            label="exo",
+            host="127.0.0.1",
+            port=52415,
+            software="exo",
+            model="un-autre-modele",
+            hosting="loopback",
+            secret_ref="",
+        )
+        self.todo._llm_state()["serveur"] = self.autre
+        self.parle_a = []
+
+    def _discuter(self, sondes, modeles=(), reponses=(), connus=()):
+        """Lance l'entrée ; rend la sortie. `sondes` : corps rendus tour à tour."""
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        sondes = list(sondes)
+        reponses = list(reponses)
+        self.invites = []
+
+        def repondre(invite, *a, **kw):
+            self.invites.append(invite)
+            return reponses.pop(0)
+
+        def conversation(moi):
+            self.parle_a.append(moi._llm_state()["serveur"])
+
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect", side_effect=lambda *a, **kw: sondes.pop(0)),
+            patch.object(
+                llm_fp,
+                "identify",
+                return_value=SimpleNamespace(software="ollama", models=tuple(modeles)),
+            ),
+            patch.object(llm_servers, "load", return_value=list(connus)),
+            patch.object(TODO, "_llm_conversation", conversation),
+            patch.object(TODO, "_apertus_installer") as installer,
+            patch("click.prompt", side_effect=repondre),
+            redirect_stdout(sortie),
+        ):
+            self.todo._apertus_discuter()
+        self.installer = installer
+        # Chaque réponse prévue a été lue : une question attendue qui ne se
+        # pose plus fait échouer le test au lieu d'y passer inaperçue.
+        self.assertEqual([], reponses)
+        return sortie.getvalue()
+
+    def test_le_modele_choisi_parle_et_devient_le_serveur_courant(self):
+        """Le serveur courant de départ, exo, cède la place à Apertus."""
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b, "qwen3:8b"])
+        self.assertEqual(1, len(self.parle_a))
+        serveur = self.parle_a[0]
+        self.assertEqual(
+            ("127.0.0.1", 11434, "ollama", self.ref_8b),
+            (serveur.host, serveur.port, serveur.software, serveur.model),
+        )
+        self.assertIs(serveur, self.todo._llm_state()["serveur"])
+        self.installer.assert_not_called()
+
+    def test_la_casse_du_nom_servi_ne_compte_pas(self):
+        servi = self.ref_8b.lower()
+        self._discuter([{"/api/tags": (200, b"")}], [servi])
+        self.assertEqual(servi, self.parle_a[0].model)
+
+    def test_rien_ne_repond_propose_l_installation_sans_repli(self):
+        sortie = self._discuter([{}], reponses=["n"])
+        self.assertIn(t("Nothing answers on %s.") % "127.0.0.1:11434", sortie)
+        self.assertEqual([], self.parle_a)
+        self.installer.assert_not_called()
+        self.assertIs(self.autre, self.todo._llm_state()["serveur"])
+
+    def test_oui_installe_puis_parle_au_modele_pose(self):
+        self._discuter([{}, {"/api/tags": (200, b"")}], [self.ref_8b], reponses=["o"])
+        self.installer.assert_called_once()
+        self.assertEqual(self.ref_8b, self.parle_a[0].model)
+
+    def test_une_installation_ratee_ne_repropose_pas(self):
+        """Le second passage dit ce qui manque et s'arrête : pas de boucle."""
+        self._discuter([{}, {}], reponses=["o"])
+        self.installer.assert_called_once()
+        self.assertEqual([], self.parle_a)
+
+    def test_un_serveur_sans_apertus_le_dit(self):
+        sortie = self._discuter(
+            [{"/api/tags": (200, b"")}], ["qwen3:8b"], reponses=["n"]
+        )
+        dit = t("%s answers on %s, without any Apertus model.") % (
+            "ollama",
+            "127.0.0.1:11434",
+        )
+        self.assertIn(dit, sortie)
+        self.assertEqual([], self.parle_a)
+
+    def _distante(self):
+        """Une cible ssh dont l'adresse est un exemple documentaire."""
+        self.todo._apertus_state()["cible"] = {
+            "kind": "ssh",
+            "destination": "atelier.invalid",
+            "host": "192.0.2.10",
+            "label": "atelier.invalid",
+            "alias": True,
+        }
+
+    def test_une_cible_distante_muette_n_ouvre_aucun_tunnel(self):
+        """Rien ne répond SUR la cible : aucun tunnel ne s'ouvre vers rien,
+        et rien ne part d'ici vers son adresse."""
+        from script.todo.todo import TODO
+
+        self._distante()
+        with (
+            patch.object(TODO, "_apertus_sonde_distante", return_value=None) as sonde,
+            patch.object(TODO, "_apertus_tunnel") as tunnel,
+        ):
+            sortie = self._discuter([], reponses=["n"])
+        sonde.assert_called_once()
+        tunnel.assert_not_called()
+        self.assertIn(
+            t("No Apertus can be reached on port %s of this target.") % 11434, sortie
+        )
+
+    def test_une_cible_distante_se_joint_par_son_tunnel(self):
+        """Le moteur écoute sur la boucle locale de la cible : la
+        conversation passe par l'extrémité locale du tunnel, et la fiche
+        porte la classe de la CIBLE, non celle de la boucle locale d'ici."""
+        from script.todo.assistant import capabilities as llm_caps
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.todo import TODO
+
+        self._distante()
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11435, "127.0.0.1", 11434
+        )
+        with (
+            patch.object(TODO, "_apertus_sonde_distante", return_value=[self.ref_8b]),
+            patch.object(TODO, "_apertus_tunnel", return_value=tunnel),
+        ):
+            self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b])
+        serveur = self.parle_a[0]
+        self.assertEqual(("127.0.0.1", 11435), (serveur.host, serveur.port))
+        self.assertEqual(llm_caps.classify_hosting("192.0.2.10"), serveur.hosting)
+        self.assertNotEqual("loopback", serveur.hosting)
+
+    def test_le_modele_choisi_absent_demande_lequel(self):
+        """Mini choisi, 8B servi : la liste se pose, même d'une ligne."""
+        self.todo._apertus_state()["modele"] = "mini-1.5b"
+        sortie = self._discuter(
+            [{"/api/tags": (200, b"")}], [self.ref_8b], reponses=["1"]
+        )
+        moteur = self.todo._apertus_state()["moteur"]
+        nom = self.todo._apertus_nom(self.apt.MODELES["mini-1.5b"], moteur)
+        self.assertIn(t("%s is not on this server. Which Apertus model?") % nom, sortie)
+        self.assertEqual(self.ref_8b, self.parle_a[0].model)
+
+    def test_renoncer_au_choix_n_ouvre_rien(self):
+        self.todo._apertus_state()["modele"] = "mini-1.5b"
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b], reponses=["0"])
+        self.assertEqual([], self.parle_a)
+        self.assertIs(self.autre, self.todo._llm_state()["serveur"])
+
+    def test_une_fiche_connue_garde_sa_poignee(self):
+        from dataclasses import replace
+
+        fiche = replace(
+            self.autre,
+            handle="server-2",
+            label="poste",
+            port=11434,
+            software="ollama",
+            model="",
+        )
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b], connus=[fiche])
+        serveur = self.parle_a[0]
+        self.assertEqual(("server-2", "poste"), (serveur.handle, serveur.label))
+        self.assertEqual(self.ref_8b, serveur.model)
+
+    def test_un_serveur_sans_apertus_propose_aussi_l_installation(self):
+        tags = {"/api/tags": (200, b"")}
+        self._discuter([tags, tags], ["qwen3:8b"], reponses=["o"])
+        self.installer.assert_called_once()
+        self.assertEqual([], self.parle_a)
+
+    def test_une_fiche_d_un_autre_logiciel_au_meme_port_n_est_pas_reprise(self):
+        """Sa racine d'API et sa clé du coffre partiraient vers Apertus."""
+        from dataclasses import replace
+
+        fiche = replace(
+            self.autre,
+            handle="server-2",
+            port=11434,
+            software="open-webui",
+            secret_ref="kdbx:une-entree",
+        )
+        self._discuter([{"/api/tags": (200, b"")}], [self.ref_8b], connus=[fiche])
+        serveur = self.parle_a[0]
+        self.assertEqual(
+            ("", "ollama", ""), (serveur.handle, serveur.software, serveur.secret_ref)
+        )
+
+    def test_un_nom_partage_par_deux_modeles_s_affiche_brut(self):
+        """Deux entrées du catalogue qui partagent une référence : aucun des
+        deux noms ne dit ce qui est servi, le nom du dépôt si. Le catalogue
+        réel n'en a plus ; un jumeau inventé tient le cas."""
+        from dataclasses import replace
+
+        state = self.todo._apertus_state()
+        state["moteur"], state["modele"] = "vllm", "mini-1.5b"
+        servi = self.apt.MODELES["8b-q4"].reference["vllm"]
+        q8 = self.apt.MODELES["8b-q8"]
+        jumeau = replace(q8, reference={**q8.reference, "vllm": servi})
+        with patch.dict(self.apt.MODELES, {"8b-q8": jumeau}):
+            self._discuter([{"/v1/models": (200, b"")}], [servi], reponses=["1"])
+        liste = str(self.invites[0])
+        self.assertIn(servi, liste)
+        for cle in ("8b-q4", "8b-q8"):
+            nom = self.todo._apertus_nom(self.apt.MODELES[cle], "vllm")
+            self.assertNotIn(nom, liste)
+        self.assertEqual(servi, self.parle_a[0].model)
+
+    def test_sous_mlx_la_source_d_une_conversion_designe_le_converti(self):
+        from script.todo.todo import TODO
+
+        modele = self.apt.MODELES["70b-q4"]
+        catalogue = [modele.mlx_source, "un-autre/modele"]
+        self.assertEqual(
+            [modele.reference["mlx"]], TODO._apertus_presents(catalogue, "mlx")
+        )
+        self.assertEqual(
+            [modele.mlx_source], TODO._apertus_presents(catalogue, "ollama")
+        )
+
+    def test_l_entree_7_du_menu_apertus_y_mene(self):
+        from script.todo.todo import TODO
+
+        reponses = ["7", "0"]
+        with (
+            patch.object(TODO, "_apertus_discuter") as discuter,
+            patch.object(TODO, "_apertus_label", return_value=""),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_menu()
+        discuter.assert_called_once_with()
 
 
 class LaListeDesServeursDitCeQuiTourne(unittest.TestCase):
@@ -4358,6 +5796,733 @@ class LesAutresHarnaisSeLancent(unittest.TestCase):
         ):
             self.assertIsNone(TODO._harnais_lancer(["/opt/outils/rien"]))
         self.assertIn("/opt/outils/rien", str(dit.call_args))
+
+
+class LaVerificationDApertusADistance(unittest.TestCase):
+    """Vérifier et retenir le serveur sur une cible distante. Rien ne part :
+    le lanceur, la collecte, le tunnel et le registre sont remplacés."""
+
+    CIBLE = {
+        "kind": "ssh",
+        "destination": "atelier.invalid",
+        "host": "192.0.2.10",
+        "label": "atelier.invalid",
+        "alias": True,
+    }
+
+    def setUp(self):
+        from script.todo.assistant import apertus as apt
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.apt = apt
+        self.todo = TODO()
+        state = self.todo._apertus_state()
+        state["cible"] = dict(self.CIBLE)
+        state["moteur"], state["modele"] = "ollama", "8b-q4"
+        self.ref = apt.MODELES["8b-q4"].reference["ollama"]
+
+    def _verifier(self, lignes, code=0, acces=None, corps=None):
+        import io
+        import json as _json
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        if lignes is None:
+            lignes = [_json.dumps({"data": [{"id": self.ref}]})]
+        sortie = io.StringIO()
+        with (
+            patch.object(
+                self.todo.execute, "exec_command_live", return_value=(code, lignes)
+            ) as lanceur,
+            patch.object(TODO, "_apertus_acces", return_value=acces),
+            patch.object(llm_fp, "collect", return_value=corps or {}) as collecte,
+            patch.object(
+                llm_fp,
+                "identify",
+                return_value=llm_fp.Fingerprint(
+                    self.todo._apertus_state()["moteur"], "", (), frozenset(), ()
+                ),
+            ),
+            patch.object(TODO, "_llm_keep") as garder,
+            redirect_stdout(sortie),
+        ):
+            self.todo._apertus_verifier()
+        self.lanceur, self.collecte, self.garder = lanceur, collecte, garder
+        return sortie.getvalue()
+
+    def test_la_sonde_part_de_la_cible_et_non_d_ici(self):
+        """Un moteur sur la boucle locale de la cible ne répond pas d'ici :
+        la vérification le demande à la cible, par ssh."""
+        sortie = self._verifier(None)
+        commande = self.lanceur.call_args.args[0]
+        self.assertTrue(commande.startswith("ssh "), commande)
+        self.assertIn("127.0.0.1:11434/v1/models", commande)
+        self.assertIn("atelier.invalid:11434", sortie)
+        self.assertNotIn(t("Apertus is not installed on this target."), sortie)
+        self.collecte.assert_not_called()
+
+    def test_une_cible_muette_le_dit_sans_contredire_l_installation(self):
+        sortie = self._verifier([], code=7)
+        self.assertIn(t("Nothing answers on port %s of this target.") % 11434, sortie)
+        self.assertNotIn(t("Apertus is not installed on this target."), sortie)
+
+    def test_le_serveur_se_retient_au_bout_du_tunnel_classe_par_la_cible(self):
+        from script.todo.assistant import discover as llm_disc
+
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11435, "127.0.0.1", 11434
+        )
+        corps = {"/api/tags": (200, b"{}")}
+        self._verifier(None, acces=("127.0.0.1", 11435, tunnel), corps=corps)
+        self.assertEqual("127.0.0.1", self.collecte.call_args.args[0])
+        self.assertEqual(11435, self.collecte.call_args.args[1])
+        (trouves,), options = self.garder.call_args
+        self.assertEqual(("127.0.0.1", 11435), trouves[0][:2])
+        self.assertEqual([tunnel], options["tunnels"])
+        # L'hébergement n'est pas forcé ici : _llm_keep classe un serveur
+        # joint par un tunnel d'après ce que le tunnel joint.
+        self.assertEqual({("127.0.0.1", 11435): {}}, options["reglages"])
+
+    def test_un_moteur_protege_presente_sa_cle_et_la_note(self):
+        """Ouvert au réseau sous une clé : la collecte la présente, et la
+        fiche retient sa référence au coffre."""
+        from script.todo.todo import TODO
+
+        self.todo._apertus_state()["moteur"] = "vllm"
+        _apertus_state.commencer(
+            "atelier.invalid",
+            "vllm",
+            "8b-q4",
+            10,
+            port=8000,
+            ecoute="0.0.0.0",
+            cle="Apertus atelier.invalid",
+        )
+        ref = self.apt.MODELES["8b-q4"].reference["vllm"]
+        import json as _json
+
+        lignes = [_json.dumps({"data": [{"id": ref}]})]
+        corps = {"/version": (200, b'{"version": "0.11.0"}')}
+        with patch.object(TODO, "_apertus_jeton", return_value="jeton-invente"):
+            self._verifier(lignes, acces=("192.0.2.10", 8000, None), corps=corps)
+        self.assertIn(self.apt.FICHIER_ENTETE, self.lanceur.call_args.args[0])
+        self.assertIsNotNone(self.collecte.call_args.kwargs["http_get"])
+        reglages = self.garder.call_args.kwargs["reglages"][("192.0.2.10", 8000)]
+        self.assertEqual("kdbx:Apertus atelier.invalid", reglages["secret_ref"])
+
+    def test_injoignable_d_ici_ne_se_dit_pas_absent(self):
+        """La sonde sur la cible a trouvé le modèle : une collecte d'ici
+        qui échoue dit que le moteur ne se joint pas d'ici, sans le dire
+        absent."""
+        sortie = self._verifier(None, acces=("192.0.2.10", 11434, None))
+        self.assertNotIn(t("Apertus is not installed on this target."), sortie)
+        self.assertIn(
+            t("%s answers on the target, but not from here through %s.")
+            % ("Ollama", "192.0.2.10:11434"),
+            sortie,
+        )
+        self.garder.assert_not_called()
+
+    def test_un_tunnel_de_session_ne_se_retient_pas(self):
+        """La fiche survivrait au tunnel : elle désignerait un port d'ici
+        libre, que n'importe quel processus pourrait prendre."""
+        from script.todo.assistant import discover as llm_disc
+
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11435, "127.0.0.1", 11434
+        )
+        self.todo._apertus_state()["tunnels"] = {("atelier.invalid", 11434): tunnel}
+        corps = {"/api/tags": (200, b"{}")}
+        sortie = self._verifier(None, acces=("127.0.0.1", 11435, tunnel), corps=corps)
+        self.garder.assert_not_called()
+        self.assertIn(
+            t(
+                "This tunnel lasts only for this session, so the server is not"
+                " kept; declare the tunnel in ~/.ssh/config to keep it."
+            ),
+            sortie,
+        )
+
+
+class LAccesAApertusADistance(unittest.TestCase):
+    """`_apertus_acces` : par où joindre d'ici un moteur distant. Les sockets
+    et le tunnel sont remplacés."""
+
+    CIBLE = {
+        "kind": "ssh",
+        "destination": "atelier.invalid",
+        "host": "192.0.2.10",
+        "label": "atelier.invalid",
+        "alias": True,
+    }
+
+    def _acces(self, ecoute, repond, config=None):
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.todo import TODO
+
+        tunnel = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 8001, "127.0.0.1", 8000
+        )
+        config = config or {"hostname": "192.0.2.10", "proxyjump": "none"}
+        with (
+            patch.object(TODO, "_ssh_resolve", return_value=config),
+            patch.object(TODO, "_apertus_repond_ici", return_value=repond) as sonder,
+            patch.object(TODO, "_apertus_tunnel", return_value=tunnel) as creuser,
+        ):
+            rendu = TODO()._apertus_acces(dict(self.CIBLE), 8000, ecoute)
+        self.creuser = creuser
+        self.sonder = sonder
+        return rendu, tunnel
+
+    def test_un_alias_par_rebond_ne_se_joint_jamais_en_direct(self):
+        """Derrière un rebond, le HostName est une adresse vue du rebond :
+        d'ici, la même adresse peut être une autre machine, qui recevrait
+        la clé. Le moteur se joint par le tunnel, sans sonder l'adresse."""
+        for config in (
+            {"hostname": "192.0.2.10", "proxyjump": "rebond.invalid"},
+            {"hostname": "192.0.2.10", "proxycommand": "nc %h %p"},
+        ):
+            with self.subTest(config=config):
+                rendu, tunnel = self._acces("0.0.0.0", True, config=config)
+                self.assertEqual(("127.0.0.1", 8001, tunnel), rendu)
+                self.sonder.assert_not_called()
+
+    def test_une_adresse_tapee_derriere_un_motif_host_passe_par_le_tunnel(self):
+        """Un motif `Host` peut poser un rebond sur une adresse : une cible
+        tapée ou une VM se résout comme un alias."""
+        from script.todo.todo import TODO
+
+        adresse = {"kind": "ssh", "destination": "192.0.2.10", "host": "192.0.2.10"}
+        for config, attendu in (
+            ({"hostname": "192.0.2.10", "proxyjump": "rebond.invalid"}, True),
+            ({"hostname": "192.0.2.10", "proxyjump": "none"}, False),
+        ):
+            with self.subTest(config=config):
+                with patch.object(TODO, "_ssh_resolve", return_value=config):
+                    self.assertEqual(attendu, TODO()._apertus_par_rebond(adresse))
+
+    def test_le_tunnel_d_un_rebond_dit_que_le_moteur_est_ouvert(self):
+        config = {"hostname": "192.0.2.10", "proxyjump": "rebond.invalid"}
+        self._acces("0.0.0.0", True, config=config)
+        self.assertTrue(self.creuser.call_args.kwargs["rebond"])
+        self._acces("127.0.0.1", True, config=config)
+        self.assertFalse(self.creuser.call_args.kwargs["rebond"])
+
+    def test_un_alias_que_ssh_ne_resout_pas_compte_comme_un_rebond(self):
+        from script.todo.todo import TODO
+
+        with patch.object(TODO, "_ssh_resolve", return_value={}):
+            self.assertTrue(TODO()._apertus_par_rebond(dict(self.CIBLE)))
+
+    def test_ouvert_au_reseau_et_joignable_se_joint_en_direct(self):
+        rendu, _ = self._acces("0.0.0.0", True)
+        self.assertEqual(("192.0.2.10", 8000, None), rendu)
+        self.creuser.assert_not_called()
+
+    def test_ouvert_au_reseau_mais_injoignable_passe_par_un_tunnel(self):
+        """Un pare-feu sur la cible ou un rebond ssh : le moteur écoute
+        aussi sur la boucle locale de sa machine, que le tunnel atteint."""
+        rendu, tunnel = self._acces("0.0.0.0", False)
+        self.assertEqual(("127.0.0.1", 8001, tunnel), rendu)
+        self.assertTrue(self.creuser.call_args.kwargs["injoignable"])
+
+    def test_sur_la_boucle_locale_passe_par_un_tunnel(self):
+        rendu, tunnel = self._acces("127.0.0.1", True)
+        self.assertEqual(("127.0.0.1", 8001, tunnel), rendu)
+        self.assertFalse(self.creuser.call_args.kwargs["injoignable"])
+
+
+class LeTunnelDApertus(unittest.TestCase):
+    """Le tunnel vers la boucle locale d'une cible distante. Le répertoire
+    personnel est un dossier temporaire, ssh et les sockets sont remplacés :
+    rien ne se lie, rien ne se connecte, aucun ~/.ssh/config réel n'est lu."""
+
+    CONFIG = (
+        "Host atelier.invalid\n"
+        "    HostName 192.0.2.10\n"
+        "    User invente\n"
+        "\n"
+        "# le voisin\n"
+        "Host autre.invalid\n"
+        "    HostName 192.0.2.11\n"
+    )
+
+    def setUp(self):
+        import tempfile
+
+        from script.todo.todo import TODO
+
+        maison = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (maison / ".ssh").mkdir()
+        self.config = maison / ".ssh" / "config"
+        self.config.write_text(self.CONFIG, encoding="utf-8")
+        self.enterContext(patch.dict(os.environ, {"HOME": str(maison)}))
+        self.todo = TODO()
+        self.todo._llm_state()["tunnels"] = []
+        self.cible = {
+            "kind": "ssh",
+            "destination": "atelier.invalid",
+            "host": "192.0.2.10",
+            "label": "atelier.invalid",
+            "alias": True,
+        }
+
+    def _tunnel(self, reponses, *, declares=(), repond=False, libre=lambda p: True):
+        from script.todo.todo import TODO
+
+        reponses = list(reponses)
+        with (
+            patch.object(TODO, "_llm_tunnels", return_value=list(declares)),
+            patch.object(TODO, "_apertus_repond_ici", return_value=repond),
+            patch.object(TODO, "_apertus_port_libre_ici", side_effect=libre),
+            patch.object(TODO, "_llm_mount_tunnel", return_value=True) as monter,
+            patch("click.prompt", side_effect=lambda *a, **k: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            rendu = self.todo._apertus_tunnel(self.cible, 11434)
+        self.assertEqual([], reponses)
+        self.monter = monter
+        return rendu
+
+    def test_un_tunnel_declare_qui_repond_est_repris_sans_question(self):
+        from script.todo.assistant import discover as llm_disc
+
+        declare = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11500, "127.0.0.1", 11434
+        )
+        self.assertIs(declare, self._tunnel([], declares=[declare], repond=True))
+        self.monter.assert_not_called()
+
+    def test_un_tunnel_declare_muet_se_monte_apres_un_oui(self):
+        from script.todo.assistant import discover as llm_disc
+
+        declare = llm_disc.Forward(
+            "atelier.invalid", "127.0.0.1", 11500, "127.0.0.1", 11434
+        )
+        self.assertIs(declare, self._tunnel(["o"], declares=[declare]))
+        self.monter.assert_called_once_with("atelier.invalid")
+        self.assertEqual(self.CONFIG, self.config.read_text(encoding="utf-8"))
+
+    def test_un_alias_recoit_son_localforward_apres_un_oui(self):
+        rendu = self._tunnel(["o"])
+        self.assertEqual(("127.0.0.1", 11434), (rendu.bind, rendu.local_port))
+        attendu = self.CONFIG.replace(
+            "    User invente\n",
+            "    User invente\n    LocalForward 127.0.0.1:11434 127.0.0.1:11434\n",
+        )
+        self.assertEqual(attendu, self.config.read_text(encoding="utf-8"))
+        self.monter.assert_called_once_with("atelier.invalid")
+        self.assertIsNone(self.todo._llm_state()["tunnels"])
+
+    def test_un_port_local_pris_passe_au_suivant(self):
+        """Un moteur local sur le même port répondrait à la place de la
+        cible : le tunnel prend le port suivant."""
+        rendu = self._tunnel(["o"], libre=lambda p: p != 11434)
+        self.assertEqual(11435, rendu.local_port)
+        self.assertIn(
+            "LocalForward 127.0.0.1:11435 127.0.0.1:11434",
+            self.config.read_text(encoding="utf-8"),
+        )
+
+    def test_sans_alias_le_tunnel_ne_vit_que_la_session(self):
+        self.cible = {
+            "kind": "ssh",
+            "destination": "192.0.2.10",
+            "host": "192.0.2.10",
+            "label": "192.0.2.10",
+        }
+        rendu = self._tunnel(["o"])
+        self.monter.assert_called_once_with(
+            "192.0.2.10", ["-L", "127.0.0.1:11434:127.0.0.1:11434"]
+        )
+        self.assertEqual(self.CONFIG, self.config.read_text(encoding="utf-8"))
+        # La session le garde : le second appel le reprend sans question.
+        self.assertIs(rendu, self._tunnel([], repond=True))
+        self.monter.assert_not_called()
+
+    def test_un_moteur_injoignable_annonce_le_tunnel_comme_tel(self):
+        """Ouvert au réseau mais muet d'ici : l'annonce ne prétend pas qu'il
+        n'écoute que sur sa boucle locale."""
+        from script.todo.todo import TODO
+
+        with (
+            patch.object(TODO, "_llm_tunnels", return_value=[]),
+            patch.object(TODO, "_apertus_port_libre_ici", return_value=True),
+            patch.object(TODO, "_llm_mount_tunnel", return_value=True),
+            patch("click.prompt", return_value="n"),
+            patch("builtins.print") as dit,
+        ):
+            self.todo._apertus_tunnel(self.cible, 11434, injoignable=True)
+        texte = " ".join(str(c) for c in dit.call_args_list)
+        self.assertIn(
+            t(
+                "%s does not answer from this machine (a firewall?); an SSH"
+                " tunnel reaches the engine from 127.0.0.1:%s here."
+            )
+            % ("192.0.2.10:11434", 11434),
+            texte,
+        )
+
+    def test_deux_refus_ne_lancent_et_n_ecrivent_rien(self):
+        self.assertIsNone(self._tunnel(["n", "n"]))
+        self.monter.assert_not_called()
+        self.assertEqual(self.CONFIG, self.config.read_text(encoding="utf-8"))
+
+
+class LaLigneAjouteeAUnBlocHost(unittest.TestCase):
+    """`_ssh_config_add_line` : une ligne dans le bloc qui nomme l'alias, et
+    nulle part ailleurs. Fonction pure, aucun fichier."""
+
+    def _ajoute(self, contenu, nom="atelier.invalid"):
+        from script.todo.todo import TODO
+
+        return TODO._ssh_config_add_line(contenu, nom, "LocalForward 1 h:2")
+
+    def test_la_ligne_suit_le_dernier_reglage_avant_la_queue(self):
+        contenu = (
+            "Host atelier.invalid\n  HostName 192.0.2.10\n\n# note\nHost b\n  User x\n"
+        )
+        self.assertEqual(
+            "Host atelier.invalid\n  HostName 192.0.2.10\n  LocalForward 1 h:2\n"
+            "\n# note\nHost b\n  User x\n",
+            self._ajoute(contenu),
+        )
+
+    def test_un_bloc_sans_fin_de_ligne(self):
+        self.assertEqual(
+            "Host atelier.invalid\n    User x\n    LocalForward 1 h:2\n",
+            self._ajoute("Host atelier.invalid\n    User x"),
+        )
+
+    def test_un_commentaire_en_fin_de_ligne_host_n_est_pas_un_nom(self):
+        self.assertEqual(
+            "Host atelier.invalid  # poste invente\n    User x\n"
+            "    LocalForward 1 h:2\n",
+            self._ajoute("Host atelier.invalid  # poste invente\n    User x\n"),
+        )
+
+    def test_un_bloc_a_plusieurs_noms_ne_recoit_rien(self):
+        # Ses réglages valent pour chacun de ses hôtes : le tunnel de l'un
+        # s'ouvrirait aussi vers l'autre.
+        self.assertIsNone(self._ajoute("Host a atelier.invalid\n    User x\n"))
+
+    def test_le_bloc_qui_le_nomme_seul_passe_avant_le_bloc_partage(self):
+        self.assertEqual(
+            "Host a atelier.invalid\n    User x\nHost atelier.invalid\n"
+            "    Port 2\n    LocalForward 1 h:2\n",
+            self._ajoute(
+                "Host a atelier.invalid\n    User x\nHost atelier.invalid\n    Port 2\n"
+            ),
+        )
+
+    def test_un_match_ferme_le_bloc(self):
+        self.assertEqual(
+            "Host atelier.invalid\n    User x\n    LocalForward 1 h:2\n"
+            "Match all\n    User y\n",
+            self._ajoute("Host atelier.invalid\n    User x\nMatch all\n    User y\n"),
+        )
+
+    def test_un_alias_sans_bloc_propre_rend_none(self):
+        self.assertIsNone(self._ajoute("Host *.invalid\n    User x\n"))
+        self.assertIsNone(self._ajoute(""))
+
+    def test_une_ligne_deja_la_ne_se_double_pas(self):
+        contenu = "Host atelier.invalid\n    localforward  1   h:2\n"
+        self.assertEqual(contenu, self._ajoute(contenu))
+
+
+class LEcouteDApertus(unittest.TestCase):
+    """La question de l'écoute, posée à l'installation : son défaut vient
+    de la préférence, que la réponse remplace. Les préférences vivent dans
+    le dossier temporaire du module."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _todo_prefs._path().unlink(missing_ok=True)
+        self.addCleanup(_todo_prefs._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        self.cible = self.todo._apertus_state()["cible"]
+
+    def _ecoute(self, moteur, reponses, coffre=None):
+        from script.todo.todo import TODO
+
+        reponses = list(reponses)
+        self.defauts = []
+
+        def repondre(question, default=None, **kw):
+            self.defauts.append(default)
+            reponse = reponses.pop(0)
+            return default if reponse is None else reponse
+
+        sortie = []
+        with (
+            patch("click.prompt", side_effect=repondre),
+            patch.object(TODO, "_apertus_coffre", return_value=coffre),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sortie.append(" ".join(map(str, a))),
+            ),
+        ):
+            rendu = self.todo._apertus_ecoute(moteur, self.cible)
+        self.assertEqual([], reponses)
+        self.sortie = "\n".join(sortie)
+        return rendu
+
+    def test_le_defaut_vient_de_la_preference_et_la_reponse_la_remplace(self):
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", [None]))
+        self.assertEqual("1", self.defauts[0])
+        self.assertEqual(("0.0.0.0", ""), self._ecoute("vllm", ["2", "o", "n"]))
+        self.assertEqual("network", _todo_prefs.get("apertus_listen"))
+        self.assertEqual(("0.0.0.0", ""), self._ecoute("llamacpp", [None, "n"]))
+        self.assertEqual("2", self.defauts[0])
+
+    def test_ollama_ne_pose_pas_la_question(self):
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("ollama", []))
+
+    def test_vllm_dit_que_sa_cle_ne_garde_que_v1_et_redemande(self):
+        """La clé de vLLM ne garde que ses routes /v1 : ouvert au réseau, il
+        sert les autres sans elle. Le menu le dit, et un non ramène le
+        moteur sur la boucle locale avant toute question de clé."""
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", ["2", "n"]))
+        phrase = t(
+            "%s checks the API key only on its /v1 routes; its other"
+            " routes answer without it. Local only, reached through an"
+            " SSH tunnel, closes them all."
+        )
+        self.assertIn(phrase % "vLLM", self.sortie)
+
+    def test_les_autres_moteurs_n_ont_pas_l_avertissement_de_vllm(self):
+        self._ecoute("llamacpp", ["2", "n"])
+        self.assertNotIn("/v1", self.sortie)
+
+    def test_sans_coffre_la_cle_retombe_sur_la_boucle_locale(self):
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", ["2", "o", "o"]))
+        self.assertIn(
+            t("No vault to keep the key in; %s listens on 127.0.0.1 instead.") % "vLLM",
+            self.sortie,
+        )
+
+    def test_avec_coffre_la_cle_porte_le_titre_de_la_cible(self):
+        self.assertEqual(
+            ("0.0.0.0", "Apertus local"),
+            self._ecoute("localai", ["2", "o"], coffre=object()),
+        )
+
+    def test_mlx_au_reseau_ne_propose_pas_de_cle(self):
+        self.assertEqual(("0.0.0.0", ""), self._ecoute("mlx", ["2"]))
+        self.assertIn(t("%s takes no API key.") % "MLX (Apple Silicon)", self.sortie)
+
+
+class LaCleDApertus(unittest.TestCase):
+    """La clé d'API : rangée dans le coffre, puis posée sur la cible par
+    l'entrée standard. Le coffre est un faux, et `subprocess.run` aussi."""
+
+    class Coffre:
+        def __init__(self, existante=""):
+            from types import SimpleNamespace
+
+            self.root_group = SimpleNamespace(subgroups=[])
+            self.entrees = {}
+            if existante:
+                self.entrees["Apertus atelier.invalid"] = SimpleNamespace(
+                    password=existante
+                )
+            self.sauvegardes = 0
+
+        def find_entries_by_title(self, titre, first=True):
+            return self.entrees.get(titre)
+
+        def add_group(self, parent, nom):
+            from types import SimpleNamespace
+
+            groupe = SimpleNamespace(name=nom)
+            parent.subgroups.append(groupe)
+            return groupe
+
+        def add_entry(self, groupe, titre, utilisateur, mot_de_passe):
+            from types import SimpleNamespace
+
+            entree = SimpleNamespace(password=mot_de_passe, groupe=groupe.name)
+            self.entrees[titre] = entree
+            return entree
+
+        def save(self):
+            self.sauvegardes += 1
+
+    CIBLE = {"kind": "ssh", "destination": "atelier.invalid", "label": "x"}
+
+    def _poser(self, coffre, code=0):
+        import subprocess as sp
+
+        from script.todo import assistant_menu
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        with (
+            patch.object(TODO, "_apertus_coffre", return_value=coffre),
+            patch.object(
+                assistant_menu.subprocess,
+                "run",
+                return_value=sp.CompletedProcess([], code, "", ""),
+            ) as lancer,
+            patch("builtins.print"),
+        ):
+            rendu = todo._apertus_poser_cle(self.CIBLE, "Apertus atelier.invalid")
+        self.lancer = lancer
+        return rendu
+
+    def test_la_cle_generee_va_au_coffre_puis_a_la_cible_par_l_entree(self):
+        coffre = self.Coffre()
+        self.assertTrue(self._poser(coffre))
+        jeton = coffre.entrees["Apertus atelier.invalid"].password
+        self.assertGreaterEqual(len(jeton), 32)
+        self.assertEqual("Apertus", coffre.entrees["Apertus atelier.invalid"].groupe)
+        self.assertEqual(1, coffre.sauvegardes)
+        commande = self.lancer.call_args.args[0]
+        self.assertEqual(jeton, self.lancer.call_args.kwargs["input"])
+        self.assertNotIn(jeton, commande)
+        self.assertTrue(commande.startswith("ssh "), commande)
+
+    def test_une_cle_deja_rangee_est_reprise(self):
+        coffre = self.Coffre(existante="jeton-invente-existant")
+        self.assertTrue(self._poser(coffre))
+        self.assertEqual(
+            "jeton-invente-existant", self.lancer.call_args.kwargs["input"]
+        )
+        self.assertEqual(0, coffre.sauvegardes)
+
+    def test_une_cible_qui_refuse_la_cle_arrete_tout(self):
+        self.assertFalse(self._poser(self.Coffre(), code=1))
+
+    def test_sans_coffre_rien_ne_part(self):
+        self.assertFalse(self._poser(None))
+        self.lancer.assert_not_called()
+
+    def test_la_collecte_d_un_serveur_protege_presente_la_cle(self):
+        """Sans l'en-tête, un moteur protégé répond 401 à son catalogue et
+        Apertus paraît absent. La connexion est un faux : rien ne part."""
+        import http.client
+
+        from script.todo.todo import TODO
+
+        vus = {}
+
+        class Lien:
+            def __init__(self, hote, port, timeout):
+                vus["ou"] = (hote, port)
+
+            def request(self, methode, chemin, headers=None):
+                vus["requete"] = (methode, chemin, headers)
+
+            def getresponse(self):
+                from types import SimpleNamespace
+
+                return SimpleNamespace(status=200, read=lambda n: b"{}")
+
+            def close(self):
+                vus["ferme"] = True
+
+        self.assertIsNone(TODO._apertus_http_get(""))
+        get = TODO._apertus_http_get("jeton-invente")
+        with patch.object(http.client, "HTTPConnection", Lien):
+            self.assertEqual((200, b"{}"), get("http://127.0.0.1:8000/v1/models", 2))
+        self.assertEqual(("127.0.0.1", 8000), vus["ou"])
+        self.assertEqual(
+            ("GET", "/v1/models", {"Authorization": "Bearer jeton-invente"}),
+            vus["requete"],
+        )
+        self.assertTrue(vus["ferme"])
+
+
+class LInstallationProtegee(unittest.TestCase):
+    """Une installation ouverte au réseau sous une clé : la clé est posée
+    après le oui, et le journal note l'écoute et le titre."""
+
+    def setUp(self):
+        from script.todo.todo import TODO
+
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+        self.todo = TODO()
+        state = self.todo._apertus_state()
+        state["moteur"], state["modele"] = "vllm", "8b-q4"
+
+    def _installer(self, reponse, poser=True):
+        from script.todo.todo import TODO
+
+        lances = []
+
+        def lancer(commande, **kw):
+            lances.append(commande)
+            if "seq 8000" in commande:
+                return 0, ["8000"]
+            if "command -v" in commande or "grep -qF" in commande:
+                return 1, []
+            return 0, []
+
+        with (
+            patch.object(self.todo.execute, "exec_command_live", side_effect=lancer),
+            patch("click.prompt", return_value=reponse),
+            patch.object(TODO, "_apertus_ask_ui", return_value="cli"),
+            patch.object(
+                TODO, "_apertus_ecoute", return_value=("0.0.0.0", "Apertus local")
+            ),
+            patch.object(TODO, "_apertus_poser_cle", return_value=poser) as pose,
+            patch.object(TODO, "_apertus_verifier"),
+            patch("builtins.print"),
+        ):
+            self.todo._apertus_installer()
+        self.pose = pose
+        return lances
+
+    def test_la_cle_est_posee_et_l_ecoute_notee(self):
+        lances = self._installer("o")
+        self.pose.assert_called_once()
+        etat = _apertus_state.lire("local")
+        self.assertEqual("0.0.0.0", etat.get("ecoute"))
+        self.assertEqual("Apertus local", etat.get("cle"))
+        (service,) = [c for c in lances if "nohup vllm" in c]
+        self.assertIn("--host 0.0.0.0", service)
+        self.assertIn("VLLM_API_KEY", service)
+
+    def test_un_non_au_plan_ne_pose_aucune_cle(self):
+        self._installer("n")
+        self.pose.assert_not_called()
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+    def test_une_cle_qui_ne_se_pose_pas_n_ouvre_aucun_journal(self):
+        lances = self._installer("o", poser=False)
+        self.assertEqual({}, _apertus_state.lire("local"))
+        self.assertEqual([], [c for c in lances if "nohup vllm" in c])
+
+
+class LeRegistreRetientCeQueLAppelantSait(unittest.TestCase):
+    """`_llm_keep(reglages=...)` : l'hébergement et la clé que l'appelant
+    connaît remplacent ceux que l'adresse aurait donnés."""
+
+    def test_les_reglages_remplacent_les_champs_de_la_fiche(self):
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        ecrits = {}
+        todo._llm_get_config = lambda keys: []
+        todo._llm_set_config = lambda keys, val: ecrits.update({"v": val})
+        empreinte = llm_fp.Fingerprint("ollama", "", ("m:1b",), frozenset(), ())
+        with patch("click.prompt", return_value="o"), patch("builtins.print"):
+            todo._llm_keep(
+                [("127.0.0.1", 11435, empreinte)],
+                reglages={
+                    ("127.0.0.1", 11435): {"hosting": "lan", "secret_ref": "kdbx:x"}
+                },
+            )
+        (fiche,) = ecrits["v"]
+        self.assertEqual(("lan", "kdbx:x"), (fiche["hosting"], fiche["secret_ref"]))
 
 
 if __name__ == "__main__":

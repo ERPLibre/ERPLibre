@@ -418,6 +418,7 @@ class TestLArbreDesMenus(unittest.TestCase):
             "Plugins",
             "Odoo skills",
             "LLM",
+            "Apertus",
             "Claude Code",
         ):
             self.assertIsNotNone(
@@ -426,7 +427,7 @@ class TestLArbreDesMenus(unittest.TestCase):
 
     def test_the_ia_submenus_open_on_launchable_commands(self):
         ia = self._noeud("IA")
-        for libelle in ("Claude configs", "RTK", "Odoo skills", "LLM"):
+        for libelle in ("Claude configs", "RTK", "Odoo skills", "LLM", "Apertus"):
             sous_menu = self._enfant(ia, libelle)
             self.assertTrue(sous_menu["is_menu"], libelle)
             self.assertTrue(sous_menu["children"], f"« {libelle} » sans enfants")

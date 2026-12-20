@@ -1330,9 +1330,15 @@ class TODO(
         "_agents_disque": "Disk",
         "_agents_mcp": "MCP",
         "prompt_assistant_llm": "LLM",
+        "_apertus_menu": "Apertus",
+        "_apertus_cible": "Target",
+        "_apertus_moteur": "Engine",
+        "_apertus_modele": "Model",
+        "_apertus_choisir": "Model",
         "_ia_installation": "Installation",
         "_aider_menu": "Aider",
         "_harnais_autres": "Other harnesses",
+        "_apertus_reprise": "Resume",
         "_llm_reprendre": "Conversations",
         "_llm_dossier": "Folder",
         "_llm_specialistes": "Specialists",
@@ -1511,6 +1517,22 @@ class TODO(
             (
                 ("cli", "CLI output (easy to copy)"),
                 ("tui", "TUI, collapsible blocks per VM"),
+            ),
+        ),
+        "chat_ui": (
+            "Chat interface",
+            (
+                ("ask", "Ask every time"),
+                ("tui", "TUI form"),
+                ("cli", "Classic questions (line by line)"),
+            ),
+        ),
+        "apertus_progress": (
+            "Display while installing Apertus",
+            (
+                ("ask", "Ask every time"),
+                ("tui", "TUI form"),
+                ("cli", "Classic questions (line by line)"),
             ),
         ),
         "migration_ui": (
@@ -1747,6 +1769,17 @@ class TODO(
                     )
                 },
                 {"prompt_description": t("Fork - Open TODO in a new tab")},
+                {
+                    "prompt_description": (
+                        f"{t('Display while installing Apertus')}  "
+                        f"({self._pref_label('apertus_progress')})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Chat interface')}  ({self._pref_label('chat_ui')})"
+                    )
+                },
                 {"section": t("Maintenance")},
                 {"prompt_description": t("Reset all preferences")},
             ]
@@ -1765,6 +1798,10 @@ class TODO(
             elif status == "5":
                 self.execute.exec_command_live("make todo", source_erplibre=True)
             elif status == "6":
+                self._pref_edit("apertus_progress")
+            elif status == "7":
+                self._pref_edit("chat_ui")
+            elif status == "8":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
             else:
@@ -2462,6 +2499,64 @@ class TODO(
                 out.append(line)
         flush()
         return "".join(out)
+
+    @staticmethod
+    def _ssh_config_add_line(content, name, line):
+        """`content` avec `line` ajoutée au bloc « Host » qui nomme `name`.
+
+        Rend None quand aucun bloc ne nomme `name` SEUL : un alias déclaré
+        par un motif, ou dans un fichier inclus, n'a pas de bloc ici où
+        écrire, et en créer un changerait la façon dont ssh le résout. Un
+        bloc qui nomme plusieurs hôtes ne convient pas non plus : ssh y
+        applique chaque réglage à chacun d'eux, et un tunnel déclaré pour
+        l'un s'ouvrirait aussi vers les autres. Un commentaire en fin de
+        ligne `Host` ne compte pas pour un nom. Le premier bloc qui le nomme
+        seul reçoit la ligne, comme ssh lit la première valeur d'un
+        mot-clé. Une ligne déjà présente, à la casse et aux espaces près,
+        rend `content` tel quel.
+
+        La ligne se place après le dernier réglage du bloc, avec son
+        indentation, et avant sa queue de lignes vides et de commentaires,
+        qui précède le plus souvent le bloc SUIVANT.
+        """
+        lignes = content.splitlines(keepends=True)
+        debut = None
+        for rang, texte in enumerate(lignes):
+            if re.match(r"^[ \t]*Host[ \t]+", texte, re.I):
+                if debut is not None:
+                    fin = rang
+                    break
+                noms = []
+                for mot in texte.split()[1:]:
+                    if mot.startswith("#"):
+                        break
+                    noms.append(mot)
+                if noms == [name]:
+                    debut = rang
+            elif re.match(r"^[ \t]*Match[ \t]+", texte, re.I) and debut is not None:
+                fin = rang
+                break
+        else:
+            fin = len(lignes)
+        if debut is None:
+            return None
+        voulu = " ".join(line.split()).lower()
+        for texte in lignes[debut + 1 : fin]:
+            if " ".join(texte.split()).lower() == voulu:
+                return content
+        dernier = debut
+        for rang in range(debut + 1, fin):
+            texte = lignes[rang].strip()
+            if texte and not texte.startswith("#"):
+                dernier = rang
+        marge = "    "
+        if dernier > debut:
+            modele = lignes[dernier]
+            marge = modele[: len(modele) - len(modele.lstrip())]
+        if not lignes[dernier].endswith("\n"):
+            lignes[dernier] += "\n"
+        lignes.insert(dernier + 1, f"{marge}{line}\n")
+        return "".join(lignes)
 
     def _write_ssh_config_entry(
         self,

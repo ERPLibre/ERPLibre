@@ -35,6 +35,7 @@ défilement piloté.
 
 from __future__ import annotations
 
+import collections
 import os
 import shlex
 import subprocess
@@ -113,6 +114,10 @@ OUTILS_QUI_ECRIVENT = ("Write", "Edit", "Bash", "NotebookEdit", "Agent")
 # ou d'une authentification qui attend une frappe : sans lui, un `ssh -f`
 # tiendrait le menu jusqu'à ce que la pile TCP renonce d'elle-même.
 DELAI_TUNNEL = 40
+
+# Le groupe du coffre où l'installation d'Apertus range les clés d'API
+# qu'elle génère, une entrée par cible.
+GROUPE_COFFRE_APERTUS = "Apertus"
 
 # Le serveur distant que le coffre sait déjà servir. Il porte une poignée comme
 # les autres : c'est elle, et non son adresse, qui a le droit de circuler.
@@ -611,6 +616,15 @@ class AssistantMenuMixin:
                 }
             )
             actions.append(self.prompt_assistant_llm)
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{t('Apertus - The open LLM, here or on a server')}"
+                        f"  ({self._apertus_label()})"
+                    )
+                }
+            )
+            actions.append(self._apertus_menu)
             choices.append({"prompt_description": self._llm_gpt_label()})
             actions.append(self._llm_gpt_catalogue)
             choices.append(
@@ -2277,9 +2291,13 @@ class AssistantMenuMixin:
             )
         return repris
 
-    def _llm_mount_tunnel(self, alias):
+    def _llm_mount_tunnel(self, alias, redirections=()):
         """Monter les redirections d'un alias par un ssh détaché. Vrai si
         elles tiennent.
+
+        `redirections` sont des arguments « -L » à monter EN PLUS de celles
+        que la configuration déclare : un tunnel ouvert pour la session
+        seulement, vers une destination qu'aucune entrée ne porte.
 
         `ExitOnForwardFailure` est ce qui rend le code de retour croyable :
         sans lui, un ssh détaché rend 0 alors qu'aucune redirection n'a pu
@@ -2300,7 +2318,15 @@ class AssistantMenuMixin:
         """
         import subprocess
 
-        commande = ["ssh", "-f", "-N", "-o", "ExitOnForwardFailure=yes", alias]
+        commande = [
+            "ssh",
+            "-f",
+            "-N",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            *redirections,
+            alias,
+        ]
         try:
             res = subprocess.run(
                 commande,
@@ -2318,7 +2344,7 @@ class AssistantMenuMixin:
             return False
         return True
 
-    def _llm_keep(self, trouves, tunnels=(), declares=()):
+    def _llm_keep(self, trouves, tunnels=(), declares=(), reglages=None):
         """Proposer de garder ce qui a été reconnu.
 
         Seuls les serveurs RETENUS descendent sur le disque. Aucun rapport de
@@ -2333,6 +2359,12 @@ class AssistantMenuMixin:
         est toujours la boucle locale. Un tunnel tombé dans le produit des
         ports connus compte ici aussi : ce qui répond peut être lui, et le
         classer local retirerait la retape d'un tiers.
+
+        `reglages` associe un couple (adresse, port) aux champs de sa fiche
+        que l'appelant connaît mieux que l'adresse : l'hébergement d'un
+        serveur joint par un tunnel, que l'adresse locale classerait sur la
+        boucle locale, ou la référence au coffre d'un serveur protégé. Ils
+        remplacent ceux que la fiche aurait reçus.
         """
         from script.todo.assistant import discover as llm_disc
 
@@ -2372,6 +2404,7 @@ class AssistantMenuMixin:
                 ),
                 secret_ref="",
             )
+            neuf = replace(neuf, **(reglages or {}).get((adresse, port), {}))
             # La liste s'allonge pendant la boucle : un même serveur touché
             # deux fois dans ce balayage n'entre qu'une fois.
             if self._llm_already_known(connus, neuf) is None:
@@ -4815,3 +4848,2033 @@ class AssistantMenuMixin:
         with os.fdopen(os.open(chemin, drapeaux, 0o600), "w") as fichier:
             fichier.write(conversation.transcript())
         print(f"✅ {t('Conversation written to')} {chemin}")
+
+    # ------------------------------------------------------------------
+    # Apertus : installer un LLM ouvert, ici ou sur une autre machine.
+    # ------------------------------------------------------------------
+
+    def _apertus_state(self):
+        """Les choix de la session : cible, moteur, modèle.
+
+        Vit sur l'instance. Seule la PROGRESSION d'une installation descend
+        sur le disque, et elle descend hors du dépôt. À sa création, la
+        session adopte ce que le journal note pour la cible par défaut.
+        """
+        if getattr(self, "_apertus_session", None) is None:
+            from script.todo.assistant import apertus as apt
+
+            self._apertus_session = {
+                "cible": {
+                    "kind": "local",
+                    "destination": "",
+                    "host": "127.0.0.1",
+                    "label": t("Here (127.0.0.1)"),
+                },
+                "moteur": apt.MOTEUR_DEFAUT,
+                "modele": apt.MODELE_DEFAUT,
+                # La part de mémoire GPU demandée à vLLM ; None : son défaut.
+                "gpu": None,
+            }
+            self._apertus_adopter()
+        return self._apertus_session
+
+    def _apertus_pose(self):
+        """(moteur, modèle, port, référence) de ce que le journal note pour
+        la cible.
+
+        Le journal fait foi : il dit ce qui a été POSÉ, là où la session dit
+        seulement ce que le menu propose. Un journal vide ou qui nomme une
+        clé inconnue — écrit par une autre version — rend les choix de la
+        session, le port par défaut de leur moteur et la référence du
+        catalogue. La référence notée passe avant celle du catalogue, qui
+        peut avoir changé de build depuis le lancement.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        etat = apt_state.lire(self._apertus_cle(state["cible"]))
+        moteur, modele = etat.get("moteur"), etat.get("modele")
+        if moteur not in apt.MOTEURS or modele not in apt.MODELES:
+            moteur, modele = state["moteur"], state["modele"]
+            return (
+                moteur,
+                modele,
+                apt.MOTEURS[moteur].port,
+                apt.MODELES[modele].reference[moteur],
+            )
+        port = etat.get("port")
+        if type(port) is not int or not 0 < port < 65536:
+            port = None
+        reference = apt.reference_posee(moteur, modele, etat.get("reference"))
+        return moteur, modele, apt.port_effectif(moteur, port), reference
+
+    def _apertus_adopter(self):
+        """La session prend le moteur, le modèle et la part de mémoire GPU
+        que le journal note pour sa cible. Rien ne change quand le journal
+        ne nomme rien de connu ; une part illisible redevient le défaut."""
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        etat = apt_state.lire(self._apertus_cle(state["cible"]))
+        if etat.get("moteur") in apt.MOTEURS and etat.get("modele") in apt.MODELES:
+            state["moteur"], state["modele"] = etat["moteur"], etat["modele"]
+            try:
+                state["gpu"] = apt.fraction_gpu(etat.get("gpu"))
+            except ValueError:
+                state["gpu"] = None
+
+    @staticmethod
+    def _apertus_cle(cible):
+        """La clé durable d'une cible dans le fichier de progression.
+
+        La destination elle-même, parce qu'elle ne bouge pas, sauf pour une
+        VM : son adresse est un bail que le réseau virtuel rattribue, et la
+        VM qui en hérite recevrait la désinstallation d'une autre. Elle porte
+        donc sa propre clé, « qemu:<nom> ». La poignée « server-N » du
+        registre ne peut pas servir non plus : elle se rattribue par rang à
+        chaque chargement, et supprimer un voisin ferait hériter une machine
+        de la progression d'une autre.
+        """
+        return cible.get("journal") or cible.get("destination") or "local"
+
+    def _apertus_port(self):
+        """Le port où Apertus écoute sur la cible choisie.
+
+        Celui que le journal note pour cette cible quand il nomme le moteur
+        de la session : l'installation a pu prendre un port libre autre que
+        celui du moteur. Le port par défaut sinon, le seul qu'une
+        installation sans port noté a pu prendre.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        moteur, _modele, port, _reference = self._apertus_pose()
+        if moteur == state["moteur"]:
+            return port
+        return apt.MOTEURS[state["moteur"]].port
+
+    def _apertus_choisir_port(self, moteur_cle, modele_cle, cible):
+        """Le port où servir ce modèle sur la cible : le premier élément de
+        `_apertus_sonder_port`."""
+        return self._apertus_sonder_port(moteur_cle, modele_cle, cible)[0]
+
+    def _apertus_sonder_port(self, moteur_cle, modele_cle, cible):
+        """(port, repris) : le port où servir ce modèle sur la cible, sondé
+        sur la cible, et si c'est celui de notre serveur qui y tourne déjà.
+
+        Seul un moteur qui reçoit son port en argument se sonde ; les autres
+        gardent le leur. La sonde reprend notre serveur là où il tourne, et
+        sinon prend le premier port libre à partir du port par défaut. Rend
+        None quand aucun port de la plage n'est libre, après l'avoir dit.
+        Une cible injoignable, ou à qui manque un outil de la sonde, rend le
+        port par défaut : les étapes diront ce qui manque, dans le plan que
+        l'utilisateur lit.
+
+        Le message suit la raison du port : un serveur de ce modèle repris
+        est dit repris, et seul un port libre pris plus loin dit le port par
+        défaut tenu.
+        """
+        import re
+
+        from script.todo.assistant import apertus as apt
+
+        moteur = apt.MOTEURS[moteur_cle]
+        if not moteur.port_au_lancement:
+            return moteur.port, False
+        code, sortie = self.execute.exec_command_live(
+            apt.enrobe(cible, apt.sonde_port(moteur_cle, modele_cle)),
+            source_erplibre=False,
+            quiet=True,
+            return_status_and_output=True,
+        )
+        texte = "\n".join(sortie or [])
+        port = apt.port_lu(moteur_cle, texte) if code == 0 else None
+        if port is not None:
+            repris = apt.MARQUE_REPRIS in texte
+            if repris:
+                print(
+                    "ℹ️  "
+                    + t("%s already serves this model on port %s; it is reused.")
+                    % (moteur.nom, port)
+                )
+            elif port != moteur.port:
+                print(
+                    "ℹ️  "
+                    + t("Port %s is taken on this target; %s will listen on %s.")
+                    % (moteur.port, moteur.nom, port)
+                )
+            return port, repris
+        if apt.MARQUE_AUCUN_PORT in texte:
+            print(
+                "⛔ "
+                + t("No free port from %s to %s on this target.")
+                % (moteur.port, moteur.port + apt.PORTS_ESSAYES - 1)
+            )
+            return None, False
+        outil = re.search(re.escape(apt.MARQUE_OUTIL) + r": (\S+)", texte)
+        if outil:
+            phrase = t(
+                "%s is missing on this target; the port is not probed, %s keeps %s."
+            )
+            print("⚠️  " + phrase % (outil.group(1), moteur.nom, moteur.port))
+        return moteur.port, False
+
+    def _apertus_note(self):
+        """L'écoute et le titre de clé que le journal note pour la cible.
+
+        {"ecoute": adresse, "cle": titre du coffre, vide sans clé}. Lus
+        seulement quand le journal nomme le moteur de la session, comme le
+        port : une autre installation ne dit rien de celle-ci. Sinon, la
+        boucle locale et aucune clé, ce que tout moteur fait par défaut.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        etat = apt_state.lire(self._apertus_cle(state["cible"]))
+        if etat.get("moteur") != state["moteur"]:
+            return {"ecoute": apt.ECOUTE_LOCALE, "cle": ""}
+        titre = etat.get("cle")
+        return {
+            "ecoute": apt.ecoute_lue(etat.get("ecoute")),
+            "cle": titre if isinstance(titre, str) else "",
+        }
+
+    def _apertus_ecoute(self, moteur_cle, cible):
+        """Demander où le moteur écoutera, et s'il est protégé par une clé.
+
+        Rend (adresse, titre du coffre), le titre vide sans clé, ou None
+        quand on renonce. Le défaut proposé est la préférence
+        `apertus_listen`, et la réponse la remplace. Un moteur sans option
+        d'écoute ne pose pas la question : il garde la boucle locale.
+
+        Ouvrir au réseau sert l'API à toute machine qui joint la cible. Un
+        moteur qui lit une clé propose d'en générer une, rangée dans le
+        coffre — c'est là que la conversation lit la clé d'un serveur
+        protégé. Sans coffre configuré ou ouvrable, la clé ne pourrait pas
+        être relue : le moteur reste alors sur la boucle locale.
+        """
+        from script.todo import todo_prefs
+        from script.todo.assistant import apertus as apt
+
+        moteur = apt.MOTEURS[moteur_cle]
+        if not moteur.option_ecoute:
+            print(
+                "ℹ️  "
+                + t("%s listens on 127.0.0.1, as its own service decides.") % moteur.nom
+            )
+            return apt.ECOUTE_LOCALE, ""
+        defaut = "2" if todo_prefs.get("apertus_listen") == "network" else "1"
+        print(t("Listen on:"))
+        print(f"  [1] {t('Local only (127.0.0.1)')}")
+        print(f"  [2] {t('Whole network (0.0.0.0)')}")
+        try:
+            choix = click.prompt(t("Choice"), default=defaut).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return None
+        if choix not in ("1", "2"):
+            print(t("Command not found !"))
+            return None
+        todo_prefs.set("apertus_listen", "network" if choix == "2" else "loopback")
+        if choix == "1":
+            return apt.ECOUTE_LOCALE, ""
+        print(
+            "⚠️  "
+            + t(
+                "%s will answer every machine that reaches this target;"
+                " nothing filters who asks."
+            )
+            % moteur.nom
+        )
+        if not moteur.variable_cle:
+            print("⚠️  " + t("%s takes no API key.") % moteur.nom)
+            return apt.ECOUTE_RESEAU, ""
+        if moteur.cle_partielle:
+            # La clé de ce moteur ne garde qu'une partie de ses routes : les
+            # autres répondent sans elle à toute machine qui joint la cible.
+            # Seule la boucle locale, jointe par un tunnel ssh, ferme tout.
+            print(
+                "⚠️  "
+                + t(
+                    "%s checks the API key only on its /v1 routes; its other"
+                    " routes answer without it. Local only, reached through an"
+                    " SSH tunnel, closes them all."
+                )
+                % moteur.nom
+            )
+            question = t("Listen on the whole network anyway?")
+            if not self._aider_oui(f"{question} (o/N)"):
+                return apt.ECOUTE_LOCALE, ""
+        question = t("Protect it with a generated API key, kept in the vault?")
+        if not self._aider_oui(f"{question} (o/N)"):
+            return apt.ECOUTE_RESEAU, ""
+        if self._apertus_coffre() is None:
+            print(
+                "⛔ "
+                + t("No vault to keep the key in; %s listens on 127.0.0.1 instead.")
+                % moteur.nom
+            )
+            return apt.ECOUTE_LOCALE, ""
+        return apt.ECOUTE_RESEAU, f"Apertus {self._apertus_cle(cible)}"
+
+    def _apertus_coffre(self):
+        """Le coffre ouvert, ou None quand aucun n'est configuré ou qu'il ne
+        s'ouvre pas. Un chemin absent de la configuration rend None sans
+        ouvrir le sélecteur de fichier du gestionnaire."""
+        config = getattr(self, "config_file", None)
+        gestion = getattr(self, "kdbx_manager", None)
+        if not (config and gestion and config.get_config_value(["kdbx", "path"])):
+            return None
+        try:
+            return gestion.get_kdbx() or None
+        except Exception:
+            return None
+
+    def _apertus_poser_cle(self, cible, titre):
+        """Ranger la clé d'API sous `titre` dans le coffre, puis la poser sur
+        la cible. Vrai quand les deux ont abouti.
+
+        Une entrée qui porte déjà une clé la garde : un serveur relancé par
+        une nouvelle tentative continue de lire la même. La clé passe sur
+        l'entrée standard de `apertus.pose_cle`, jamais dans une ligne de
+        commande ni dans le journal de session.
+        """
+        import secrets
+
+        from script.todo.assistant import apertus as apt
+
+        kp = self._apertus_coffre()
+        if kp is None:
+            print("⛔ " + t("The vault cannot be opened; nothing was run."))
+            return False
+        entree = kp.find_entries_by_title(titre, first=True)
+        jeton = getattr(entree, "password", "") or ""
+        if not jeton:
+            jeton = secrets.token_urlsafe(32)
+            try:
+                if entree is None:
+                    groupe = next(
+                        (
+                            g
+                            for g in kp.root_group.subgroups
+                            if g.name == GROUPE_COFFRE_APERTUS
+                        ),
+                        None,
+                    ) or kp.add_group(kp.root_group, GROUPE_COFFRE_APERTUS)
+                    kp.add_entry(groupe, titre, "", jeton)
+                else:
+                    entree.password = jeton
+                kp.save()
+            except Exception as souci:
+                print(f"⛔ {t('The vault could not keep the key:')} {souci}")
+                return False
+        try:
+            fini = subprocess.run(
+                apt.enrobe(cible, apt.pose_cle()),
+                shell=True,
+                input=jeton,
+                text=True,
+                capture_output=True,
+                timeout=DELAI_TUNNEL,
+            )
+        except (OSError, subprocess.SubprocessError) as souci:
+            print(f"⛔ {souci}")
+            return False
+        if fini.returncode:
+            print(
+                "⛔ "
+                + t("The key could not be written on the target.")
+                + f" {(fini.stderr or '').strip()[:200]}"
+            )
+            return False
+        print("🔑 " + t("API key kept in the vault under %s.") % titre)
+        return True
+
+    def _apertus_jeton(self, titre):
+        """La clé d'API rangée sous `titre`, ou une chaîne vide."""
+        if not titre:
+            return ""
+        return self._llm_server_token(
+            llm_servers.Server(
+                handle="",
+                label="",
+                host="",
+                port=0,
+                software="",
+                model="",
+                hosting="",
+                secret_ref=f"kdbx:{titre}",
+            )
+        )
+
+    @staticmethod
+    def _apertus_http_get(jeton):
+        """Le transport de `fingerprint.collect` pour un serveur protégé, ou
+        None pour le transport ordinaire.
+
+        Il présente `jeton` en en-tête « Authorization » : sans lui, un
+        moteur protégé répond 401 à son catalogue, et Apertus paraît absent.
+        Le corps est plafonné comme celui du transport ordinaire.
+        """
+        if not jeton:
+            return None
+        import http.client
+        import urllib.parse
+
+        def get(url, delai):
+            morceaux = urllib.parse.urlsplit(url)
+            lien = http.client.HTTPConnection(
+                morceaux.hostname or "", morceaux.port or 80, timeout=delai
+            )
+            try:
+                lien.request(
+                    "GET",
+                    morceaux.path or "/",
+                    headers={"Authorization": f"Bearer {jeton}"},
+                )
+                reponse = lien.getresponse()
+                return reponse.status, reponse.read(llm_fp.CATALOG_CAP)
+            finally:
+                lien.close()
+
+        return get
+
+    def _apertus_sonde_distante(self, cible, moteur_cle, port, cle):
+        """Les modèles Apertus que sert le moteur, demandés SUR la cible par
+        la même connexion que l'installation. None quand rien n'y répond.
+
+        C'est ce qui vérifie un moteur qui n'écoute que sur la boucle locale
+        de sa machine : une requête d'ici n'y arriverait pas.
+        """
+        from script.todo.assistant import apertus as apt
+
+        code, sortie = self.execute.exec_command_live(
+            apt.enrobe(cible, apt.sonde_modeles(moteur_cle, port, cle)),
+            source_erplibre=False,
+            quiet=True,
+            return_status_and_output=True,
+        )
+        noms = apt.modeles_lus("\n".join(sortie or [])) if code == 0 else None
+        if noms is None:
+            return None
+        return self._apertus_presents(noms, moteur_cle)
+
+    def _apertus_acces(self, cible, port, ecoute):
+        """(hôte, port, tunnel) par où joindre le moteur D'ICI, ou None.
+
+        Une cible locale se joint sur la boucle locale, un moteur ouvert au
+        réseau sur l'adresse de sa cible. Un moteur distant qui n'écoute que
+        sur la boucle locale de sa machine se joint par un tunnel ssh, rendu
+        en troisième : `_apertus_tunnel`.
+
+        Un moteur ouvert au réseau que cette machine n'atteint pas — un
+        pare-feu sur la cible, une cible joignable seulement par rebond —
+        se joint aussi par le tunnel : il écoute sur toutes les interfaces,
+        donc sur la boucle locale de sa machine.
+
+        Un alias qui passe par un rebond (`ProxyJump`, `ProxyCommand`) se
+        joint TOUJOURS par le tunnel : son `HostName` est une adresse vue
+        du rebond, et la même adresse, d'ici, peut être une autre machine,
+        qui recevrait la clé d'API et les questions.
+        """
+        from script.todo.assistant import apertus as apt
+
+        if cible.get("kind") == "local":
+            return "127.0.0.1", port, None
+        injoignable = rebond = False
+        if ecoute == apt.ECOUTE_RESEAU:
+            rebond = self._apertus_par_rebond(cible)
+            if not rebond:
+                if self._apertus_repond_ici(cible["host"], port):
+                    return cible["host"], port, None
+                injoignable = True
+        tunnel = self._apertus_tunnel(
+            cible, port, injoignable=injoignable, rebond=rebond
+        )
+        if tunnel is None:
+            return None
+        return tunnel.bind, tunnel.local_port, tunnel
+
+    def _apertus_par_rebond(self, cible):
+        """Vrai quand ssh joint la cible par une autre machine. Un alias
+        comme une adresse tapée ou une VM : un motif `Host` de
+        `~/.ssh/config` peut poser un rebond sur une adresse. Une cible que
+        ssh ne résout pas compte comme un rebond : l'adresse directe n'est
+        prise que lorsque ssh dit qu'il y va lui-même."""
+        from script.todo.assistant import discover as llm_disc
+
+        if cible.get("kind") == "local":
+            return False
+        try:
+            config = self._ssh_resolve(cible["destination"]) or {}
+        except Exception:
+            return True
+        if not config:
+            return True
+        for cle in (llm_disc.SSH_PROXYJUMP_KEY, llm_disc.SSH_PROXYCOMMAND_KEY):
+            valeur = str(config.get(cle) or "").strip().lower()
+            if valeur and valeur != llm_disc.SSH_PROXY_NONE:
+                return True
+        return False
+
+    def _apertus_tunnel(self, cible, port, injoignable=False, rebond=False):
+        """Le tunnel qui mène à la boucle locale de la cible sur `port`, en
+        état de servir, ou None. `injoignable` dit que le moteur écoute sur
+        le réseau sans répondre d'ici, `rebond` qu'il écoute sur le réseau
+        d'une cible jointe par rebond : l'annonce du tunnel le dit au lieu
+        de prétendre qu'il n'écoute que sur sa boucle locale.
+
+        Trois sources, dans cet ordre. Un `LocalForward` que
+        `~/.ssh/config` déclare déjà pour l'alias vers ce port : monté s'il
+        ne répond pas, après un oui, par le chemin du balayage. Un tunnel
+        ouvert plus tôt dans la session. Sinon un tunnel neuf, sur le
+        premier port libre d'ici à partir de celui du moteur : déclaré dans
+        `~/.ssh/config` quand la cible est un alias et qu'on y consent — il
+        survit alors à la session et le balayage des serveurs le retrouve —,
+        ouvert pour la session seulement sinon. Rien n'est écrit ni lancé
+        sans un oui.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import discover as llm_disc
+
+        destination = cible["destination"]
+        declare = next(
+            (
+                f
+                for f in self._llm_tunnels()
+                if f.alias == destination and f.host in apt.BOUCLES and f.port == port
+            ),
+            None,
+        )
+        if declare is not None:
+            if self._apertus_repond_ici(declare.bind, declare.local_port):
+                return declare
+            question = t("Mount the tunnels of %s?") % destination
+            if self._aider_oui(f"{question} (o/N)") and self._llm_mount_tunnel(
+                destination
+            ):
+                return declare
+            return None
+        ouverts = self._apertus_state().setdefault("tunnels", {})
+        ouvert = ouverts.get((destination, port))
+        if ouvert is not None and self._apertus_repond_ici(
+            ouvert.bind, ouvert.local_port
+        ):
+            return ouvert
+        local = self._apertus_port_ici(port)
+        if local is None:
+            print(
+                "⛔ "
+                + t("No free port from %s to %s on this machine.")
+                % (port, port + apt.PORTS_ESSAYES - 1)
+            )
+            return None
+        if rebond:
+            print(
+                t(
+                    "The engine listens on the network of %s, which ssh reaches"
+                    " through a jump host; an SSH tunnel reaches it from"
+                    " 127.0.0.1:%s here."
+                )
+                % (cible["destination"], local)
+            )
+        elif injoignable:
+            print(
+                t(
+                    "%s does not answer from this machine (a firewall?); an"
+                    " SSH tunnel reaches the engine from 127.0.0.1:%s here."
+                )
+                % (f"{cible['host']}:{port}", local)
+            )
+        else:
+            print(
+                t(
+                    "The engine listens only on the target's own 127.0.0.1; an"
+                    " SSH tunnel reaches it from 127.0.0.1:%s here."
+                )
+                % local
+            )
+        tunnel = llm_disc.Forward(
+            alias=destination,
+            bind=llm_disc.LOOPBACK,
+            local_port=local,
+            host="127.0.0.1",
+            port=port,
+        )
+        if cible.get("alias"):
+            ligne = f"LocalForward 127.0.0.1:{local} 127.0.0.1:{port}"
+            print(f"   Host {destination}  ·  {ligne}")
+            question = t("Declare it in ~/.ssh/config?")
+            if self._aider_oui(f"{question} (o/N)"):
+                if self._apertus_declarer_tunnel(destination, ligne):
+                    # La déclaration lue en début de session est périmée.
+                    self._llm_state()["tunnels"] = None
+                    return tunnel if self._llm_mount_tunnel(destination) else None
+        question = t("Open it for this session only?")
+        if not self._aider_oui(f"{question} (o/N)"):
+            return None
+        redirection = ["-L", f"127.0.0.1:{local}:127.0.0.1:{port}"]
+        if not self._llm_mount_tunnel(destination, redirection):
+            return None
+        ouverts[(destination, port)] = tunnel
+        return tunnel
+
+    def _apertus_declarer_tunnel(self, alias, ligne):
+        """Ajouter `ligne` au bloc « Host » de `alias` dans ~/.ssh/config.
+        Vrai quand elle y est.
+
+        L'écriture passe par `_ssh_config_replace`, qui remplace le fichier
+        d'un seul geste. Un alias qu'aucun bloc du fichier ne nomme seul —
+        déclaré par un motif, dans un fichier inclus, ou avec d'autres hôtes
+        qui hériteraient du tunnel — n'est pas modifié : le dire vaut mieux
+        qu'un bloc créé à côté.
+        """
+        chemin = os.path.expanduser("~/.ssh/config")
+        try:
+            with open(chemin, encoding="utf-8") as fichier:
+                contenu = fichier.read()
+        except OSError as souci:
+            print(f"⛔ {souci}")
+            return False
+        neuf = self._ssh_config_add_line(contenu, alias, ligne)
+        if neuf is None:
+            print(
+                "⚠️  "
+                + t("No Host block of ~/.ssh/config names %s alone; it is left as is.")
+                % alias
+            )
+            return False
+        if neuf != contenu:
+            try:
+                self._ssh_config_replace(chemin, neuf)
+            except OSError as souci:
+                print(f"⛔ {souci}")
+                return False
+        print(f"✅ {t('Added to ~/.ssh/config:')} {ligne}")
+        return True
+
+    def _apertus_port_ici(self, port):
+        """Le premier port de cette machine, à partir de `port`, qu'aucun
+        tunnel déclaré ne revendique et qui se lie. None si les
+        `PORTS_ESSAYES` sont pris.
+
+        Le port du moteur d'abord : le tunnel le rappelle. Un moteur local
+        qui l'occupe déjà le fait passer — sinon il répondrait à la place de
+        la cible.
+        """
+        from script.todo.assistant import apertus as apt
+
+        pris = {f.local_port for f in self._llm_tunnels()}
+        pris |= {
+            f.local_port for f in self._apertus_state().get("tunnels", {}).values()
+        }
+        for candidat in range(port, port + apt.PORTS_ESSAYES):
+            if candidat not in pris and self._apertus_port_libre_ici(candidat):
+                return candidat
+        return None
+
+    @staticmethod
+    def _apertus_port_libre_ici(port):
+        """Vrai quand 127.0.0.1:`port` se lie sur cette machine."""
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as prise:
+            try:
+                prise.bind(("127.0.0.1", port))
+            except OSError:
+                return False
+        return True
+
+    @staticmethod
+    def _apertus_repond_ici(hote, port):
+        """Vrai quand `hote`:`port` accepte une connexion depuis ici."""
+        import socket
+
+        try:
+            with socket.create_connection((hote, port), timeout=1):
+                return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def _apertus_duree(secondes):
+        """Une durée en minutes et secondes, sans mot à traduire."""
+        secondes = int(secondes or 0)
+        return f"{secondes // 60}:{secondes % 60:02d}"
+
+    @staticmethod
+    def _apertus_gio(octets):
+        """Des octets en gigaoctets, à une décimale."""
+        return f"{(octets or 0) / 1024**3:.1f} Go"
+
+    @staticmethod
+    def _apertus_nom(modele, moteur_cle=""):
+        """Le nom affiché du modèle sous `moteur_cle`, la distillation
+        traduite : `Modele.nom_pour`, que le catalogue garde sans i18n."""
+        return modele.nom_pour(moteur_cle, t("distilled"))
+
+    @staticmethod
+    def _apertus_mises_en_garde(modele, moteur_cle, courtes=False):
+        """Ce que le build vLLM du modèle impose, traduit, une phrase par
+        réserve.
+
+        Lu dans `vllm_communautaire` et `vllm_gpu` du modèle, et seulement
+        sous vLLM : les autres moteurs servent d'autres builds. `courtes`
+        rend les formes brèves que le menu Apertus et la liste des modèles
+        logent entre parenthèses ; sinon des phrases, pour le plan. La
+        phrase du GPU dit « sur » la génération nommée, ou « à partir »
+        d'elle quand `vllm_gpu_suivants` sait des générations plus récentes.
+        Liste vide = rien à signaler.
+        """
+        if moteur_cle != "vllm":
+            return []
+        notes = []
+        if modele.vllm_communautaire:
+            notes.append(
+                t("community build")
+                if courtes
+                else t(
+                    "Community build, published by neither the model's"
+                    " publisher nor a vendor."
+                )
+            )
+        if modele.vllm_gpu:
+            if courtes:
+                phrase = (
+                    t("native from NVIDIA %s on")
+                    if modele.vllm_gpu_suivants
+                    else t("native on NVIDIA %s")
+                )
+            elif modele.vllm_gpu_suivants:
+                phrase = t(
+                    "Its native kernels need an NVIDIA %s GPU or newer; on an"
+                    " older one, vLLM falls back by default to 16-bit"
+                    " activations if a weight-only kernel runs there (Marlin:"
+                    " Turing or later)."
+                )
+            else:
+                phrase = t(
+                    "Its native kernels need an NVIDIA %s GPU; on an older one,"
+                    " vLLM falls back by default to 16-bit activations if a"
+                    " weight-only kernel runs there (Marlin: Turing or later)."
+                )
+            notes.append(phrase % modele.vllm_gpu)
+        return notes
+
+    def _apertus_label(self):
+        """Le suffixe de l'entrée du menu : où en est l'installation."""
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        cle = self._apertus_cle(state["cible"])
+        etat = apt_state.lire(cle)
+        modele = apt_state.resume(cle)
+        if modele == "step %s/%s - failed":
+            # Un champ illisible se lit None, pas absent : `or` le ramène à 0.
+            return t(modele) % (
+                etat.get("etape_faite") or 0,
+                etat.get("etapes_total") or 0,
+            )
+        if modele == "installed on %s":
+            return t(modele) % (etat.get("fin", "") or "")[:10]
+        return t(modele)
+
+    def _apertus_menu(self):
+        """L'écran d'Apertus : comprendre, préparer, installer, s'en servir."""
+        from script.todo.assistant import apertus as apt
+
+        print(f"🇨🇭 {t('Apertus, the open LLM of the Swiss Confederation.')}")
+        while True:
+            state = self._apertus_state()
+            moteur = apt.MOTEURS[state["moteur"]]
+            modele = apt.MODELES[state["modele"]]
+            reserves = "".join(
+                f" · {note}"
+                for note in self._apertus_mises_en_garde(
+                    modele, moteur.cle, courtes=True
+                )
+            )
+            choices = [
+                {"section": t("Understand")},
+                {"prompt_description": t("Guide - what Apertus is, and how to use it")},
+                {"section": t("Prepare")},
+                {
+                    "prompt_description": (
+                        f"{t('Target - the machine to install on')}"
+                        f"  ({state['cible']['label']})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Engine - how to serve the model')}"
+                        f"  ({moteur.nom}{self._apertus_gpu_suffixe()})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Model - full 8B, or distilled Mini')}"
+                        f"  ({self._apertus_nom(modele, moteur.cle)}{reserves})"
+                    )
+                },
+                {"section": t("Install")},
+                {
+                    "prompt_description": (
+                        f"{t('Install or resume')}  ({self._apertus_label()})"
+                    )
+                },
+                {"prompt_description": t("Check and keep the server")},
+                {"section": t("Use")},
+                {"prompt_description": t("Chat with the model")},
+                {"prompt_description": t("Uninstall")},
+            ]
+            actions = [
+                self._apertus_guide,
+                self._apertus_cible,
+                self._apertus_moteur,
+                self._apertus_modele,
+                self._apertus_installer,
+                self._apertus_verifier,
+                self._apertus_discuter,
+                self._apertus_desinstaller,
+            ]
+            try:
+                status = click.prompt(self.fill_help_info(choices))
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return
+            print()
+            if status == "0":
+                return
+            try:
+                rang = int(status)
+            except ValueError:
+                print(t("Command not found !"))
+                continue
+            if 1 <= rang <= len(actions):
+                actions[rang - 1]()
+            else:
+                print(t("Command not found !"))
+
+    def _apertus_guide(self):
+        """Ce qu'est Apertus, en quelques lignes, et où lire le reste.
+
+        Le menu dit le strict nécessaire pour choisir ; le guide complet vit
+        dans la documentation, qui se relit sans lancer le CLI.
+        """
+        from script.todo.assistant import apertus as apt
+
+        print("🇨🇭 Apertus — EPFL, ETH Zurich, CSCS — Apache-2.0")
+        print(f"   {t('No official GGUF exists; this build is community-made.')}")
+        print("   https://apertus-ai.org/")
+        print()
+        for cle, modele in apt.MODELES.items():
+            marque = "🪶" if modele.distille else "🧠"
+            print(
+                f"  {marque} {cle:10} {self._apertus_nom(modele)}\n"
+                f"     {modele.depot}\n"
+                f"     {self._apertus_gio(modele.taille)},"
+                f" {modele.contexte} ⇢ {apt.contexte_utile(modele)}"
+            )
+        print()
+        for cle, moteur in apt.MOTEURS.items():
+            print(
+                f"  ⚙️  {cle:10} {moteur.nom:21} {moteur.licence:11}"
+                f" :{moteur.port}{moteur.chemin}  ≥ {moteur.version_min}"
+                + (f"  [{moteur.plateforme}]" if moteur.plateforme else "")
+            )
+        print()
+        print("  📖 doc/APERTUS.md · doc/APERTUS.fr.md")
+
+    def _apertus_cible(self):
+        """Où installer : ici, une VM libvirt, un hôte ssh, une adresse tapée.
+
+        La cible choisie, la session adopte le moteur et le modèle que le
+        journal note pour elle : installer, reprendre et désinstaller visent
+        alors ce qui y a vraiment été posé.
+
+        Les énumérateurs sont ceux du balayage des serveurs — le résolveur
+        d'adresse de VM est celui qui ne patiente pas, une VM éteinte suffit
+        sinon à tenir le menu plusieurs minutes.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        vms = llm_disc.qemu_hosts(
+            list_domains=self._qemu_list_domains,
+            vm_ip=self._qemu_vm_ip_now,
+        )
+        hotes = llm_disc.ssh_hosts(
+            list_aliases=self._ssh_config_hosts,
+            resolve=self._ssh_resolve,
+        )
+        choices = [{"prompt_description": t("Here (127.0.0.1)")}]
+        cibles = [
+            {
+                "kind": "local",
+                "destination": "",
+                "host": "127.0.0.1",
+                "label": t("Here (127.0.0.1)"),
+            }
+        ]
+        for nom, adresse in vms:
+            if not adresse:
+                continue
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{t('The QEMU VMs of this machine (virsh)')}  {nom}"
+                    )
+                }
+            )
+            cibles.append(
+                {
+                    "kind": "ssh",
+                    "destination": adresse,
+                    "host": adresse,
+                    "label": nom,
+                    # L'adresse d'une VM est un bail DHCP, rattribuable à une
+                    # autre VM : le journal la retrouve par son nom.
+                    "journal": f"qemu:{nom}",
+                }
+            )
+        for alias, hote, _port in hotes:
+            choices.append(
+                {"prompt_description": (f"{t('The hosts of ~/.ssh/config')}  {alias}")}
+            )
+            cibles.append(
+                {
+                    "kind": "ssh",
+                    "destination": alias,
+                    "host": hote or alias,
+                    "label": alias,
+                    # Un bloc « Host » le déclare : un tunnel peut s'y
+                    # ajouter.
+                    "alias": True,
+                }
+            )
+        choices.append({"prompt_description": t("An address I type")})
+        print(t("Where should I install Apertus?"))
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        if status == "0":
+            return
+        try:
+            rang = int(status)
+        except ValueError:
+            print(t("Command not found !"))
+            return
+        if 1 <= rang <= len(cibles):
+            self._apertus_state()["cible"] = cibles[rang - 1]
+            self._apertus_adopter()
+            return
+        if rang != len(cibles) + 1:
+            print(t("Command not found !"))
+            return
+        try:
+            saisie = click.prompt(t("Host or IP")).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if not saisie:
+            print(t("Cancelled."))
+            return
+        self._apertus_state()["cible"] = {
+            "kind": "ssh",
+            "destination": saisie,
+            "host": saisie,
+            "label": saisie,
+        }
+        self._apertus_adopter()
+
+    def _apertus_gpu_suffixe(self):
+        """« , GPU 0.5 » quand vLLM est choisi avec une part fixée ; vide
+        sinon."""
+        state = self._apertus_state()
+        if state["moteur"] != "vllm" or not state.get("gpu"):
+            return ""
+        return f", GPU {state['gpu']:g}"
+
+    def _apertus_gpu(self):
+        """Demander la part de mémoire GPU que vLLM peut réserver.
+
+        Entrée seule garde la valeur courante ; « - » revient au défaut de
+        vLLM, que rien ne passe. Une saisie hors de ]0, 1] est refusée et la
+        valeur courante reste.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        courante = state.get("gpu")
+        try:
+            saisie = click.prompt(
+                t(
+                    "GPU memory fraction for vLLM, above 0 and at most 1"
+                    " (- for the vLLM default)"
+                ),
+                default=f"{courante:g}" if courante else "-",
+                show_default=True,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        saisie = (saisie or "").strip()
+        if saisie == "-":
+            state["gpu"] = None
+            return
+        try:
+            state["gpu"] = apt.fraction_gpu(saisie)
+        except ValueError:
+            print(t("A fraction above 0 and at most 1, such as 0.5."))
+
+    def _apertus_moteur(self):
+        """Quel logiciel sert le modèle. Les quatre sont sous licence libre.
+
+        vLLM demande ensuite la part de mémoire GPU qu'il peut réserver :
+        sans réponse, rien n'est passé et il garde son propre défaut.
+        """
+        from script.todo.assistant import apertus as apt
+
+        cles = list(apt.MOTEURS)
+        choices = []
+        for c in cles:
+            moteur = apt.MOTEURS[c]
+            # La plateforme exigée se dit ICI. Apprise à l'étape 2 d'une
+            # installation, elle aurait déjà coûté une question et un choix.
+            ou = f", {moteur.plateforme}" if moteur.plateforme else ""
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{moteur.nom}  ({moteur.licence},"
+                        f" :{moteur.port}, ≥ {moteur.version_min}{ou})"
+                    )
+                }
+            )
+        print(t("Which engine should serve the model?"))
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        if status == "0":
+            return
+        try:
+            rang = int(status)
+        except ValueError:
+            print(t("Command not found !"))
+            return
+        if 1 <= rang <= len(cles):
+            self._apertus_state()["moteur"] = cles[rang - 1]
+            if cles[rang - 1] == "vllm":
+                self._apertus_gpu()
+        else:
+            print(t("Command not found !"))
+
+    def _apertus_modele(self):
+        """Le 8B complet, ou un Mini distillé.
+
+        La distillation se paie en contexte : les Mini plafonnent à 4096
+        jetons là où le 8B en accepte 65536. Le libellé le porte, parce que
+        c'est la surprise que le choix réserve.
+        """
+        from script.todo.assistant import apertus as apt
+
+        cles = list(apt.MODELES)
+        moteur_cle = self._apertus_state()["moteur"]
+        choices = []
+        for c in cles:
+            modele = apt.MODELES[c]
+            # Le contexte du modèle, et non une phrase qui nomme une taille :
+            # la même phrase servait au 8B et au 70B, et annonçait « 8B » pour
+            # les deux.
+            note = (
+                t("Distilled Mini - lighter, 4096 tokens only")
+                if modele.distille
+                else t("%s tokens of context") % modele.contexte
+            )
+            notes = [note] + self._apertus_mises_en_garde(
+                modele, moteur_cle, courtes=True
+            )
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{self._apertus_nom(modele, moteur_cle)}  ("
+                        f"{self._apertus_gio(apt.taille_pour(modele, moteur_cle))}"
+                        f" · {' · '.join(notes)})"
+                    )
+                }
+            )
+        print(t("Which model?"))
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        if status == "0":
+            return
+        try:
+            rang = int(status)
+        except ValueError:
+            print(t("Command not found !"))
+            return
+        if 1 <= rang <= len(cles):
+            self._apertus_state()["modele"] = cles[rang - 1]
+        else:
+            print(t("Command not found !"))
+
+    def _apertus_ask_ui(self):
+        """TUI ou invites en ligne, demandé une fois puis mémorisé.
+
+        La préférence répond pour l'utilisateur qui a tranché ; « ask » pose
+        la question à chaque installation. Rend None quand l'invite est
+        interrompue (Ctrl+C, fin de l'entrée).
+        """
+        from script.todo import todo_prefs
+
+        choisi = todo_prefs.get("apertus_progress")
+        if choisi in ("tui", "cli"):
+            return choisi
+        print(f"\n{t('Interface:')}")
+        print(f"  [1] {t('TUI form')}")
+        print(f"  [2] {t('Classic questions (line by line)')} *")
+        print(f"  {t('(change the default in TODO > Configuration)')}")
+        try:
+            choix = input(t("Choice (1-2, default 2): ")).strip()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return None
+        return "tui" if choix == "1" else "cli"
+
+    def _apertus_jouer(self, liste, cle, depart, moteur_cle):
+        """Joue les étapes à partir de `depart`, et s'arrête à la première
+        qui échoue.
+
+        Rend le rang de l'étape en échec, ou 0 si tout est passé. Une étape
+        dont le test de complétion répond déjà 0 est sautée : c'est ce qui
+        rend une reprise bon marché après un téléchargement réussi.
+
+        L'étape de version est la seule dont le CODE DE RETOUR ne suffit
+        pas : un moteur trop ancien répond 0 et annonce son numéro. La
+        comparaison se fait donc sur sa sortie, avant que le modèle ne se
+        télécharge.
+
+        Un Ctrl+C pendant une étape note l'étape interrompue au journal et
+        rend son rang, comme un écran plein fermé avant la fin : la reprise
+        se propose alors au lieu que l'interruption ferme tout le CLI.
+        """
+        try:
+            return self._apertus_jouer_etapes(liste, cle, depart, moteur_cle)
+        except KeyboardInterrupt:
+            from script.todo.assistant import apertus_state as apt_state
+
+            rang = min(
+                max(int(apt_state.lire(cle).get("etape_faite") or 0) + 1, depart),
+                len(liste),
+            )
+            apt_state.interrompre(cle, liste[rang - 1].cle)
+            print()
+            print(
+                "⏸  "
+                + t("Interrupted before step %s/%s; Install or resume picks up there.")
+                % (rang, len(liste))
+            )
+            return rang
+
+    def _apertus_jouer_etapes(self, liste, cle, depart, moteur_cle):
+        """Le corps de `_apertus_jouer`, sans la garde de l'interruption.
+
+        Une étape qui peut démarrer le service ou tirer le modèle est notée
+        AVANT de tourner : interrompue, elle a pu le faire. Sortie en erreur,
+        elle rend au journal la valeur d'avant — un installateur qui échoue
+        n'a rien démarré qu'une désinstallation doive arrêter.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        debut = time.time()
+        total = len(liste)
+        for rang, etape in enumerate(liste, 1):
+            if rang < depart:
+                continue
+            print(f"\n  → {rang}/{total} {t(etape.label)}")
+            if etape.deja_fait:
+                fait, _ = self.execute.exec_command_live(
+                    etape.deja_fait,
+                    source_erplibre=False,
+                    quiet=True,
+                    return_status_and_output=True,
+                )
+                if fait == 0:
+                    apt_state.avancer(cle, rang, int(time.time() - debut))
+                    continue
+            avant = self._apertus_noter_marques(cle, moteur_cle, etape.cle)
+            code, sortie = self.execute.exec_command_live(
+                etape.commande,
+                source_erplibre=False,
+                return_status_and_output=True,
+            )
+            texte = "\n".join(sortie or [])
+            if code != 0:
+                self._apertus_rendre_marques(cle, liste, moteur_cle, etape.cle, avant)
+                pourquoi = self._apertus_diagnostic(etape, moteur_cle, texte)
+                if not etape.critique:
+                    print(f"  ⚠️  {t(etape.label)} — {code}")
+                    if pourquoi:
+                        print(f"  ⚠️  {pourquoi}")
+                    apt_state.avancer(cle, rang, int(time.time() - debut))
+                    continue
+                if pourquoi:
+                    print(f"⛔ {pourquoi}")
+                apt_state.noter_echec(cle, etape.cle, etape.label, code, texte)
+                print(
+                    "⛔ "
+                    + t("Step %s/%s (%s) failed with code %s.")
+                    % (rang, total, t(etape.label), code)
+                )
+                return rang
+            apt_state.avancer(cle, rang, int(time.time() - debut))
+        apt_state.terminer(cle, int(time.time() - debut))
+        return 0
+
+    def _apertus_noter_marques(self, cle, moteur_cle, etape_cle):
+        """Note au journal ce que l'étape `etape_cle`, sur le point de
+        tourner, peut poser : le service lancé, le modèle tiré. Rend le
+        journal d'avant, que `_apertus_rendre_marques` relit sur un échec.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        avant = apt_state.lire(cle)
+        if apt.lance_le_service(moteur_cle, etape_cle):
+            apt_state.noter_service(cle)
+        if apt.tire_le_modele(moteur_cle, etape_cle):
+            apt_state.noter_tire(cle)
+        return avant
+
+    def _apertus_rendre_marques(self, cle, liste, moteur_cle, etape_cle, avant):
+        """Après l'échec de l'étape `etape_cle`, rend au journal les marques
+        d'`avant` : un installateur qui échoue n'a, le plus souvent, rien
+        posé qu'une désinstallation doive défaire.
+
+        Le service fait exception quand il répond MAINTENANT alors que la
+        marque d'avant était fausse : l'installateur d'Ollama démarre son
+        unité en sortant, même en erreur, et une étape qui lance le service
+        ne tourne que si aucun service ne répondait. Le test de complétion
+        de l'étape de service tranche.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        if apt.lance_le_service(moteur_cle, etape_cle):
+            lance = bool(avant.get("service_lance"))
+            if not lance:
+                service = next((e for e in liste if e.cle == "service"), None)
+                if service is not None and service.deja_fait:
+                    code, _ = self.execute.exec_command_live(
+                        service.deja_fait,
+                        source_erplibre=False,
+                        quiet=True,
+                        return_status_and_output=True,
+                    )
+                    lance = code == 0
+            apt_state.noter_service(cle, lance)
+        if apt.tire_le_modele(moteur_cle, etape_cle):
+            apt_state.noter_tire(cle, bool(avant.get("modele_tire")))
+
+    def _apertus_diagnostic(self, etape, moteur_cle, texte):
+        """Ce qu'une étape en échec apprend à l'utilisateur.
+
+        Trois étapes échouent pour une raison qu'on peut nommer, et la
+        nommer évite d'avoir à lire la sortie brute : la version du moteur,
+        le sudo qui réclame un mot de passe, la place manquante. Les autres
+        rendent une chaîne VIDE — leur sortie est déjà à l'écran, et répéter
+        leur libellé sous la ligne qui le porte déjà n'ajoute rien.
+
+        Un moteur INTROUVABLE se distingue d'un moteur trop ancien : la
+        commande de version n'imprime alors aucun numéro, et annoncer une
+        version périmée enverrait chercher une mise à jour là où il n'y a
+        rien d'installé.
+
+        Le service et l'attente du modèle impriment, sur la cible, une
+        marque fixe quand un autre modèle tient le port ou que le moteur
+        meurt au démarrage. La marque se reconnaît dans la sortie, et sa
+        phrase traduite remplace la ligne anglaise.
+        """
+        import re
+
+        from script.todo.assistant import apertus as apt
+
+        if etape.cle == "cle" or apt.MARQUE_CLE in (texte or ""):
+            return t(
+                "The API key is missing on the target; Start over sets it again"
+                " from the vault."
+            )
+        if etape.cle in ("service", "tirer"):
+            for marque in (apt.MARQUE_PORT_PRIS, apt.MARQUE_MORT):
+                trouve = re.search(
+                    re.escape(marque) + r": (\d+)(?:, not (\S+))?", texte or ""
+                )
+                if not trouve:
+                    continue
+                if marque == apt.MARQUE_PORT_PRIS:
+                    return t("Port %s already serves another model, not %s.") % (
+                        trouve.group(1),
+                        trouve.group(2) or "Apertus",
+                    )
+                return t("%s stopped while starting; the end of %s says why.") % (
+                    apt.MOTEURS[moteur_cle].nom,
+                    f"~/.apertus-{moteur_cle}.log",
+                )
+        if etape.cle == "version":
+            moteur = apt.MOTEURS[moteur_cle]
+            lignes = [x for x in (texte or "").strip().splitlines() if x]
+            if not lignes:
+                return f"{t('Binary not found at: ')}{moteur.binaire}"
+            return t("%s %s is too old; Apertus needs %s (xIELU activation).") % (
+                moteur.nom,
+                lignes[-1][:40],
+                moteur.version_min,
+            )
+        if etape.cle == "plateforme":
+            return (
+                t("This engine needs %s; this target runs something else.")
+                % apt.MOTEURS[moteur_cle].plateforme
+            )
+        if etape.cle == "sudo":
+            return t("This host needs an interactive sudo password.")
+        if etape.cle == "place":
+            modele = apt.MODELES[self._apertus_state()["modele"]]
+            return t("Not enough space: %s needed, %s free.") % (
+                self._apertus_gio(
+                    apt.place_requise(modele, self._apertus_state()["moteur"])
+                ),
+                "?",
+            )
+        return ""
+
+    def _apertus_jouer_tui(self, liste, cle, depart, moteur_cle):
+        """Le même jeu d'étapes, en plein écran.
+
+        Rend le rang de l'étape en échec, 0 si tout est passé, et None
+        quand l'écran plein ne peut pas s'ouvrir — bibliothèque absente,
+        terminal inapte. L'appelant retombe alors sur le rendu texte, qui
+        n'a pas de prérequis.
+
+        Le journal suit le rendu texte : une étape non critique en échec
+        compte comme franchie, et l'étape qui peut lancer le service ou
+        tirer le modèle est notée au lancement de sa commande, puis rendue
+        sur un échec.
+        Un écran fermé avant la fin rend le rang de la première étape qui
+        n'a pas abouti, notée interrompue : l'installation se reprend là,
+        au lieu de passer pour terminée. Un Ctrl+C pendant que l'étape en
+        cours s'achève coupe aussi : ce que son fil note ensuite est ignoré,
+        l'interruption étant déjà écrite.
+        """
+        from script.todo import textual_setup
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        if not textual_setup.ensure():
+            return None
+        try:
+            from script.todo.apertus_form import run_apertus_progress
+        except ImportError:
+            return None
+
+        vu = {"rang": depart - 1, "coupe": False, "avant": {}}
+
+        def lancement(rang, etape_cle):
+            if not vu["coupe"]:
+                vu["avant"] = self._apertus_noter_marques(cle, moteur_cle, etape_cle)
+
+        def note(rang, etape_cle, code, texte, secondes, sautee=False):
+            if vu["coupe"]:
+                return
+            vu["rang"] = rang
+            etape = liste[rang - 1]
+            if code != 0 and not sautee:
+                self._apertus_rendre_marques(
+                    cle, liste, moteur_cle, etape_cle, vu["avant"]
+                )
+            if code == 0 or not etape.critique:
+                apt_state.avancer(cle, rang, secondes)
+            else:
+                apt_state.noter_echec(cle, etape_cle, etape.label, code, texte)
+
+        try:
+            echec = run_apertus_progress(
+                liste, depart, on_step=note, on_launch=lancement
+            )
+        except KeyboardInterrupt:
+            echec = None
+        if echec is None:
+            # L'étape coupée en route garde les marques notées à son
+            # lancement : la désinstallation a de quoi défaire ce qu'elle a
+            # pu poser.
+            vu["coupe"] = True
+            rang = min(vu["rang"] + 1, len(liste))
+            apt_state.interrompre(cle, liste[rang - 1].cle)
+            print(
+                "⏸  "
+                + t("Interrupted before step %s/%s; Install or resume picks up there.")
+                % (rang, len(liste))
+            )
+            return rang
+        if not echec:
+            apt_state.terminer(cle)
+        return echec
+
+    def _apertus_reprise(self, ctx):
+        """L'écran d'une installation interrompue : ce qui est fait, ce qui a
+        cassé, et par où repartir.
+
+        Le dictionnaire reçu vient de `apertus.contexte_reprise`, qui ne fait
+        aucune entrée-sortie : le rendu texte et le rendu plein écran
+        décrivent donc forcément le même état.
+
+        Rend le rang de départ, ou None pour renoncer.
+        """
+        print(t("Interrupted install on %s.") % (ctx["debut"] or "?"))
+        print()
+        for etape in ctx["etapes"]:
+            print(f"  {etape['icone']} {etape['rang']} {t(etape['label'])}")
+        print()
+        print(
+            "  "
+            + t("%s/%s steps, %s elapsed, %s attempts.")
+            % (
+                ctx["faites"],
+                ctx["total"],
+                self._apertus_duree(ctx["secondes"]),
+                ctx["tentatives"],
+            )
+        )
+        if ctx["erreur"]:
+            print("  " + t("Last error: %s") % ctx["erreur"].strip()[-200:])
+        print()
+        choices = [
+            {"prompt_description": (t("Resume at step %s") % ctx["reprise_a"])},
+            {"prompt_description": t("Start over")},
+            {"prompt_description": t("See the full last output")},
+        ]
+        while True:
+            try:
+                status = click.prompt(self.fill_help_info(choices))
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return None
+            print()
+            if status == "0":
+                return None
+            if status == "1":
+                return ctx["reprise_a"]
+            if status == "2":
+                return 1
+            if status == "3":
+                print(ctx["erreur"] or t("Nothing to do."))
+                continue
+            print(t("Command not found !"))
+
+    def _apertus_installer(self):
+        """Installer Apertus sur la cible, ou reprendre une installation.
+
+        Le plan complet s'affiche AVANT la confirmation : tirer plusieurs
+        gigaoctets sur une machine qu'on ne possède pas se décide en voyant
+        les commandes, pas après.
+
+        Une installation neuve demande où le moteur écoutera
+        (`_apertus_ecoute`) ; une reprise garde l'écoute et la clé que note
+        le journal, comme une installation qui retrouve notre serveur en
+        marche : il a été lancé avec elles. La clé d'une installation protégée se range dans le
+        coffre et se pose sur la cible après le oui, avant la première
+        étape.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        cible = state["cible"]
+        cle = self._apertus_cle(cible)
+        moteur = apt.MOTEURS[state["moteur"]]
+        modele = apt.MODELES[state["modele"]]
+
+        depart = 1
+        port = None
+        repris = False
+        etat = apt_state.lire(cle)
+        a_reprendre = apt_state.a_reprendre(cle)
+        pose = (etat.get("moteur"), etat.get("modele"))
+        if pose != (state["moteur"], state["modele"]) and apt.a_pose(etat):
+            # Le journal ne tient qu'une installation par cible : en ouvrir
+            # une autre effacerait la seule trace d'un serveur qui tourne
+            # peut-être encore, ou de poids sur le disque, et Désinstaller
+            # ne saurait plus les atteindre.
+            phrase = t(
+                "This target already has %s with %s; uninstall it before"
+                " installing another engine or model."
+            )
+            print(
+                "⛔ "
+                + phrase
+                % (
+                    apt.MOTEURS[pose[0]].nom,
+                    self._apertus_nom(apt.MODELES[pose[1]], pose[0]),
+                )
+            )
+            return
+        if pose == (state["moteur"], state["modele"]):
+            # Le même modèle, posé sous une référence que le catalogue ne
+            # nomme plus : reprendre tirerait l'autre build à côté du
+            # premier, et recommencer effacerait la seule trace de celui
+            # qui tourne. La désinstallation, qui lit la référence notée,
+            # passe d'abord.
+            servie = self._apertus_pose()[3]
+            if servie != modele.reference[moteur.cle]:
+                phrase = t(
+                    "This target serves %s, which the catalogue no longer names"
+                    " for this model; remove it before installing %s."
+                )
+                print("⛔ " + phrase % (servie, modele.reference[moteur.cle]))
+                return
+        if a_reprendre and pose != (state["moteur"], state["modele"]):
+            # Le rang noté désigne une étape d'une AUTRE liste : la reprendre
+            # sauterait des étapes qui n'ont jamais tourné pour ce moteur.
+            phrase = t(
+                "The interrupted install on this target used %s and %s;"
+                " this one starts over."
+            )
+            print(phrase % pose)
+            a_reprendre = False
+        note = self._apertus_note()
+        ecoute, titre_cle = note["ecoute"], note["cle"]
+        if a_reprendre:
+            # Une reprise garde le port de la tentative : les étapes déjà
+            # franchies y ont lancé le moteur.
+            port = self._apertus_port()
+            liste = apt.etapes(
+                state["moteur"],
+                state["modele"],
+                cible,
+                port=port,
+                gpu=state["gpu"],
+                ecoute=ecoute,
+                cle=bool(titre_cle),
+            )
+            ctx = apt.contexte_reprise(apt_state.lire(cle), liste)
+            depart = self._apertus_reprise(ctx)
+            if depart is None:
+                return
+            if depart == 1:
+                # Tout recommencer sonde de nouveau le port. Le journal reste
+                # tel quel jusqu'à la confirmation, où `commencer` le
+                # remplace : renoncer avant ne perd pas la trace de ce que la
+                # tentative précédente a lancé. Une reprise, de même, ne
+                # touche au journal qu'après le oui.
+                port = None
+        if port is None:
+            port, repris = self._apertus_sonder_port(
+                state["moteur"], state["modele"], cible
+            )
+            if port is None:
+                return
+            meme = pose == (state["moteur"], state["modele"])
+            if repris and not meme:
+                # Seule l'installation que le journal décrit sait comment le
+                # serveur qui tourne a été lancé : un serveur qu'il ne décrit
+                # pas se défait d'abord.
+                phrase = t(
+                    "%s already runs this model on port %s, launched outside"
+                    " this install record; stop it before installing here."
+                )
+                print("⛔ " + phrase % (moteur.nom, port))
+                return
+            if repris or (meme and apt.a_pose(etat)):
+                # Un serveur lancé par cette installation garde SON écoute et
+                # SA clé : l'étape de service le trouve et se saute, si bien
+                # qu'une autre réponse ne serait notée qu'au journal, et le
+                # moteur resterait ouvert là où le journal le dit fermé. La
+                # sonde ne le voit pas toujours — LocalAI ne reçoit pas de
+                # port, une cible sans pgrep ne se sonde pas —, d'où le
+                # journal, qui dit qu'il a pu être lancé.
+                print(
+                    "ℹ️  "
+                    + t(
+                        "This install keeps where the engine listens and its key;"
+                        " uninstall it to change them."
+                    )
+                )
+            else:
+                choix = self._apertus_ecoute(state["moteur"], cible)
+                if choix is None:
+                    return
+                ecoute, titre_cle = choix
+        liste = apt.etapes(
+            state["moteur"],
+            state["modele"],
+            cible,
+            port=port,
+            gpu=state["gpu"],
+            ecoute=ecoute,
+            cle=bool(titre_cle),
+        )
+
+        print(f"{t('Target')} : {cible['label']}")
+        print(f"⚙️  {moteur.nom} ({moteur.licence})")
+        print(
+            f"🧠 {self._apertus_nom(modele, moteur.cle)} —"
+            f" {self._apertus_gio(apt.taille_pour(modele, state['moteur']))},"
+            f" {t('%s tokens of context') % apt.contexte_utile(modele)}"
+        )
+        besoin = apt.place_requise(modele, state["moteur"])
+        print(f"💾 {self._apertus_gio(besoin)}")
+        if moteur.option_ecoute:
+            print(
+                f"🔌 {ecoute}:{port}"
+                + (f"  🔑 {titre_cle}" if titre_cle and moteur.variable_cle else "")
+            )
+        if moteur.cle == "vllm":
+            print(f"   {modele.reference['vllm']}")
+        for phrase in self._apertus_mises_en_garde(modele, moteur.cle):
+            print(f"   ⚠️  {phrase}")
+        if moteur.cle == "mlx" and modele.mlx_source:
+            # La conversion tire les poids pleins AVANT d'écrire la version
+            # quantifiée : annoncer la seule taille finale tromperait de 130 Go.
+            print(
+                "   " + t("No MLX build is published; the model is converted locally.")
+            )
+        print()
+        print(t("Will execute:"))
+        print(apt.plan_lisible(liste[depart - 1 :]))
+        print()
+        try:
+            reponse = click.prompt(
+                f"{t('Run these %s steps?') % (len(liste) - depart + 1)} (o/N)",
+                default="n",
+                show_default=False,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if not self._is_yes(reponse):
+            print(t("Cancelled."))
+            return
+        # La dernière question passe AVANT la première écriture : renoncer
+        # à cette invite laisse le journal tel qu'il était.
+        rendu = self._apertus_ask_ui()
+        if rendu is None:
+            print(t("Cancelled."))
+            return
+
+        if depart > 1:
+            apt_state.reprendre(cle)
+        else:
+            # Une clé déjà rangée sous ce titre se garde : la reposer rend
+            # au serveur repris le fichier qu'il lit, sans la changer.
+            if titre_cle and not self._apertus_poser_cle(cible, titre_cle):
+                return
+            apt_state.commencer(
+                cle,
+                state["moteur"],
+                state["modele"],
+                len(liste),
+                port=port,
+                gpu=state["gpu"],
+                reference=modele.reference[moteur.cle],
+                ecoute=ecoute,
+                cle=titre_cle,
+            )
+        echec = None
+        if rendu == "tui":
+            echec = self._apertus_jouer_tui(liste, cle, depart, state["moteur"])
+        if echec is None:
+            echec = self._apertus_jouer(liste, cle, depart, state["moteur"])
+        print()
+        if echec:
+            return
+        print("✅ " + t("Apertus answers on this target."))
+        self._apertus_verifier()
+
+    def _apertus_verifier(self):
+        """Sonder la cible et proposer de retenir le serveur.
+
+        Une cible distante se sonde d'abord SUR elle-même, par la connexion
+        de l'installation : un moteur qui n'écoute que sur sa boucle locale
+        ne répond pas d'ici, et le dire absent serait faux. Le serveur se
+        retient ensuite là où il se joint d'ici — sa boucle locale, son
+        adresse, ou l'extrémité locale d'un tunnel (`_apertus_acces`).
+
+        L'enregistrement passe par le chemin existant du registre, qui
+        n'a qu'un seul auteur dans tout le dépôt. L'hébergement noté est
+        celui de la CIBLE : derrière un tunnel, l'adresse locale classerait
+        sur la boucle locale un serveur d'une autre machine. Un serveur
+        protégé est noté avec la référence de sa clé au coffre.
+
+        Un serveur joint par un tunnel de session n'est pas retenu : la
+        fiche survivrait au tunnel et désignerait un port d'ici libre, que
+        n'importe quel processus pourrait prendre — et recevoir la clé. Seul
+        un `LocalForward` déclaré, que le balayage remonte, le rend durable.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        cible = state["cible"]
+        moteur = apt.MOTEURS[state["moteur"]]
+        port = self._apertus_port()
+        note = self._apertus_note()
+        cle = bool(note["cle"]) and bool(moteur.variable_cle)
+        if cible.get("kind") != "local":
+            presents = self._apertus_sonde_distante(cible, moteur.cle, port, cle)
+            if presents is None:
+                print(t("Nothing answers on port %s of this target.") % port)
+                return
+            if not presents:
+                print(
+                    t("%s answers on %s, without any Apertus model.")
+                    % (moteur.nom, f"{cible['label']}:{port}")
+                )
+                return
+            print(f"✅ {moteur.nom} — {cible['label']}:{port} · {', '.join(presents)}")
+        acces = self._apertus_acces(cible, port, note["ecoute"])
+        if acces is None:
+            return
+        hote, port_ici, tunnel = acces
+        jeton = self._apertus_jeton(note["cle"]) if cle else ""
+        corps = llm_fp.collect(
+            hote, port_ici, budget=2.0, http_get=self._apertus_http_get(jeton)
+        )
+        empreinte = llm_fp.identify(corps, port=port_ici, host=hote) if corps else None
+        if empreinte is None or not empreinte.software:
+            if cible.get("kind") == "local":
+                print(t("Apertus is not installed on this target."))
+            else:
+                # La sonde sur la cible a répondu : le moteur est posé.
+                print(
+                    t("%s answers on the target, but not from here through %s.")
+                    % (moteur.nom, f"{hote}:{port_ici}")
+                )
+            return
+        print(f"✅ {empreinte.software} — {hote}:{port_ici}")
+        if any(tunnel is o for o in state.get("tunnels", {}).values()):
+            print(
+                t(
+                    "This tunnel lasts only for this session, so the server is"
+                    " not kept; declare the tunnel in ~/.ssh/config to keep it."
+                )
+            )
+            return
+        # L'hébergement se décide dans _llm_keep : un serveur joint par un
+        # tunnel est classé par ce que le tunnel joint, un serveur joint
+        # directement par son adresse, qui est alors celle de la cible.
+        reglages = {}
+        if cle:
+            reglages["secret_ref"] = f"kdbx:{note['cle']}"
+        # Le port noté, et non un balayage des ports connus : un port libre
+        # pris par l'installation n'est pas forcément parmi eux.
+        self._llm_keep(
+            [(hote, port_ici, empreinte)],
+            tunnels=[tunnel] if tunnel else (),
+            reglages={(hote, port_ici): reglages},
+        )
+
+    def _apertus_discuter(self):
+        """Entrée « Discuter avec le modèle » : Apertus, et nul autre serveur.
+
+        La conversation générale parle au serveur courant du menu des
+        serveurs LLM, qui peut servir un autre logiciel et un autre modèle.
+        Le serveur se construit donc ici, depuis la cible et le moteur
+        choisis, et devient le serveur courant pour le reste de la session.
+        Une cible qui ne sert aucun Apertus propose l'installation, jamais
+        un repli vers un autre serveur.
+        """
+        serveur = self._apertus_serveur(proposer=True)
+        if serveur is None:
+            return
+        self._llm_state()["serveur"] = serveur
+        self._llm_conversation()
+
+    def _apertus_serveur(self, proposer):
+        """Le serveur Apertus de la cible, son modèle choisi. `None` sinon.
+
+        Une cible retenue au registre avec le même logiciel garde sa fiche,
+        seul son modèle change. `proposer` offre l'installation quand rien ne
+        sert Apertus ; le second passage, après l'installation, ne la
+        propose plus.
+
+        Le serveur se joint par `_apertus_acces` : un moteur distant qui
+        n'écoute que sur sa boucle locale passe par un tunnel ssh, sondé
+        d'abord sur la cible pour ne pas en ouvrir un vers rien. Sa fiche
+        porte l'hébergement de la cible et, s'il est protégé, la référence
+        de sa clé au coffre, que la conversation lui présente.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        cible = state["cible"]
+        moteur = apt.MOTEURS[state["moteur"]]
+        port = self._apertus_port()
+        note = self._apertus_note()
+        cle = bool(note["cle"]) and bool(moteur.variable_cle)
+        acces = None
+        if cible.get("kind") == "local" or self._apertus_sonde_distante(
+            cible, moteur.cle, port, cle
+        ):
+            acces = self._apertus_acces(cible, port, note["ecoute"])
+        hote, port, _tunnel = acces or (cible["host"], port, None)
+        adresse = f"{hote}:{port}"
+        corps = None
+        if acces is not None:
+            jeton = self._apertus_jeton(note["cle"]) if cle else ""
+            corps = llm_fp.collect(
+                hote, port, budget=2.0, http_get=self._apertus_http_get(jeton)
+            )
+        empreinte = llm_fp.identify(corps, port=port, host=hote) if corps else None
+        presents = self._apertus_presents(
+            empreinte.models if empreinte else (), moteur.cle
+        )
+        if not presents:
+            if empreinte is None and cible.get("kind") != "local":
+                print(
+                    f"{MARQUE['no']} "
+                    + t("No Apertus can be reached on port %s of this target.") % port
+                )
+            elif empreinte is None:
+                print(f"{MARQUE['no']} {t('Nothing answers on %s.') % adresse}")
+            else:
+                logiciel = empreinte.software or t("A server")
+                dit = t("%s answers on %s, without any Apertus model.") % (
+                    logiciel,
+                    adresse,
+                )
+                print(f"{MARQUE['no']} {dit}")
+            if not proposer:
+                return None
+            try:
+                reponse = click.prompt(t("Install it now? (y/n)"), default="n")
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return None
+            if not self._is_yes(reponse):
+                return None
+            self._apertus_installer()
+            return self._apertus_serveur(proposer=False)
+        modele = self._apertus_choisir(presents)
+        if not modele:
+            return None
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        logiciel = empreinte.software or moteur.cle
+        # Le logiciel compte autant que l'adresse : plusieurs moteurs se
+        # partagent le port 8080, et une fiche d'un autre logiciel garderait
+        # sa racine d'API et sa clé du coffre.
+        fiche = next(
+            (
+                s
+                for s in connus
+                if (s.host, s.port, s.software) == (hote, port, logiciel)
+            ),
+            None,
+        )
+        if fiche is not None:
+            return replace(fiche, model=modele)
+        return llm_servers.Server(
+            handle="",
+            label="Apertus",
+            host=hote,
+            port=port,
+            software=logiciel,
+            model=modele,
+            # La classe de la CIBLE : derrière un tunnel, `hote` est la
+            # boucle locale d'ici et classerait local un serveur distant.
+            hosting=llm_caps.classify_hosting(cible["host"]),
+            secret_ref=f"kdbx:{note['cle']}" if cle else "",
+        )
+
+    @staticmethod
+    def _apertus_presents(catalogue, moteur_cle):
+        """Les noms Apertus d'un catalogue, tels qu'il faut les demander.
+
+        Un nom se reconnaît à « apertus », casse ignorée : c'est ce que
+        l'installation atteste sur llama.cpp et LocalAI, dont le nom servi
+        n'est pas la référence. Sous MLX, le
+        dépôt source d'une conversion figure au catalogue, qui lit le cache
+        Hugging Face, alors que le moteur sert le répertoire converti : la
+        source se remplace par la référence convertie, celle que l'étape
+        « repondre » de l'installation interroge.
+        """
+        from script.todo.assistant import apertus as apt
+
+        converti = {}
+        if moteur_cle == "mlx":
+            converti = {
+                m.mlx_source.lower(): m.reference["mlx"]
+                for m in apt.MODELES.values()
+                if m.mlx_source
+            }
+        presents = []
+        for nom in catalogue:
+            if "apertus" not in nom.lower():
+                continue
+            nom = converti.get(nom.lower(), nom)
+            if nom not in presents:
+                presents.append(nom)
+        return presents
+
+    def _apertus_choisir(self, presents):
+        """Le modèle servi à qui parler. Chaîne vide si on renonce.
+
+        Celui choisi en « Modèle » est pris sans question quand le serveur le
+        sert. Sinon la liste des Apertus présents se pose, même réduite à un
+        seul : elle apprend que ce n'est pas le modèle choisi qui répondra.
+        """
+        from script.todo.assistant import apertus as apt
+
+        state = self._apertus_state()
+        moteur_cle = state["moteur"]
+        voulu = apt.MODELES[state["modele"]]
+        reference = voulu.reference.get(moteur_cle, "").lower()
+        for nom in presents:
+            if nom.lower() == reference:
+                return nom
+        # Un nom de modèle ne s'affiche que s'il désigne une seule entrée du
+        # catalogue : deux entrées qui partagent une référence ne disent pas
+        # laquelle est servie, et le nom brut le dit alors mieux.
+        par_reference = collections.defaultdict(list)
+        for m in apt.MODELES.values():
+            par_reference[m.reference.get(moteur_cle, "").lower()].append(
+                self._apertus_nom(m, moteur_cle)
+            )
+        noms = {ref: n[0] for ref, n in par_reference.items() if len(n) == 1}
+        print(
+            t("%s is not on this server. Which Apertus model?")
+            % self._apertus_nom(voulu, moteur_cle)
+        )
+        choices = [
+            {"prompt_description": noms.get(nom.lower(), nom)} for nom in presents
+        ]
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return ""
+        print()
+        if status == "0":
+            return ""
+        try:
+            rang = int(status)
+        except ValueError:
+            rang = 0
+        if 1 <= rang <= len(presents):
+            return presents[rang - 1]
+        print(t("Command not found !"))
+        return ""
+
+    def _apertus_desinstaller(self):
+        """Défaire ce que le journal note pour la cible : les gestes de
+        `apertus.desinstaller`, selon le moteur. Le moteur reste posé.
+
+        Le moteur, le modèle, le port et la note du service lancé sont ceux
+        du journal de la cible : changer de moteur dans le menu ne fait pas
+        désinstaller un modèle qui n'a jamais été posé, en laissant tourner
+        celui qui l'a été. Le journal n'est oublié que si chaque geste a
+        réussi, ou sur demande.
+
+        La cible se retape en entier : le geste n'est pas réversible sans
+        retélécharger plusieurs gigaoctets, et un menu qui l'exécute sur une
+        confirmation d'une lettre se trompe de machine un jour.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        state = self._apertus_state()
+        cible = state["cible"]
+        cle = self._apertus_cle(cible)
+        etat = apt_state.lire(cle)
+        if not etat:
+            print(t("Apertus is not installed on this target."))
+            return
+        if (
+            etat.get("moteur") not in apt.MOTEURS
+            or etat.get("modele") not in apt.MODELES
+        ):
+            # Un journal écrit par une autre version nomme ce que celle-ci ne
+            # sait pas défaire ; se rabattre sur les choix de la session
+            # retirerait ce que le journal n'a jamais dit posé.
+            phrase = t(
+                "The install record of this target names %s and %s, which this"
+                " version does not know; uninstall from the version that installed it."
+            )
+            print("⛔ " + phrase % (etat.get("moteur"), etat.get("modele")))
+            return
+        # Ce que le journal dit posé, et non ce que la session propose.
+        moteur, modele, port, reference = self._apertus_pose()
+        liste = apt.desinstaller(
+            moteur,
+            modele,
+            cible,
+            port=port,
+            reference=reference,
+            service_lance=bool(etat.get("service_lance")),
+            cle=bool(etat.get("cle")),
+            modele_tire=bool(etat.get("modele_tire")),
+        )
+        print(t("Will execute:"))
+        print(apt.plan_lisible(liste))
+        if moteur == "ollama" and not etat.get("modele_tire"):
+            # Le plan sans retrait ne dit pas pourquoi : le modèle était là
+            # avant, ou un journal plus ancien n'a pas noté qui l'a tiré.
+            print(
+                "ℹ️  "
+                + t(
+                    "%s stays: this install record does not say it pulled it;"
+                    " ollama rm %s removes it."
+                )
+                % (reference, reference)
+            )
+        print()
+        try:
+            saisie = click.prompt(t("Retype the target in full to remove it")).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if saisie != cible["label"]:
+            print(t("Destination not retyped — nothing was sent."))
+            return
+        # Chaque étape joue, même après un échec : le service s'arrête même
+        # quand le retrait des poids n'a pas abouti.
+        echecs = []
+        for rang, etape in enumerate(liste, 1):
+            code = self.execute.exec_command_live(etape.commande, source_erplibre=False)
+            if code != 0:
+                echecs.append((rang, etape, code))
+        if not echecs:
+            apt_state.oublier(cle)
+            print(t("Removed."))
+            return
+        # Le journal est la seule trace du moteur, du modèle, du port et de
+        # la référence : il n'est effacé que sur demande explicite, une
+        # cible injoignable ou un démon arrêté pouvant laisser le serveur.
+        for rang, etape, code in echecs:
+            print(
+                "⛔ "
+                + t("Step %s/%s (%s) failed with code %s.")
+                % (rang, len(liste), t(etape.label), code)
+            )
+        print(t("The install record of this target is kept, so Uninstall can retry."))
+        try:
+            reponse = click.prompt(
+                f"{t('Forget this install anyway?')} (o/N)",
+                default="n",
+                show_default=False,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if self._is_yes(reponse):
+            apt_state.oublier(cle)
+            print(t("Forgotten."))

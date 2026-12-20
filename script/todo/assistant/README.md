@@ -191,6 +191,19 @@ past.
 | Server card | what the server in use announces it can do |
 | Models on a server | install or remove a model where the family allows it; present ones are picked by letter |
 
+**Apertus does not add a seventh.** Its entry sits one level up, in
+`Assistant › IA`, in the same **Direct model** section as `LLM servers`, and
+what it addresses is the reason. Everything in this package speaks to a server
+that is ALREADY listening; the Apertus entry installs the engine and the
+weights that make one listen — here, on a QEMU domain, or on a host of
+`~/.ssh/config` — then hands the result back through the ordinary path: probe,
+then keep, the same writer and the same section as any other server. The one
+thing it keeps of its own is an installation progress, and it keeps it in
+`~/.erplibre/apertus_install.json`, outside the repository, because a progress
+record names its machine. Which model, which engine, what it costs in memory,
+and what is not official in that path:
+[../../../doc/APERTUS.md](../../../doc/APERTUS.md).
+
 Entries are picked by number, the catalogue by LETTER. A second numbered list
 right after a numbered menu invites retyping a menu entry, and this repository
 has already paid for that once. A digit is still accepted there as a rank,
@@ -657,6 +670,8 @@ were showing "0 ms" and "+0/−0", which reads "measured, and nil".
 | `mesure.py` | what a turn cost, and the line it writes under `private/` |
 | `perf_tui.py` | the live screen: the turns table, the stream, the input |
 | `sessions.py` | conversations kept under `~/.erplibre`, and resumed |
+| `apertus.py` | installing Apertus: which steps, in which order, on which machine |
+| `apertus_state.py` | how far each machine's Apertus install went, kept under `~/.erplibre` |
 | `agents/specialistes.py` | the specialised agents declared here, and what each is trusted with |
 | `agents/fond.py` | agents run detached: what is running, what came back, what is gone |
 | `gpt.py` | the catalogue: loading, refusing, and never crashing the menu |

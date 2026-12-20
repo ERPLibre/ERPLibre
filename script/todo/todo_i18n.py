@@ -12473,6 +12473,40 @@ TRANSLATIONS = {
         "fr": "Lancer le test de l'infrastructure d'appel ?",
         "en": "Run the call infrastructure test?",
     },
+    # L'installation d'Apertus : un moteur, son service et un modèle posés sur
+    # cette machine, défaits d'après le rapport du test.
+    "Apertus install on this machine: plan only (dry-run)": {
+        "fr": "Installation d'Apertus sur cette machine : le plan seulement (à blanc)",
+        "en": "Apertus install on this machine: plan only (dry-run)",
+    },
+    "Apertus install on this machine: run it": {
+        "fr": "Installation d'Apertus sur cette machine : la lancer",
+        "en": "Apertus install on this machine: run it",
+    },
+    "This installs an LLM engine package, starts it as a system service and downloads an Apertus model on THIS machine (or on the --hote target), and leaves them in place until undone.": {
+        "fr": "Cela installe le paquet d'un moteur de LLM, le démarre comme"
+        " service système et télécharge un modèle Apertus sur CETTE machine"
+        " (ou sur la cible --hote), et les laisse en place jusqu'à ce qu'on"
+        " les défasse.",
+        "en": "This installs an LLM engine package, starts it as a system"
+        " service and downloads an Apertus model on THIS machine (or on the"
+        " --hote target), and leaves them in place until undone.",
+    },
+    "Run the Apertus install test?": {
+        "fr": "Lancer le test d'installation d'Apertus ?",
+        "en": "Run the Apertus install test?",
+    },
+    "This removes the Apertus model and stops the engine service, only where the install test report says the test added them.": {
+        "fr": "Cela retire le modèle Apertus et arrête le service du moteur,"
+        " seulement là où le rapport du test d'installation dit que le test"
+        " les a posés.",
+        "en": "This removes the Apertus model and stops the engine service,"
+        " only where the install test report says the test added them.",
+    },
+    "Undo what the Apertus install test added?": {
+        "fr": "Défaire ce que le test d'installation d'Apertus a posé ?",
+        "en": "Undo what the Apertus install test added?",
+    },
     "Nested QEMU depth: run it": {
         "fr": "Profondeur QEMU imbriqué : le lancer",
         "en": "Nested QEMU depth: run it",
@@ -23684,6 +23718,22 @@ TRANSLATIONS = {
         "fr": "L'installer maintenant ? (o/n)",
         "en": "Install it now? (y/n)",
     },
+    "Nothing answers on %s.": {
+        "fr": "Rien ne répond sur %s.",
+        "en": "Nothing answers on %s.",
+    },
+    "A server": {
+        "fr": "Un serveur",
+        "en": "A server",
+    },
+    "%s answers on %s, without any Apertus model.": {
+        "fr": "%s répond sur %s, sans aucun modèle Apertus.",
+        "en": "%s answers on %s, without any Apertus model.",
+    },
+    "%s is not on this server. Which Apertus model?": {
+        "fr": "%s n'est pas sur ce serveur. Quel modèle Apertus ?",
+        "en": "%s is not on this server. Which Apertus model?",
+    },
     "Installing again fetches the latest version.": {
         "fr": "Le réinstaller tire sa dernière version.",
         "en": "Installing again fetches the latest version.",
@@ -24160,6 +24210,462 @@ TRANSLATIONS = {
     "New conversation": {
         "fr": "Nouvelle conversation",
         "en": "New conversation",
+    },
+    "Chat interface": {
+        "fr": "Interface de la conversation",
+        "en": "Chat interface",
+    },
+    "Check the platform": {
+        "fr": "Vérifier la plateforme",
+        "en": "Check the platform",
+    },
+    "Convert the model": {
+        "fr": "Convertir le modèle",
+        "en": "Convert the model",
+    },
+    "This engine needs %s; this target runs something else.": {
+        "fr": "Ce moteur exige %s ; cette cible tourne autre chose.",
+        "en": "This engine needs %s; this target runs something else.",
+    },
+    "No MLX build is published; the model is converted locally.": {
+        "fr": "Aucun build MLX n'est publié ; le modèle se convertit sur place.",
+        "en": "No MLX build is published; the model is converted locally.",
+    },
+    "Apertus (open LLM)": {
+        "fr": "Apertus (LLM ouvert)",
+        "en": "Apertus (open LLM)",
+    },
+    "local model answering on :11434, no account": {
+        "fr": "modèle local qui répond sur :11434, sans compte",
+        "en": "local model answering on :11434, no account",
+    },
+    "%s tokens of context": {
+        "fr": "%s jetons de contexte",
+        "en": "%s tokens of context",
+    },
+    "Apertus - The open LLM, here or on a server": {
+        "fr": "🇨🇭 Apertus - Le LLM ouvert, ici ou sur un serveur",
+        "en": "🇨🇭 Apertus - The open LLM, here or on a server",
+    },
+    "Apertus, the open LLM of the Swiss Confederation.": {
+        "fr": "Apertus, le LLM ouvert de la Confédération suisse.",
+        "en": "Apertus, the open LLM of the Swiss Confederation.",
+    },
+    "Understand": {
+        "fr": "📖 Comprendre",
+        "en": "📖 Understand",
+    },
+    "Prepare": {
+        "fr": "🎯 Préparer",
+        "en": "🎯 Prepare",
+    },
+    "Use": {
+        "fr": "💬 Utiliser",
+        "en": "💬 Use",
+    },
+    "Guide - what Apertus is, and how to use it": {
+        "fr": "📖 Guide - ce qu'est Apertus, et comment s'en servir",
+        "en": "📖 Guide - what Apertus is, and how to use it",
+    },
+    "Target - the machine to install on": {
+        "fr": "🎯 Cible - la machine où installer",
+        "en": "🎯 Target - the machine to install on",
+    },
+    "Engine - how to serve the model": {
+        "fr": "⚙️ Moteur - comment servir le modèle",
+        "en": "⚙️ Engine - how to serve the model",
+    },
+    "Model - full 8B, or distilled Mini": {
+        "fr": "🧠 Modèle - 8B complet, ou Mini distillé",
+        "en": "🧠 Model - full 8B, or distilled Mini",
+    },
+    "Install or resume": {
+        "fr": "📦 Installer ou reprendre",
+        "en": "📦 Install or resume",
+    },
+    "Check and keep the server": {
+        "fr": "🩺 Vérifier et retenir le serveur",
+        "en": "🩺 Check and keep the server",
+    },
+    "Chat with the model": {
+        "fr": "💬 Discuter avec le modèle",
+        "en": "💬 Chat with the model",
+    },
+    "Uninstall": {
+        "fr": "🧹 Désinstaller",
+        "en": "🧹 Uninstall",
+    },
+    "never run": {
+        "fr": "jamais lancé",
+        "en": "never run",
+    },
+    "installed on %s": {
+        "fr": "installé le %s",
+        "en": "installed on %s",
+    },
+    "step %s/%s - failed": {
+        "fr": "étape %s/%s - échec",
+        "en": "step %s/%s - failed",
+    },
+    "no target chosen": {
+        "fr": "aucune cible choisie",
+        "en": "no target chosen",
+    },
+    "Where should I install Apertus?": {
+        "fr": "Où installer Apertus ?",
+        "en": "Where should I install Apertus?",
+    },
+    "Which engine should serve the model?": {
+        "fr": "Quel moteur doit servir le modèle ?",
+        "en": "Which engine should serve the model?",
+    },
+    "Which model?": {
+        "fr": "Quel modèle ?",
+        "en": "Which model?",
+    },
+    "Run these %s steps?": {
+        "fr": "Lancer ces %s étapes ?",
+        "en": "Run these %s steps?",
+    },
+    "Step %s/%s (%s) failed with code %s.": {
+        "fr": "L'étape %s/%s (%s) a échoué, code %s.",
+        "en": "Step %s/%s (%s) failed with code %s.",
+    },
+    "Resume at step %s": {
+        "fr": "▶️ Reprendre à l'étape %s",
+        "en": "▶️ Resume at step %s",
+    },
+    "Start over": {
+        "fr": "🔄 Tout recommencer",
+        "en": "🔄 Start over",
+    },
+    "See the full last output": {
+        "fr": "📜 Voir la dernière sortie complète",
+        "en": "📜 See the full last output",
+    },
+    "%s/%s steps, %s elapsed, %s attempts.": {
+        "fr": "%s/%s étapes, %s écoulées, %s tentatives.",
+        "en": "%s/%s steps, %s elapsed, %s attempts.",
+    },
+    "Last error: %s": {
+        "fr": "Dernière erreur : %s",
+        "en": "Last error: %s",
+    },
+    "Interrupted install on %s.": {
+        "fr": "Installation interrompue le %s.",
+        "en": "Interrupted install on %s.",
+    },
+    "Apertus answers on this target.": {
+        "fr": "✅ Apertus répond sur cette cible.",
+        "en": "✅ Apertus answers on this target.",
+    },
+    "%s %s is too old; Apertus needs %s (xIELU activation).": {
+        "fr": "%s %s est trop ancien ; Apertus exige %s (activation xIELU).",
+        "en": "%s %s is too old; Apertus needs %s (xIELU activation).",
+    },
+    "Not enough space: %s needed, %s free.": {
+        "fr": "Place insuffisante : %s requis, %s libres.",
+        "en": "Not enough space: %s needed, %s free.",
+    },
+    "This host needs an interactive sudo password.": {
+        "fr": "Cet hôte exige un mot de passe sudo interactif.",
+        "en": "This host needs an interactive sudo password.",
+    },
+    "GPU memory fraction for vLLM, above 0 and at most 1 (- for the vLLM default)": {
+        "fr": "Part de mémoire GPU pour vLLM, au-dessus de 0 et au plus 1 (- pour le défaut de vLLM)",
+        "en": "GPU memory fraction for vLLM, above 0 and at most 1 (- for the vLLM default)",
+    },
+    "A fraction above 0 and at most 1, such as 0.5.": {
+        "fr": "Une fraction au-dessus de 0 et au plus 1, par exemple 0.5.",
+        "en": "A fraction above 0 and at most 1, such as 0.5.",
+    },
+    "community build": {
+        "fr": "build communautaire",
+        "en": "community build",
+    },
+    "distilled": {
+        "fr": "distillé",
+        "en": "distilled",
+    },
+    "native on NVIDIA %s": {
+        "fr": "natif sur NVIDIA %s",
+        "en": "native on NVIDIA %s",
+    },
+    "native from NVIDIA %s on": {
+        "fr": "natif à partir de NVIDIA %s",
+        "en": "native from NVIDIA %s on",
+    },
+    "Community build, published by neither the model's publisher nor a vendor.": {
+        "fr": "Build communautaire, publié ni par l'éditeur du modèle ni par un fournisseur.",
+        "en": "Community build, published by neither the model's publisher nor a vendor.",
+    },
+    "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).": {
+        "fr": "Ses noyaux natifs exigent un GPU NVIDIA %s ; sur un GPU plus ancien, vLLM se rabat par défaut sur des activations en 16 bits si un noyau qui ne quantifie que les poids y tourne (Marlin : Turing ou plus récent).",
+        "en": "Its native kernels need an NVIDIA %s GPU; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).",
+    },
+    "Its native kernels need an NVIDIA %s GPU or newer; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).": {
+        "fr": "Ses noyaux natifs exigent un GPU NVIDIA %s ou plus récent ; sur un GPU plus ancien, vLLM se rabat par défaut sur des activations en 16 bits si un noyau qui ne quantifie que les poids y tourne (Marlin : Turing ou plus récent).",
+        "en": "Its native kernels need an NVIDIA %s GPU or newer; on an older one, vLLM falls back by default to 16-bit activations if a weight-only kernel runs there (Marlin: Turing or later).",
+    },
+    "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.": {
+        "fr": "Cette cible sert %s, que le catalogue ne nomme plus pour ce modèle ; désinstallez-le avant d'installer %s.",
+        "en": "This target serves %s, which the catalogue no longer names for this model; remove it before installing %s.",
+    },
+    "The interrupted install on this target used %s and %s; this one starts over.": {
+        "fr": "L'installation interrompue sur cette cible utilisait %s et %s ; celle-ci repart du début.",
+        "en": "The interrupted install on this target used %s and %s; this one starts over.",
+    },
+    "Port %s is taken on this target; %s will listen on %s.": {
+        "fr": "Le port %s est pris sur cette cible ; %s écoutera sur %s.",
+        "en": "Port %s is taken on this target; %s will listen on %s.",
+    },
+    "No free port from %s to %s on this target.": {
+        "fr": "Aucun port libre de %s à %s sur cette cible.",
+        "en": "No free port from %s to %s on this target.",
+    },
+    "%s already serves this model on port %s; it is reused.": {
+        "fr": "%s sert déjà ce modèle sur le port %s ; il est repris.",
+        "en": "%s already serves this model on port %s; it is reused.",
+    },
+    "%s is missing on this target; the port is not probed, %s keeps %s.": {
+        "fr": "%s manque sur cette cible ; le port n'est pas sondé, %s garde le %s.",
+        "en": "%s is missing on this target; the port is not probed, %s keeps %s.",
+    },
+    "Port %s already serves another model, not %s.": {
+        "fr": "Le port %s sert déjà un autre modèle, et non %s.",
+        "en": "Port %s already serves another model, not %s.",
+    },
+    "%s stopped while starting; the end of %s says why.": {
+        "fr": "%s s'est arrêté pendant son démarrage ; la fin de %s dit pourquoi.",
+        "en": "%s stopped while starting; the end of %s says why.",
+    },
+    "Distilled Mini - lighter, 4096 tokens only": {
+        "fr": "Mini distillé - plus léger, 4096 jetons seulement",
+        "en": "Distilled Mini - lighter, 4096 tokens only",
+    },
+    "No official GGUF exists; this build is community-made.": {
+        "fr": "Aucun GGUF officiel n'existe ; cette version est communautaire.",
+        "en": "No official GGUF exists; this build is community-made.",
+    },
+    "Apertus is not installed on this target.": {
+        "fr": "Apertus n'est pas installé sur cette cible.",
+        "en": "Apertus is not installed on this target.",
+    },
+    "Retype the target in full to remove it": {
+        "fr": "Retapez la cible en entier pour la retirer",
+        "en": "Retype the target in full to remove it",
+    },
+    "Removed.": {
+        "fr": "Retiré.",
+        "en": "Removed.",
+    },
+    "Interrupted before step %s/%s; Install or resume picks up there.": {
+        "fr": "Interrompu avant l'étape %s/%s ; Installer ou reprendre repart de là.",
+        "en": "Interrupted before step %s/%s; Install or resume picks up there.",
+    },
+    "This target already has %s with %s; uninstall it before installing another engine or model.": {
+        "fr": "Cette cible porte déjà %s avec %s ; désinstallez-le avant d'installer un autre moteur ou un autre modèle.",
+        "en": "This target already has %s with %s; uninstall it before installing another engine or model.",
+    },
+    "The install record of this target is kept, so Uninstall can retry.": {
+        "fr": "Le journal d'installation de cette cible est gardé : Désinstaller peut réessayer.",
+        "en": "The install record of this target is kept, so Uninstall can retry.",
+    },
+    "Forget this install anyway?": {
+        "fr": "Oublier quand même cette installation ?",
+        "en": "Forget this install anyway?",
+    },
+    "Forgotten.": {
+        "fr": "Oublié.",
+        "en": "Forgotten.",
+    },
+    "Reach the target": {
+        "fr": "Atteindre la cible",
+        "en": "Reach the target",
+    },
+    "Check sudo": {
+        "fr": "Vérifier sudo",
+        "en": "Check sudo",
+    },
+    "Check free space": {
+        "fr": "Vérifier la place disque",
+        "en": "Check free space",
+    },
+    "Install the engine": {
+        "fr": "Installer le moteur",
+        "en": "Install the engine",
+    },
+    "Check the API key": {
+        "fr": "Vérifier la clé d'API",
+        "en": "Check the API key",
+    },
+    "Remove the API key": {
+        "fr": "Retirer la clé d'API",
+        "en": "Remove the API key",
+    },
+    "%s listens on 127.0.0.1, as its own service decides.": {
+        "fr": "%s écoute sur 127.0.0.1, comme son propre service le décide.",
+        "en": "%s listens on 127.0.0.1, as its own service decides.",
+    },
+    "%s will answer every machine that reaches this target; nothing filters who"
+    " asks.": {
+        "fr": "%s répondra à toute machine qui joint cette cible ; rien ne"
+        " filtre qui demande.",
+        "en": "%s will answer every machine that reaches this target; nothing"
+        " filters who asks.",
+    },
+    "%s takes no API key.": {
+        "fr": "%s ne prend aucune clé d'API.",
+        "en": "%s takes no API key.",
+    },
+    "Protect it with a generated API key, kept in the vault?": {
+        "fr": "Le protéger par une clé d'API générée, gardée dans le coffre ?",
+        "en": "Protect it with a generated API key, kept in the vault?",
+    },
+    "No vault to keep the key in; %s listens on 127.0.0.1 instead.": {
+        "fr": "Aucun coffre où garder la clé ; %s écoute plutôt sur"
+        " 127.0.0.1.",
+        "en": "No vault to keep the key in; %s listens on 127.0.0.1 instead.",
+    },
+    "The vault cannot be opened; nothing was run.": {
+        "fr": "Le coffre ne s'ouvre pas ; rien n'a été lancé.",
+        "en": "The vault cannot be opened; nothing was run.",
+    },
+    "The vault could not keep the key:": {
+        "fr": "Le coffre n'a pas pu garder la clé :",
+        "en": "The vault could not keep the key:",
+    },
+    "The key could not be written on the target.": {
+        "fr": "La clé n'a pas pu s'écrire sur la cible.",
+        "en": "The key could not be written on the target.",
+    },
+    "API key kept in the vault under %s.": {
+        "fr": "Clé d'API gardée dans le coffre sous %s.",
+        "en": "API key kept in the vault under %s.",
+    },
+    "No free port from %s to %s on this machine.": {
+        "fr": "Aucun port libre de %s à %s sur cette machine.",
+        "en": "No free port from %s to %s on this machine.",
+    },
+    "The engine listens only on the target's own 127.0.0.1; an SSH tunnel reaches"
+    " it from 127.0.0.1:%s here.": {
+        "fr": "Le moteur n'écoute que sur le 127.0.0.1 de sa cible ; un"
+        " tunnel SSH le joint depuis 127.0.0.1:%s ici.",
+        "en": "The engine listens only on the target's own 127.0.0.1; an SSH"
+        " tunnel reaches it from 127.0.0.1:%s here.",
+    },
+    "%s does not answer from this machine (a firewall?); an SSH tunnel reaches"
+    " the engine from 127.0.0.1:%s here.": {
+        "fr": "%s ne répond pas depuis cette machine (un pare-feu ?) ; un"
+        " tunnel SSH joint le moteur depuis 127.0.0.1:%s ici.",
+        "en": "%s does not answer from this machine (a firewall?); an SSH"
+        " tunnel reaches the engine from 127.0.0.1:%s here.",
+    },
+    "%s answers on the target, but not from here through %s.": {
+        "fr": "%s répond sur la cible, mais pas d'ici par %s.",
+        "en": "%s answers on the target, but not from here through %s.",
+    },
+    "This tunnel lasts only for this session, so the server is not kept;"
+    " declare the tunnel in ~/.ssh/config to keep it.": {
+        "fr": "Ce tunnel ne vit que pour cette session : le serveur n'est"
+        " pas retenu ; déclarez le tunnel dans ~/.ssh/config pour le garder.",
+        "en": "This tunnel lasts only for this session, so the server is not"
+        " kept; declare the tunnel in ~/.ssh/config to keep it.",
+    },
+    "Declare it in ~/.ssh/config?": {
+        "fr": "Le déclarer dans ~/.ssh/config ?",
+        "en": "Declare it in ~/.ssh/config?",
+    },
+    "Open it for this session only?": {
+        "fr": "L'ouvrir pour cette session seulement ?",
+        "en": "Open it for this session only?",
+    },
+    "No Host block of ~/.ssh/config names %s alone; it is left as is.": {
+        "fr": "Aucun bloc Host de ~/.ssh/config ne nomme %s seul ; il reste tel quel.",
+        "en": "No Host block of ~/.ssh/config names %s alone; it is left as is.",
+    },
+    "%s already runs this model on port %s, launched outside this install record; stop it before installing here.": {
+        "fr": "%s fait déjà tourner ce modèle sur le port %s, lancé hors de ce journal d'installation ; arrêtez-le avant d'installer ici.",
+        "en": "%s already runs this model on port %s, launched outside this install record; stop it before installing here.",
+    },
+    "This install keeps where the engine listens and its key; uninstall it to change them.": {
+        "fr": "Cette installation garde l'écoute du moteur et sa clé ; désinstallez-la pour les changer.",
+        "en": "This install keeps where the engine listens and its key; uninstall it to change them.",
+    },
+    "The engine listens on the network of %s, which ssh reaches through a jump host; an SSH tunnel reaches it from 127.0.0.1:%s here.": {
+        "fr": "Le moteur écoute sur le réseau de %s, que ssh joint par un rebond ; un tunnel SSH l'atteint d'ici depuis 127.0.0.1:%s.",
+        "en": "The engine listens on the network of %s, which ssh reaches through a jump host; an SSH tunnel reaches it from 127.0.0.1:%s here.",
+    },
+    "%s stays: this install record does not say it pulled it; ollama rm %s removes it.": {
+        "fr": "%s reste : le journal de cette installation ne dit pas l'avoir tiré ; ollama rm %s le retire.",
+        "en": "%s stays: this install record does not say it pulled it; ollama rm %s removes it.",
+    },
+    "%s checks the API key only on its /v1 routes; its other routes answer without it. Local only, reached through an SSH tunnel, closes them all.": {
+        "fr": "%s ne vérifie la clé d'API que sur ses routes /v1 ; ses autres routes répondent sans elle. La boucle locale seule, jointe par un tunnel SSH, les ferme toutes.",
+        "en": "%s checks the API key only on its /v1 routes; its other routes answer without it. Local only, reached through an SSH tunnel, closes them all.",
+    },
+    "Listen on the whole network anyway?": {
+        "fr": "Écouter quand même sur tout le réseau ?",
+        "en": "Listen on the whole network anyway?",
+    },
+    "The install record of this target names %s and %s, which this version does not know; uninstall from the version that installed it.": {
+        "fr": "Le journal d'installation de cette cible nomme %s et %s, que cette version ne connaît pas ; désinstallez depuis la version qui l'a installé.",
+        "en": "The install record of this target names %s and %s, which this version does not know; uninstall from the version that installed it.",
+    },
+    "Nothing answers on port %s of this target.": {
+        "fr": "Rien ne répond sur le port %s de cette cible.",
+        "en": "Nothing answers on port %s of this target.",
+    },
+    "No Apertus can be reached on port %s of this target.": {
+        "fr": "Aucun Apertus ne se joint sur le port %s de cette cible.",
+        "en": "No Apertus can be reached on port %s of this target.",
+    },
+    "The API key is missing on the target; Start over sets it again from the"
+    " vault.": {
+        "fr": "La clé d'API manque sur la cible ; Tout recommencer la repose"
+        " depuis le coffre.",
+        "en": "The API key is missing on the target; Start over sets it again"
+        " from the vault.",
+    },
+    "Check the engine version": {
+        "fr": "Vérifier la version du moteur",
+        "en": "Check the engine version",
+    },
+    "Start the service": {
+        "fr": "Démarrer le service",
+        "en": "Start the service",
+    },
+    "Pull the model": {
+        "fr": "Tirer le modèle",
+        "en": "Pull the model",
+    },
+    "Stop the service": {
+        "fr": "Arrêter le service",
+        "en": "Stop the service",
+    },
+    "Remove the model": {
+        "fr": "Retirer le modèle",
+        "en": "Remove the model",
+    },
+    "Ollama and its service, from the distribution or upstream": {
+        "fr": "Ollama et son service, de la distribution ou de l'amont",
+        "en": "Ollama and its service, from the distribution or upstream",
+    },
+    "the 8B quantized model, pulled and answered to once": {
+        "fr": "le modèle 8B quantifié, tiré et interrogé une fois",
+        "en": "the 8B quantized model, pulled and answered to once",
+    },
+    "same steps as TODO > Assistant > IA > Apertus": {
+        "fr": "mêmes étapes que TODO > Assistant > IA > Apertus",
+        "en": "same steps as TODO > Assistant > IA > Apertus",
+    },
+    "Check it listens": {
+        "fr": "Vérifier qu'il écoute",
+        "en": "Check it listens",
+    },
+    "Check it answers": {
+        "fr": "Vérifier qu'il répond",
+        "en": "Check it answers",
     },
     "Resume": {
         "fr": "Reprendre",
@@ -24726,6 +25232,10 @@ TRANSLATIONS = {
     "A number acts · Esc closes": {
         "fr": "Un chiffre agit · Échap ferme",
         "en": "A number acts · Esc closes",
+    },
+    "Quit: q": {
+        "fr": "Quitter : q",
+        "en": "Quit: q",
     },
     "Quit the screen": {
         "fr": "Quitter l'écran",
@@ -32872,6 +33382,13 @@ TRANSLATIONS = {
     "EXO removes the model card, never the weights it downloaded.": {
         "fr": "EXO retire la fiche du modèle, jamais les poids téléchargés.",
         "en": "EXO removes the model card, never the weights it downloaded.",
+    },
+    # Apertus (script/todo/assistant_menu.py, script/todo/assistant/apertus*.py).
+    # Les libellés d'étape servent AUSSI de clé de reprise côté
+    # `apertus.py` : les renommer invalide les progressions gardées.
+    "Display while installing Apertus": {
+        "fr": "Affichage pendant l'installation d'Apertus",
+        "en": "Display while installing Apertus",
     },
     "Save the conversation": {
         "fr": "Sauver la conversation",
