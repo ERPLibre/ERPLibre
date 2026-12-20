@@ -111,7 +111,9 @@ npx cap open android     # Ouvrir Android Studio
 - **Sonde d'appel** (TODO › Execute › Mobile › [7]) :
   `./mobile/compile_and_run.sh --bench --call-probe` construit l'APK du banc
   avec la sonde, depuis le dépôt de l'app ou un de ses worktrees qui la porte
-  (`MOBILE_APP_DIR`)
+  (`MOBILE_APP_DIR`) ; l'action [2] ferme l'app (`am force-stop`, coupe un
+  appel en cours), puis vérifie sur l'appareil qu'un lancement `spike_join`
+  est ignoré (`join_ignored` dans logcat)
 - **Compilation native, protoc et flatc hôtes** : le manifeste fige
   sentencepiece `v0.2.3` et whisper.cpp `v1.9.6`. sentencepiece `v0.2.3`
   récupère protobuf et flatbuffers et exige un `protoc` et un `flatc`

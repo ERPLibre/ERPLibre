@@ -58,7 +58,7 @@ boundary.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | the background watch: one pass and its notifications, the standalone copy it runs from, the user units and install plans, the System menu entry [14] |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/`, the sudo flow of the programs that read as root |
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
-| `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, and the command that builds the bench APK with it |
+| `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, the command that builds the bench APK with it, and the check that a bench launch is ignored |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
@@ -96,6 +96,21 @@ takes, then the app's other git worktrees, each shown with its branch.
 It then asks for the device as the regular build does. The probe stays
 off in the APK until `Options › About & maintenance › Call probe (bench)`
 switches it on, in developer mode, effective at the next app start.
+
+After the device comes the action: `[1]`, Enter's default, builds and
+installs; `[2]` checks, without building, that a bench launch is ignored.
+It says first that it closes the app, then stops it (`adb shell am
+force-stop <package>`), which cuts off a call in progress, so the launch
+is always a cold start; a stop that fails launches nothing. It then clears
+the phone's log, runs `am start -n <package>/.MainActivity --es
+spike_join <channel>` (channel 4 on Enter, the bench's direct
+conversation), then reads `logcat -d` for up to 10 s. When the log cannot
+be cleared, only the lines dated after the phone's time read before the
+launch count. `join_ignored` with its reason, `not_debuggable` or
+`probe_off`, is the expected answer; a page line such as `boot_join`, or
+an `activity_create` without `join_ignored`, says the launch joins the
+call, a debuggable build with the probe on. Nothing seen means an APK
+without the probe or an app that did not start.
 
 ## uiautomator tests
 
@@ -395,7 +410,7 @@ frontière.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | la surveillance en arrière-plan : un passage et ses notifications, la copie autonome qui le lance, les unités utilisateur et leurs plans d'installation, l'entrée [14] du menu Système |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/`, le flux sudo des programmes qui lisent en root |
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
-| `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, et la commande qui construit l'APK du banc avec elle |
+| `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
@@ -436,6 +451,22 @@ l'appareil comme la compilation ordinaire. La sonde reste éteinte dans
 l'APK tant que `Options › À propos & maintenance › Sonde d'appel (banc)`
 ne l'allume pas, en mode développeur, au prochain démarrage de
 l'application.
+
+Après l'appareil vient l'action : `[1]`, défaut d'Entrée, compile et
+installe ; `[2]` vérifie, sans rien compiler, qu'un lancement du banc est
+ignoré. Elle annonce d'abord qu'elle ferme l'application, puis l'arrête
+(`adb shell am force-stop <paquet>`), ce qui coupe un appel en cours : le
+lancement part toujours d'un démarrage à froid, et un arrêt qui échoue ne
+lance rien. Elle vide ensuite le journal du téléphone, lance `am start -n
+<paquet>/.MainActivity --es spike_join <canal>` (canal 4 sur Entrée, la
+conversation directe du banc), puis lit `logcat -d` pendant 10 s au plus.
+Quand le journal ne se vide pas, seules comptent les lignes datées après
+l'heure du téléphone lue avant le lancement. `join_ignored` avec sa
+raison, `not_debuggable` ou `probe_off`, est la réponse attendue ; une
+ligne de la page comme `boot_join`, ou un `activity_create` sans
+`join_ignored`, dit que le lancement rejoint l'appel, une compilation
+débogable avec la sonde allumée. Rien de vu : un APK sans la sonde ou une
+application qui n'a pas démarré.
 
 ## Tests uiautomator
 

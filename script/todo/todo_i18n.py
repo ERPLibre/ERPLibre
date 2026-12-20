@@ -34220,6 +34220,66 @@ TRANSLATIONS = {
         "fr": "Cet APK s'installe par adb sur un appareil prêt : rien n'est compilé.",
         "en": "This APK is installed by adb on a ready device: nothing is built.",
     },
+    "What to do with the call probe:": {
+        "fr": "Que faire de la sonde d'appel :",
+        "en": "What to do with the call probe:",
+    },
+    "Build and install the bench APK with the probe (default)": {
+        "fr": "Compiler et installer l'APK du banc avec la sonde (défaut)",
+        "en": "Build and install the bench APK with the probe (default)",
+    },
+    "Check that a bench launch is ignored": {
+        "fr": "Vérifier qu'un lancement du banc est ignoré",
+        "en": "Check that a bench launch is ignored",
+    },
+    "Action, Enter for 1, 0 to cancel: ": {
+        "fr": "Action, Entrée pour 1, 0 pour annuler : ",
+        "en": "Action, Enter for 1, 0 to cancel: ",
+    },
+    "Channel id for spike_join, Enter for {channel}, 0 to cancel: ": {
+        "fr": "Id du canal de spike_join, Entrée pour {channel}, 0 pour annuler : ",
+        "en": "Channel id for spike_join, Enter for {channel}, 0 to cancel: ",
+    },
+    "The app will be closed (am force-stop) to start cold; a call in progress on the phone would be cut off.": {
+        "fr": "L'appli va être fermée (am force-stop) pour partir d'un démarrage à froid ; un appel en cours sur le téléphone serait coupé.",
+        "en": "The app will be closed (am force-stop) to start cold; a call in progress on the phone would be cut off.",
+    },
+    "The app could not be stopped ({message}): nothing was launched.": {
+        "fr": "L'appli n'a pas pu être fermée ({message}) : rien n'a été lancé.",
+        "en": "The app could not be stopped ({message}): nothing was launched.",
+    },
+    "Launching {package} with spike_join={channel}, then reading the log for up to {seconds} s.": {
+        "fr": "Lancement de {package} avec spike_join={channel}, puis lecture du journal pendant {seconds} s au plus.",
+        "en": "Launching {package} with spike_join={channel}, then reading the log for up to {seconds} s.",
+    },
+    "The launch failed: {message}": {
+        "fr": "Le lancement a échoué : {message}",
+        "en": "The launch failed: {message}",
+    },
+    "✓ join_ignored ({reason}): the probe refused the launch, as expected.": {
+        "fr": "✓ join_ignored ({reason}) : la sonde a refusé le lancement, comme prévu.",
+        "en": "✓ join_ignored ({reason}): the probe refused the launch, as expected.",
+    },
+    "⚠ {event}: the probe accepted the launch, a debuggable build with the probe on; such a launch joins the call.": {
+        "fr": "⚠ {event} : la sonde a accepté le lancement, une compilation débogable avec la sonde allumée ; un tel lancement rejoint l'appel.",
+        "en": "⚠ {event}: the probe accepted the launch, a debuggable build with the probe on; such a launch joins the call.",
+    },
+    "⚠ join_refused ({reason}): the probe accepted the launch, a debuggable build with the probe on; only the page refused it, and with the bench account it joins the call.": {
+        "fr": "⚠ join_refused ({reason}) : la sonde a accepté le lancement, une compilation débogable avec la sonde allumée ; seule la page l'a refusé, et avec le compte du banc il rejoint l'appel.",
+        "en": "⚠ join_refused ({reason}): the probe accepted the launch, a debuggable build with the probe on; only the page refused it, and with the bench account it joins the call.",
+    },
+    "⚠ activity_create without join_ignored: the probe kept the launch, a debuggable build with the probe on; the page joins the call once it has started.": {
+        "fr": "⚠ activity_create sans join_ignored : la sonde a gardé le lancement, une compilation débogable avec la sonde allumée ; la page rejoint l'appel une fois démarrée.",
+        "en": "⚠ activity_create without join_ignored: the probe kept the launch, a debuggable build with the probe on; the page joins the call once it has started.",
+    },
+    "Nothing seen in {seconds} s: an APK without the probe, or the app did not start.": {
+        "fr": "Rien vu en {seconds} s : un APK sans la sonde, ou l'application n'a pas démarré.",
+        "en": "Nothing seen in {seconds} s: an APK without the probe, or the app did not start.",
+    },
+    "The log could not be cleared ({message}) nor the phone's time read: nothing was launched.": {
+        "fr": "Le journal n'a pu être vidé ({message}) ni l'heure du téléphone lue : rien n'a été lancé.",
+        "en": "The log could not be cleared ({message}) nor the phone's time read: nothing was launched.",
+    },
     # Banc d'essai mobile : une entrée du menu Mobile
     "Test bench": {
         "fr": "Banc d'essai",

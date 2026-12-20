@@ -12,7 +12,8 @@ l'application ERPLibre Home, et copiés au fil de l'eau dans
 `private/mobile/` sur demande ; la compilation de l'application, la même
 que TODO › Run › Mobile, qui y choisit l'appareil où installer l'APK, et
 celle de l'APK du banc avec la sonde d'appel, depuis le dépôt de
-l'application ou un de ses worktrees qui la porte ; les
+l'application ou un de ses worktrees qui la porte, ou l'épreuve qui
+vérifie sur l'appareil qu'un lancement du banc est ignoré ; les
 tests uiautomator de l'application, lancés depuis le PC sur le téléphone
 choisi après avoir dit ce que chaque scénario écrit, sur un serveur ou sur
 le téléphone, et leur configuration écrite dans `private/mobile/`, ses
@@ -2337,8 +2338,13 @@ class MobileMenuMixin:
         du banc ordinaire, sans erreur. L'appareil se choisit ensuite comme
         pour la compilation ordinaire (_ask_mobile_build_target), mais une
         série est exigée : --call-probe installe toujours par `adb install`,
-        sans le menu des cibles de Capacitor. Rend le code de la
-        compilation, None quand elle ne part pas."""
+        sans le menu des cibles de Capacitor.
+
+        Vient le choix de l'action : [1], défaut d'Entrée, compile et
+        installe ; [2] vérifie sur l'appareil qu'un lancement du banc est
+        ignoré (_mobile_call_probe_check), sans rien compiler. Rend le code
+        de la compilation, le Verdict de l'épreuve, ou None quand rien ne
+        part."""
         if not mobile_uia.app_dir(RACINE).is_dir():
             message = t("The mobile app is not cloned: {path} is missing.")
             print(f"  ⚠ {message.format(path=mobile_uia.APP_MOBILE)}")
@@ -2361,6 +2367,12 @@ class MobileMenuMixin:
         cible, poursuivre = self._ask_mobile_build_target(serial_required=True)
         if not poursuivre:
             return None
+        action = self._mobile_call_probe_action()
+        if action is None:
+            print(t("Cancelled."))
+            return None
+        if action == "2":
+            return self._mobile_call_probe_check(cible)
         print(
             t(
                 "Building the bench APK with the call probe: cleartext HTTP,"
@@ -2380,6 +2392,118 @@ class MobileMenuMixin:
                 )
             )
         return code
+
+    @staticmethod
+    def _mobile_call_probe_action():
+        """"1" (compiler et installer, défaut d'Entrée), "2" (vérifier
+        qu'un lancement est ignoré), ou None sur 0. Une autre réponse
+        repose la question."""
+        print(t("What to do with the call probe:"))
+        print(
+            "  [1] "
+            + t("Build and install the bench APK with the probe (default)")
+        )
+        print(f"  [2] {t('Check that a bench launch is ignored')}")
+        while True:
+            reponse = input(t("Action, Enter for 1, 0 to cancel: ")).strip()
+            reponse = reponse or "1"
+            if reponse == "0":
+                return None
+            if reponse in ("1", "2"):
+                return reponse
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+
+    @staticmethod
+    def _mobile_call_probe_channel():
+        """L'id du canal de spike_join, DEFAULT_CHANNEL sur Entrée, ou
+        None sur 0. Une réponse qui n'est pas un id repose la question."""
+        invite = t("Channel id for spike_join, Enter for {channel}, 0 to cancel: ")
+        invite = invite.format(channel=mobile_call_probe.DEFAULT_CHANNEL)
+        while True:
+            reponse = input(invite).strip() or mobile_call_probe.DEFAULT_CHANNEL
+            if reponse == "0":
+                return None
+            if mobile_call_probe.valid_channel(reponse):
+                return reponse
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+
+    def _mobile_call_probe_check(self, serial):
+        """Arrête l'application sur `serial`, la relance avec spike_join,
+        puis dit en une ligne ce que le journal en montre
+        (mobile_call_probe.check_launch). Une ligne annonce l'arrêt avant
+        tout geste : il coupe un appel en cours. Rend le Verdict, None sur
+        un abandon, un arrêt ou un lancement refusé par adb, ou un journal
+        qui ne peut ni se vider ni se dater."""
+        canal = self._mobile_call_probe_channel()
+        if canal is None:
+            print(t("Cancelled."))
+            return None
+        adb = mobile_adb.adb_path() or "adb"
+        paquet = mobile_adb.app_package(RACINE)
+        print(
+            t(
+                "The app will be closed (am force-stop) to start cold; a call"
+                " in progress on the phone would be cut off."
+            )
+        )
+        annonce = t(
+            "Launching {package} with spike_join={channel}, then reading the"
+            " log for up to {seconds} s."
+        )
+        print(
+            annonce.format(
+                package=paquet,
+                channel=canal,
+                seconds=mobile_call_probe.WAIT_S,
+            )
+        )
+        lancee, message, verdict = mobile_call_probe.check_launch(
+            serial, paquet, canal, adb=adb
+        )
+        if not lancee and verdict.kind == mobile_call_probe.NOT_STOPPED:
+            echec = t("The app could not be stopped ({message}): nothing was launched.")
+            print(f"  ⚠ {echec.format(message=message or '?')}")
+            return None
+        if not lancee and verdict.kind == mobile_call_probe.NO_LOG:
+            echec = t(
+                "The log could not be cleared ({message}) nor the phone's"
+                " time read: nothing was launched."
+            )
+            print(f"  ⚠ {echec.format(message=message or '?')}")
+            return None
+        if not lancee:
+            echec = t("The launch failed: {message}")
+            print(f"  ⚠ {echec.format(message=message or '?')}")
+            return None
+        if verdict.kind == mobile_call_probe.IGNORED:
+            ligne = t(
+                "✓ join_ignored ({reason}): the probe refused the launch, as"
+                " expected."
+            ).format(reason=verdict.detail)
+        elif verdict.kind == mobile_call_probe.ACCEPTED:
+            ligne = t(
+                "⚠ {event}: the probe accepted the launch, a debuggable build"
+                " with the probe on; such a launch joins the call."
+            ).format(event=verdict.detail)
+        elif verdict.kind == mobile_call_probe.REFUSED:
+            ligne = t(
+                "⚠ join_refused ({reason}): the probe accepted the launch, a"
+                " debuggable build with the probe on; only the page refused"
+                " it, and with the bench account it joins the call."
+            ).format(reason=verdict.detail)
+        elif verdict.kind == mobile_call_probe.KEPT:
+            ligne = t(
+                "⚠ activity_create without join_ignored: the probe kept the"
+                " launch, a debuggable build with the probe on; the page"
+                " joins the call once it has started."
+            )
+        else:
+            ligne = t(
+                "Nothing seen in {seconds} s: an APK without the probe, or"
+                " the app did not start."
+            ).format(seconds=mobile_call_probe.WAIT_S)
+        print(f"  {ligne}")
+        return verdict
 
     @staticmethod
     def _mobile_call_probe_label(depot):

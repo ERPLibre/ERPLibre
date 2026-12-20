@@ -54,7 +54,7 @@ frontière.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | la surveillance en arrière-plan : un passage et ses notifications, la copie autonome qui le lance, les unités utilisateur et leurs plans d'installation, l'entrée [14] du menu Système |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/`, le flux sudo des programmes qui lisent en root |
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
-| `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, et la commande qui construit l'APK du banc avec elle |
+| `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
@@ -95,6 +95,22 @@ l'appareil comme la compilation ordinaire. La sonde reste éteinte dans
 l'APK tant que `Options › À propos & maintenance › Sonde d'appel (banc)`
 ne l'allume pas, en mode développeur, au prochain démarrage de
 l'application.
+
+Après l'appareil vient l'action : `[1]`, défaut d'Entrée, compile et
+installe ; `[2]` vérifie, sans rien compiler, qu'un lancement du banc est
+ignoré. Elle annonce d'abord qu'elle ferme l'application, puis l'arrête
+(`adb shell am force-stop <paquet>`), ce qui coupe un appel en cours : le
+lancement part toujours d'un démarrage à froid, et un arrêt qui échoue ne
+lance rien. Elle vide ensuite le journal du téléphone, lance `am start -n
+<paquet>/.MainActivity --es spike_join <canal>` (canal 4 sur Entrée, la
+conversation directe du banc), puis lit `logcat -d` pendant 10 s au plus.
+Quand le journal ne se vide pas, seules comptent les lignes datées après
+l'heure du téléphone lue avant le lancement. `join_ignored` avec sa
+raison, `not_debuggable` ou `probe_off`, est la réponse attendue ; une
+ligne de la page comme `boot_join`, ou un `activity_create` sans
+`join_ignored`, dit que le lancement rejoint l'appel, une compilation
+débogable avec la sonde allumée. Rien de vu : un APK sans la sonde ou une
+application qui n'a pas démarré.
 
 ## Tests uiautomator
 

@@ -21,7 +21,20 @@ Ce que ces tests gardent :
   sonde après une compilation réussie seulement ;
 - l'appareil exigé : sans adb ou sans appareil prêt, rien ne se compile
   et la question « continuer sans cible » n'est pas posée, l'APK de la
-  sonde s'installant toujours par `adb install`.
+  sonde s'installant toujours par `adb install` ;
+- le verdict du journal : `join_ignored` et sa raison, `join_refused`, un
+  événement de la page qui dit l'appel parti, un `activity_create` seul
+  qui dit le join gardé, ou rien, lus dans des lignes de logcat natives et
+  de console écrites ici ; une heure de départ écarte les lignes plus
+  anciennes ;
+- l'épreuve : le tampon vidé avant `am start -n <paquet>/.MainActivity
+  --es spike_join <canal>`, le journal relu jusqu'au premier verdict ou au
+  délai, un join gardé relu jusqu'à la page, un lancement refusé sans
+  lecture du journal ; un tampon qui refuse de se vider fait dater les
+  lignes par l'heure du téléphone, et sans elle rien ne se lance ;
+- l'action après l'appareil : Entrée compile, [2] vérifie sans compiler,
+  0 annule, le canal 4 par défaut, et un appareil refusé ne pose pas la
+  question.
 """
 
 import contextlib
@@ -175,6 +188,286 @@ class LaCommande(unittest.TestCase):
         )
 
 
+# Des lignes de `adb logcat -d` au format par défaut : le natif écrit sous
+# l'étiquette SpikeCall, la page sous Capacitor/Console. Horodatages et pid
+# inventés.
+NATIF = "12-20 10:00:00.100  4321  4321 I SpikeCall: [spike] "
+CONSOLE = (
+    "12-20 10:00:01.200  4321  4321 I Capacitor/Console: File:"
+    " https://localhost/assets/index.js - Line 1 - Msg: [spike] "
+)
+BRUIT = "12-20 10:00:00.050  1000  1000 I ActivityManager: Start proc 4321"
+
+
+class LeVerdict(unittest.TestCase):
+    def test_join_ignored_gives_its_reason(self):
+        for raison in ("not_debuggable", "probe_off"):
+            with self.subTest(raison=raison):
+                lignes = [
+                    BRUIT,
+                    NATIF + '{"kind":"join_ignored","reason":"%s","t":1}' % raison,
+                ]
+                self.assertEqual(
+                    probe.Verdict(probe.IGNORED, raison),
+                    probe.launch_verdict(lignes),
+                )
+
+    def test_a_page_join_line_means_accepted(self):
+        for sorte in ("boot_join", "join_start", "joined"):
+            with self.subTest(sorte=sorte):
+                lignes = [
+                    NATIF + '{"kind":"activity_create","t":1}',
+                    CONSOLE + '{"t":2,"kind":"%s","channelId":4}' % sorte,
+                ]
+                self.assertEqual(
+                    probe.Verdict(probe.ACCEPTED, sorte),
+                    probe.launch_verdict(lignes),
+                )
+
+    def test_join_refused_is_its_own_verdict(self):
+        lignes = [CONSOLE + '{"t":2,"kind":"join_refused","reason":"no_bench_source"}']
+        self.assertEqual(
+            probe.Verdict(probe.REFUSED, "no_bench_source"),
+            probe.launch_verdict(lignes),
+        )
+
+    def test_activity_create_alone_means_the_join_was_kept(self):
+        """CallProbe écrit activity_create puis, s'il jette le join,
+        join_ignored dans le même appel : la première seule dit le join
+        gardé, avant que la page ne le lise."""
+        creation = NATIF + '{"kind":"activity_create","t":1}'
+        self.assertEqual(
+            probe.Verdict(probe.KEPT), probe.launch_verdict([BRUIT, creation])
+        )
+        ignore = NATIF + '{"kind":"join_ignored","reason":"not_debuggable","t":1}'
+        self.assertEqual(
+            probe.Verdict(probe.IGNORED, "not_debuggable"),
+            probe.launch_verdict([creation, ignore]),
+        )
+
+    def test_since_drops_older_and_undated_lines(self):
+        ancien = NATIF + '{"kind":"join_ignored","reason":"probe_off","t":4999}'
+        sans_heure = NATIF + '{"kind":"join_ignored","reason":"probe_off"}'
+        vrai = NATIF + '{"kind":"join_ignored","reason":"probe_off","t":true}'
+        recent = CONSOLE + '{"t":5000,"kind":"boot_join","channelId":4}'
+        self.assertEqual(
+            probe.Verdict(probe.ACCEPTED, "boot_join"),
+            probe.launch_verdict(
+                [ancien, sans_heure, vrai, recent], since_ms=5000
+            ),
+        )
+        self.assertEqual(
+            probe.IGNORED, probe.launch_verdict([ancien, recent]).kind
+        )
+
+    def test_the_first_decisive_line_wins(self):
+        lignes = [
+            NATIF + '{"kind":"join_ignored","reason":"probe_off","t":1}',
+            CONSOLE + '{"t":2,"kind":"boot_join","channelId":4}',
+        ]
+        self.assertEqual(probe.IGNORED, probe.launch_verdict(lignes).kind)
+
+    def test_nothing_decisive_is_unseen(self):
+        for lignes in (
+            [],
+            [BRUIT],
+            [NATIF + '{"kind":"webview_pause","t":1}'],
+            [NATIF + '{"kind":"join_ignored"'],
+            [NATIF + "[1, 2]"],
+            ["join_ignored probe_off sans la marque"],
+        ):
+            with self.subTest(lignes=lignes):
+                self.assertEqual(
+                    probe.Verdict(probe.UNSEEN), probe.launch_verdict(lignes)
+                )
+
+    def test_text_after_the_object_is_ignored(self):
+        ligne = NATIF + '{"kind":"join_ignored","reason":"probe_off"} (suite)'
+        self.assertEqual(
+            {"kind": "join_ignored", "reason": "probe_off"},
+            probe.spike_event(ligne),
+        )
+
+    def test_a_channel_is_a_positive_number(self):
+        for texte, attendu in (
+            ("4", True),
+            ("12", True),
+            ("0", False),
+            ("", False),
+            ("-4", False),
+            ("4a", False),
+            ("٤", False),
+        ):
+            with self.subTest(texte=texte):
+                self.assertEqual(attendu, probe.valid_channel(texte))
+
+
+ADB = "/opt/invented/platform-tools/adb"
+PAQUET = "org.example.sonde"
+LANCEMENT = f"-s {SERIE} shell am start -n {PAQUET}/.MainActivity --es spike_join 4"
+ARRET = f"-s {SERIE} shell am force-stop {PAQUET}"
+DEMARRE = "Starting: Intent { cmp=org.example.sonde/.MainActivity (has extras) }\n"
+
+
+class Resultat:
+    def __init__(self, code, sortie, erreur=""):
+        self.returncode = code
+        self.stdout = sortie
+        self.stderr = erreur
+
+
+class FauxRun:
+    """Double de subprocess.run : `reponses` associe les arguments après
+    l'exécutable à une liste de (code, sortie), servis dans l'ordre, le
+    dernier restant. Retient chaque commande."""
+
+    def __init__(self, reponses):
+        self.reponses = {k: list(v) for k, v in reponses.items()}
+        self.commandes = []
+
+    def __call__(self, argv, **_kw):
+        cle = " ".join(argv[1:])
+        self.commandes.append(cle)
+        if cle not in self.reponses:
+            raise AssertionError(f"commande imprévue : {cle}")
+        file = self.reponses[cle]
+        return Resultat(*(file.pop(0) if len(file) > 1 else file[0]))
+
+
+class Horloge:
+    """time.monotonic et time.sleep doublés : dormir avance l'horloge."""
+
+    def __init__(self):
+        self.maintenant = 100.0
+        self.sommes = []
+
+    def __call__(self):
+        return self.maintenant
+
+    def dormir(self, duree):
+        self.sommes.append(duree)
+        self.maintenant += duree
+
+
+class LEpreuve(unittest.TestCase):
+    def epreuver(
+        self, journaux, lancement=(0, DEMARRE), vidage=(0, ""), date=None, arret=(0, "")
+    ):
+        """(rendu, commandes, horloge) de check_launch, `journaux` servis
+        un par lecture du journal ; `date`, la réponse de `date +%s` ;
+        `arret`, celle de `am force-stop`."""
+        reponses = {
+            ARRET: [arret],
+            f"-s {SERIE} logcat -c": [vidage],
+            LANCEMENT: [lancement],
+            f"-s {SERIE} logcat -d": [(0, j) for j in journaux],
+        }
+        if date is not None:
+            reponses[f"-s {SERIE} shell date +%s"] = [date]
+        run = FauxRun(reponses)
+        horloge = Horloge()
+        rendu = probe.check_launch(
+            SERIE,
+            PAQUET,
+            "4",
+            adb=ADB,
+            run=run,
+            dormir=horloge.dormir,
+            horloge=horloge,
+        )
+        return rendu, run.commandes, horloge
+
+    def test_the_app_is_stopped_then_the_buffer_cleared_then_launched(self):
+        ignore = NATIF + '{"kind":"join_ignored","reason":"probe_off","t":1}\n'
+        (lancee, message, verdict), commandes, horloge = self.epreuver(
+            ["", BRUIT + "\n" + ignore]
+        )
+        self.assertTrue(lancee)
+        self.assertIn("Starting:", message)
+        self.assertEqual(probe.Verdict(probe.IGNORED, "probe_off"), verdict)
+        self.assertEqual(
+            [
+                ARRET,
+                f"-s {SERIE} logcat -c",
+                LANCEMENT,
+                f"-s {SERIE} logcat -d",
+                f"-s {SERIE} logcat -d",
+            ],
+            commandes,
+        )
+        self.assertEqual([probe.POLL_S], horloge.sommes)
+
+    def test_nothing_seen_stops_at_the_delay(self):
+        (lancee, _, verdict), commandes, horloge = self.epreuver([BRUIT])
+        self.assertTrue(lancee)
+        self.assertEqual(probe.Verdict(probe.UNSEEN), verdict)
+        self.assertEqual(probe.WAIT_S, sum(horloge.sommes))
+        lectures = commandes.count(f"-s {SERIE} logcat -d")
+        self.assertEqual(int(probe.WAIT_S / probe.POLL_S) + 1, lectures)
+
+    def test_a_kept_join_waits_for_the_page(self):
+        creation = NATIF + '{"kind":"activity_create","t":1}\n'
+        page = CONSOLE + '{"t":2,"kind":"boot_join","channelId":4}\n'
+        (_, _, verdict), _, horloge = self.epreuver(
+            [creation, creation, creation + page]
+        )
+        self.assertEqual(probe.Verdict(probe.ACCEPTED, "boot_join"), verdict)
+        self.assertEqual([probe.POLL_S] * 2, horloge.sommes)
+        (_, _, verdict), _, horloge = self.epreuver([creation])
+        self.assertEqual(probe.Verdict(probe.KEPT), verdict)
+        self.assertEqual(probe.WAIT_S, sum(horloge.sommes))
+
+    def test_a_buffer_not_cleared_is_dated_by_the_phone(self):
+        """Une ligne d'une épreuve antérieure, restée dans le tampon, ne
+        décide pas : seule compte celle qui suit l'heure du téléphone."""
+        ancien = NATIF + '{"kind":"join_ignored","reason":"probe_off","t":4999000}\n'
+        page = CONSOLE + '{"t":5000200,"kind":"boot_join","channelId":4}\n'
+        (lancee, _, verdict), commandes, _ = self.epreuver(
+            [ancien, ancien + page],
+            vidage=(1, "failed to clear the 'main' log"),
+            date=(0, "5000\n"),
+        )
+        self.assertTrue(lancee)
+        self.assertEqual(probe.Verdict(probe.ACCEPTED, "boot_join"), verdict)
+        self.assertEqual(
+            [
+                ARRET,
+                f"-s {SERIE} logcat -c",
+                f"-s {SERIE} shell date +%s",
+                LANCEMENT,
+            ],
+            commandes[:4],
+        )
+
+    def test_a_log_neither_cleared_nor_dated_launches_nothing(self):
+        (lancee, message, verdict), commandes, _ = self.epreuver(
+            [""], vidage=(1, "failed to clear"), date=(1, "")
+        )
+        self.assertFalse(lancee)
+        self.assertEqual("failed to clear", message)
+        self.assertEqual(probe.Verdict(probe.NO_LOG, "failed to clear"), verdict)
+        self.assertNotIn(LANCEMENT, commandes)
+
+    def test_an_app_not_stopped_clears_nothing_and_launches_nothing(self):
+        (lancee, message, verdict), commandes, _ = self.epreuver(
+            [""], arret=(1, "error: device offline")
+        )
+        self.assertFalse(lancee)
+        self.assertEqual("error: device offline", message)
+        self.assertEqual(
+            probe.Verdict(probe.NOT_STOPPED, "error: device offline"), verdict
+        )
+        self.assertEqual([ARRET], commandes)
+
+    def test_a_refused_launch_reads_no_log(self):
+        refus = (0, "Error type 3\nError: Activity class does not exist.\n")
+        (lancee, message, verdict), commandes, _ = self.epreuver([""], lancement=refus)
+        self.assertFalse(lancee)
+        self.assertIn("does not exist", message)
+        self.assertEqual(probe.UNSEEN, verdict.kind)
+        self.assertNotIn(f"-s {SERIE} logcat -d", commandes)
+
+
 class LEntree(unittest.TestCase):
     """_mobile_call_probe_build sur un TODO sans __init__, la racine dans
     un dossier temporaire, git, l'appareil et l'exécuteur doublés."""
@@ -199,8 +492,9 @@ class LEntree(unittest.TestCase):
             f"worktree {self.worktree}\nHEAD {'2' * 40}\ndetached\n"
         )
 
-    def jouer(self, reponses, code=0, cible=(SERIE, True)):
-        """(code rendu, exécuteur, choix de l'appareil, sortie)."""
+    def jouer(self, reponses, code=0, cible=(SERIE, True), epreuve=None):
+        """(code rendu, exécuteur, choix de l'appareil, sortie).
+        `epreuve` est le rendu de check_launch, doublé dans self.epreuve."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
         todo.execute.exec_command_live.return_value = code
@@ -213,6 +507,12 @@ class LEntree(unittest.TestCase):
             mock.patch.object(
                 TODO, "_ask_mobile_build_target", return_value=cible
             ) as appareil,
+            mock.patch.object(mobile_adb, "adb_path", return_value=ADB),
+            mock.patch.object(
+                probe,
+                "check_launch",
+                return_value=epreuve or (True, DEMARRE, probe.Verdict(probe.UNSEEN)),
+            ) as self.epreuve,
             mock.patch("builtins.input", side_effect=reponses) as entree,
             contextlib.redirect_stdout(sortie),
         ):
@@ -223,7 +523,7 @@ class LEntree(unittest.TestCase):
     def test_enter_builds_the_main_checkout_on_the_chosen_device(self):
         self._sonde(self.principal)
         self._sonde(self.worktree)
-        rendu, execute, appareil, sortie = self.jouer([""])
+        rendu, execute, appareil, sortie = self.jouer(["", ""])
         self.assertEqual(0, rendu)
         appareil.assert_called_once_with(serial_required=True)
         execute.exec_command_live.assert_called_once_with(
@@ -239,7 +539,7 @@ class LEntree(unittest.TestCase):
     def test_a_number_picks_a_worktree(self):
         self._sonde(self.principal)
         self._sonde(self.worktree)
-        _, execute, _, sortie = self.jouer(["9", "2"])
+        _, execute, _, sortie = self.jouer(["9", "2", ""])
         self.assertEqual("Checkout number, Enter for 1, 0 to cancel: ", self.invites[0])
         self.assertIn("Unknown choice: 9", sortie)
         commande = execute.exec_command_live.call_args[0][0]
@@ -248,8 +548,8 @@ class LEntree(unittest.TestCase):
     def test_without_the_main_checkout_enter_asks_again(self):
         os.makedirs(self.principal)
         self._sonde(self.worktree)
-        _, execute, _, sortie = self.jouer(["", "1"])
-        self.assertEqual(["Checkout number, 0 to cancel: "] * 2, self.invites)
+        _, execute, _, sortie = self.jouer(["", "1", ""])
+        self.assertEqual(["Checkout number, 0 to cancel: "] * 2, self.invites[:2])
         self.assertIn("Unknown choice: ", sortie)
         commande = execute.exec_command_live.call_args[0][0]
         self.assertIn(f" MOBILE_APP_DIR={self.worktree} ", commande)
@@ -271,7 +571,7 @@ class LEntree(unittest.TestCase):
 
     def test_a_failed_build_does_not_say_where_to_switch_it_on(self):
         self._sonde(self.principal)
-        rendu, _, _, sortie = self.jouer([""], code=1)
+        rendu, _, _, sortie = self.jouer(["", "1"], code=1)
         self.assertEqual(1, rendu)
         self.assertNotIn("To switch the probe on", sortie)
 
@@ -283,6 +583,179 @@ class LEntree(unittest.TestCase):
         execute.exec_command_live.assert_not_called()
         self.assertEqual(1, len(sortie.strip().splitlines()))
         self.assertIn("dev/mobile_call_probe", sortie)
+
+    def test_the_action_comes_after_the_device(self):
+        self._sonde(self.principal)
+        rendu, execute, _, sortie = self.jouer(["", "1"])
+        self.assertEqual(0, rendu)
+        self.assertEqual("Action, Enter for 1, 0 to cancel: ", self.invites[1])
+        self.assertLess(
+            sortie.index("What to do with the call probe:"),
+            sortie.index("Building the bench APK"),
+        )
+        self.assertIn("[2] Check that a bench launch is ignored", sortie)
+        execute.exec_command_live.assert_called_once()
+        self.epreuve.assert_not_called()
+
+    def test_zero_at_the_action_does_nothing(self):
+        self._sonde(self.principal)
+        rendu, execute, _, sortie = self.jouer(["", "0"])
+        self.assertIsNone(rendu)
+        execute.exec_command_live.assert_not_called()
+        self.epreuve.assert_not_called()
+        self.assertIn("Cancelled.", sortie)
+
+    def test_an_unknown_action_asks_again(self):
+        self._sonde(self.principal)
+        _, execute, _, sortie = self.jouer(["", "7", "1"])
+        self.assertIn("Unknown choice: 7", sortie)
+        self.assertEqual(2, self.invites.count("Action, Enter for 1, 0 to cancel: "))
+        execute.exec_command_live.assert_called_once()
+
+    def test_a_refused_device_asks_no_action(self):
+        self._sonde(self.principal)
+        rendu, execute, _, sortie = self.jouer([""], cible=(None, False))
+        self.assertIsNone(rendu)
+        self.assertEqual(["Checkout number, Enter for 1, 0 to cancel: "], self.invites)
+        self.assertNotIn("What to do with the call probe", sortie)
+        self.epreuve.assert_not_called()
+
+    def test_the_check_builds_nothing_and_defaults_to_channel_4(self):
+        self._sonde(self.principal)
+        ignore = probe.Verdict(probe.IGNORED, "not_debuggable")
+        rendu, execute, _, sortie = self.jouer(
+            ["", "2", ""], epreuve=(True, DEMARRE, ignore)
+        )
+        self.assertEqual(ignore, rendu)
+        execute.exec_command_live.assert_not_called()
+        self.epreuve.assert_called_once_with(
+            SERIE, mobile_adb.PAQUET_DEFAUT, "4", adb=ADB
+        )
+        self.assertEqual(
+            "Channel id for spike_join, Enter for 4, 0 to cancel: ",
+            self.invites[2],
+        )
+        self.assertIn(f"Launching {mobile_adb.PAQUET_DEFAUT} with spike_join=4", sortie)
+        self.assertIn(
+            "✓ join_ignored (not_debuggable): the probe refused the launch,"
+            " as expected.",
+            sortie,
+        )
+        self.assertNotIn("Building the bench APK", sortie)
+
+    def test_the_check_takes_a_typed_channel(self):
+        self._sonde(self.principal)
+        _, _, _, sortie = self.jouer(["", "2", "x4", "0012"])
+        self.assertIn("Unknown choice: x4", sortie)
+        self.assertEqual("0012", self.epreuve.call_args[0][2])
+
+    def test_zero_at_the_channel_checks_nothing(self):
+        self._sonde(self.principal)
+        rendu, _, _, sortie = self.jouer(["", "2", "0"])
+        self.assertIsNone(rendu)
+        self.epreuve.assert_not_called()
+        self.assertIn("Cancelled.", sortie)
+
+    def test_each_verdict_says_its_line(self):
+        self._sonde(self.principal)
+        for verdict, attendu in (
+            (
+                probe.Verdict(probe.ACCEPTED, "boot_join"),
+                "⚠ boot_join: the probe accepted the launch",
+            ),
+            (
+                probe.Verdict(probe.REFUSED, "no_bench_source"),
+                "⚠ join_refused (no_bench_source): the probe accepted",
+            ),
+            (
+                probe.Verdict(probe.KEPT),
+                "⚠ activity_create without join_ignored: the probe kept the"
+                " launch",
+            ),
+            (
+                probe.Verdict(probe.UNSEEN),
+                f"Nothing seen in {probe.WAIT_S} s: an APK without the probe,"
+                " or the app did not start.\n",
+            ),
+        ):
+            with self.subTest(verdict=verdict):
+                rendu, _, _, sortie = self.jouer(
+                    ["", "2", ""], epreuve=(True, DEMARRE, verdict)
+                )
+                self.assertEqual(verdict, rendu)
+                self.assertIn(attendu, sortie)
+
+    def test_nothing_seen_no_longer_advises_a_force_stop(self):
+        """Le démarrage est toujours froid : la ligne de « rien vu » ne
+        conseille plus de fermer l'application."""
+        self._sonde(self.principal)
+        _, _, _, sortie = self.jouer(["", "2", ""])
+        ligne = next(x for x in sortie.splitlines() if "Nothing seen" in x)
+        self.assertNotIn("force-stop", ligne)
+        self.assertNotIn("close it", ligne)
+
+    def test_the_check_announces_the_stop_before_acting(self):
+        self._sonde(self.principal)
+        _, _, _, sortie = self.jouer(["", "2", ""])
+        annonce = (
+            "The app will be closed (am force-stop) to start cold; a call in"
+            " progress on the phone would be cut off."
+        )
+        self.assertIn(annonce, sortie)
+        self.assertLess(sortie.index(annonce), sortie.index("Launching"))
+        self.assertLess(sortie.index(annonce), sortie.index("Nothing seen"))
+        self.epreuve.assert_called_once()
+
+    def test_an_app_not_stopped_is_named(self):
+        self._sonde(self.principal)
+        rendu, _, _, sortie = self.jouer(
+            ["", "2", ""],
+            epreuve=(
+                False,
+                "error: device offline",
+                probe.Verdict(probe.NOT_STOPPED, "error: device offline"),
+            ),
+        )
+        self.assertIsNone(rendu)
+        self.assertIn(
+            "⚠ The app could not be stopped (error: device offline): nothing"
+            " was launched.",
+            sortie,
+        )
+        self.assertNotIn("The launch failed", sortie)
+
+    def test_a_failed_launch_is_named(self):
+        self._sonde(self.principal)
+        rendu, _, _, sortie = self.jouer(
+            ["", "2", ""],
+            epreuve=(
+                False,
+                "Error: Activity class does not exist.",
+                probe.Verdict(probe.UNSEEN),
+            ),
+        )
+        self.assertIsNone(rendu)
+        self.assertIn(
+            "⚠ The launch failed: Error: Activity class does not exist.", sortie
+        )
+
+    def test_a_log_that_cannot_be_cleared_is_named(self):
+        self._sonde(self.principal)
+        rendu, _, _, sortie = self.jouer(
+            ["", "2", ""],
+            epreuve=(
+                False,
+                "failed to clear",
+                probe.Verdict(probe.NO_LOG, "failed to clear"),
+            ),
+        )
+        self.assertIsNone(rendu)
+        self.assertIn(
+            "⚠ The log could not be cleared (failed to clear) nor the"
+            " phone's time read: nothing was launched.",
+            sortie,
+        )
+        self.assertNotIn("The launch failed", sortie)
 
     def test_an_app_not_cloned_is_named(self):
         rendu, _, appareil, sortie = self.jouer([])
@@ -309,6 +782,30 @@ class LEntree(unittest.TestCase):
             " app start.",
             "adb is not installed: this APK is installed by adb, nothing is built.",
             "This APK is installed by adb on a ready device: nothing is built.",
+            "What to do with the call probe:",
+            "Build and install the bench APK with the probe (default)",
+            "Check that a bench launch is ignored",
+            "Action, Enter for 1, 0 to cancel: ",
+            "Channel id for spike_join, Enter for {channel}, 0 to cancel: ",
+            "Launching {package} with spike_join={channel}, then reading the"
+            " log for up to {seconds} s.",
+            "The launch failed: {message}",
+            "✓ join_ignored ({reason}): the probe refused the launch, as expected.",
+            "⚠ {event}: the probe accepted the launch, a debuggable build"
+            " with the probe on; such a launch joins the call.",
+            "⚠ join_refused ({reason}): the probe accepted the launch, a"
+            " debuggable build with the probe on; only the page refused it,"
+            " and with the bench account it joins the call.",
+            "⚠ activity_create without join_ignored: the probe kept the"
+            " launch, a debuggable build with the probe on; the page joins"
+            " the call once it has started.",
+            "Nothing seen in {seconds} s: an APK without the probe, or the"
+            " app did not start.",
+            "The app will be closed (am force-stop) to start cold; a call in"
+            " progress on the phone would be cut off.",
+            "The app could not be stopped ({message}): nothing was launched.",
+            "The log could not be cleared ({message}) nor the phone's time"
+            " read: nothing was launched.",
         ):
             with self.subTest(cle=cle):
                 entree = todo_i18n.TRANSLATIONS[cle]
