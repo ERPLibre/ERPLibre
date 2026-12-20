@@ -60,7 +60,11 @@ def _lancer(
     :param binaires: noms posés dans le PATH, comme s'ils étaient installés
     :param snap: noms posés dans un faux <tmp>/snap/bin, placé en tête du PATH
     :param scripts: {nom: contenu} de scripts posés dans le PATH
-    :return: (code de retour, sortie standard et d'erreur réunies)
+    :return: (code de retour, sortie standard et d'erreur réunies, le
+        répertoire temporaire remplacé par « <tmp> »). Son nom est aléatoire,
+        sous un TMPDIR quelconque : une recherche de sous-chaîne y trouverait
+        aussi le mot cherché, et le test échouerait au hasard d'un nom de
+        répertoire.
     """
     with tempfile.TemporaryDirectory() as tmp:
         bin_dir = Path(tmp, "bin")
@@ -91,7 +95,10 @@ def _lancer(
             text=True,
             timeout=30,
         )
-    return res.returncode, res.stdout + res.stderr
+    sortie = res.stdout + res.stderr
+    for racine in (os.path.realpath(tmp), tmp):
+        sortie = sortie.replace(racine, "<tmp>")
+    return res.returncode, sortie
 
 
 class LeChoixParDistribution(unittest.TestCase):

@@ -1288,8 +1288,10 @@ class LEssaiABlanc(unittest.TestCase):
             self.assertIn(ligne, sortie)
         for option in ("--stream-deck", "--uninstall --stream-deck"):
             self.assertIn("install_erplibre_home.sh " + option, sortie)
-        # Un essai qui n'écrit rien n'a aucune raison de demander sudo.
-        self.assertNotIn("sudo", sortie)
+        # Un essai qui n'écrit rien n'a aucune raison de demander sudo. Le
+        # HOME jetable est retiré de la sortie avant la recherche : son nom
+        # aléatoire, ou le TMPDIR qui le porte, peut contenir « sudo ».
+        self.assertNotIn("sudo", sortie.replace(self.maison, "<HOME>"))
         # Un rapport d'essai, nommé à part : dernier_rapport l'écarte.
         rapports = self._rapports()
         self.assertEqual(len(rapports), 1)

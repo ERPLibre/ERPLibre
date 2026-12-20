@@ -836,7 +836,10 @@ class TestServerDb(Base):
                 stun_uri="s",
             )
         self.assertIn("erplibre_mobile_chat", str(e.exception))
-        self.assertNotIn("crm", str(e.exception))
+        # Le message cite le journal sous la racine temporaire : la retirer
+        # empêche « crm » de se trouver dans un nom de dossier aléatoire.
+        message = str(e.exception).replace(str(self.racine), "")
+        self.assertNotIn("crm", message)
         self.assertFalse(any("COMMENT" in sql for sql in run.sql()))
         self.assertFalse(any("shell" in argv for argv in run.argvs))
 
@@ -1894,7 +1897,14 @@ class TestNtfy(Base):
         ((argv, kw),) = run.calls
         self.assertEqual(argv[:2], ["sh", "-c"])
         script = argv[2]
-        self.assertNotIn("sudo", " ".join(argv))
+        # La racine temporaire et le préfixe tiré au hasard sont retirés
+        # avant la recherche : « sudo » s'y trouverait par hasard.
+        commande = (
+            " ".join(argv)
+            .replace(str(self.racine), "")
+            .replace(acces["BENCH_NTFY_PREFIX"], "")
+        )
+        self.assertNotIn("sudo", commande)
         self.assertIn(
             f"{self.NTFY} user --config {self.p.ntfy_yml} add erm_bench", script
         )

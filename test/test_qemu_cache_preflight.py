@@ -66,6 +66,17 @@ URL_POST = "https://example.net/api/stats"
 URL_IP = "https://192.0.2.99/objet"
 
 
+def nomme(commande, programme):
+    """Vrai quand `commande` appelle `programme` : le nom comme mot entier,
+    chemin admis devant (« /usr/sbin/nft »), jamais au milieu d'un autre
+    mot. Une recherche de sous-chaîne le trouverait aussi dans un chemin
+    temporaire aléatoire — « tmp58v0nftt » contient « nft » —, et le test
+    échouerait au hasard d'un nom de répertoire."""
+    return (
+        re.search(rf"(?<![\w.-]){re.escape(programme)}(?![\w.-])", commande) is not None
+    )
+
+
 def iso(instant):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(instant))
 
@@ -680,7 +691,7 @@ class TestLaQuestionAuMagasin(SansSysteme):
         self.assertEqual(self.entree, f"GET {URL_A}\nGET {URL_B}\n")
         (argv,) = [c for c, _kw in self.lancees if c.endswith("--detient")]
         self.assertIn("--cache-dir /casiers/essai", argv)
-        self.assertNotIn("sudo", argv)
+        self.assertFalse(nomme(argv, "sudo"), argv)
 
     def test_un_binaire_sans_detient_rend_none(self):
         self.aide = "  -cache-dir string\n  -status\n"
@@ -1068,11 +1079,11 @@ class TestLeComblement(SansSysteme):
         # admis est la lecture non interactive du journal du service, qui
         # nomme les refus de tunnel appris.
         for c, _kw in self.lancees:
-            self.assertNotIn("nft", c)
+            self.assertFalse(nomme(c, "nft"), c)
             if c.startswith("sudo"):
                 self.assertTrue(c.startswith("sudo -n journalctl "), c)
         for c, _kw in curls:
-            self.assertNotIn("sudo", c)
+            self.assertFalse(nomme(c, "sudo"), c)
         self.assertNotIn(URL_POST, cibles)
         self.assertNotIn(URL_IP, cibles)
         self.assertIn(t("held"), texte)
@@ -1382,7 +1393,7 @@ class TestLeMenuLitLaCoupureEtLeGuet(SansSysteme):
         self.assertFalse(M._cache_guet_actif())
         for c, _kw in self.lancees:
             self.assertIn(cache_offline.guet_actif_cmd(), c)
-            self.assertNotIn("sudo", c)
+            self.assertFalse(nomme(c, "sudo"), c)
 
     def test_un_service_inactif_nest_pas_actif(self):
         for sortie, attendu in (

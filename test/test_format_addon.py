@@ -224,6 +224,20 @@ class Base(unittest.TestCase):
         with open(chemin) as fichier:
             return fichier.read()
 
+    def sans_tmp(self, texte):
+        """`texte` où le dossier temporaire du cas, absolu ou relatif à
+        RACINE comme format_addon.py affiche le profil OCA, devient
+        « <tmp> ». Son nom est aléatoire, sous un TMPDIR quelconque : une
+        recherche de sous-chaîne y trouverait aussi le mot cherché, et le
+        test échouerait au hasard d'un nom de répertoire."""
+        for racine in (
+            os.path.realpath(self.tmp),
+            self.tmp,
+            os.path.relpath(self.tmp, RACINE),
+        ):
+            texte = texte.replace(racine, "<tmp>")
+        return texte
+
     def avec_ruff(self):
         if not VERSION_RUFF:
             self.skipTest("ruff absent de .venv.erplibre")
@@ -391,7 +405,7 @@ class TestHooksSansFormateur(Base):
         self.assertEqual(self.lancer("--explain", depot), 0)
         texte = self.sortie.getvalue()
         self.assertIn("règle 4 — rien ou linter seul", texte)
-        self.assertNotIn("black", texte)
+        self.assertNotIn("black", self.sans_tmp(texte))
         self.assertNotIn("résiduel", texte)
 
     def test_pyproject_sans_tool_ruff(self):
