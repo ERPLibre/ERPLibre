@@ -35884,6 +35884,18 @@ TRANSLATIONS = {
         "fr": "Le téléphone sonne : appuyer sur « Answer last invite » dans la page",
         "en": "The phone rings: press « Answer last invite » on the page",
     },
+    "the invitation on the phone": {
+        "fr": "l'invitation au téléphone",
+        "en": "the invitation on the phone",
+    },
+    "the phone received the invitation on channel {received}, not on the call's channel {channel}: check the account and the channel of the page, then run the measure again": {
+        "fr": "le téléphone a reçu l'invitation sur le canal {received}, pas sur le canal de l'appel {channel} : vérifiez le compte et le canal de la page, puis relancez la mesure",
+        "en": "the phone received the invitation on channel {received}, not on the call's channel {channel}: check the account and the channel of the page, then run the measure again",
+    },
+    "the phone did not receive the invitation within {seconds} s: the app probably started before the bench; stop it, open it again on /debug/call-spike with the {account} account, then run the measure again": {
+        "fr": "le téléphone n'a pas reçu l'invitation en {seconds} s : l'app a sans doute démarré avant le banc ; arrêtez-la, rouvrez-la sur /debug/call-spike avec le compte {account}, puis relancez la mesure",
+        "en": "the phone did not receive the invitation within {seconds} s: the app probably started before the bench; stop it, open it again on /debug/call-spike with the {account} account, then run the measure again",
+    },
     "Press « Hang up » on the page (if the call is still shown)": {
         "fr": "Appuyer sur « Hang up » dans la page (si l'appel est encore affiché)",
         "en": "Press « Hang up » on the page (if the call is still shown)",
@@ -35924,9 +35936,9 @@ TRANSLATIONS = {
         "fr": "lignes stats du téléphone",
         "en": "phone stats lines",
     },
-    "the bench web peer is not running: s starts it": {
-        "fr": "le pair web du banc ne tourne pas : s le démarre",
-        "en": "the bench web peer is not running: s starts it",
+    "the bench web peer is not running: restart the bench (tab 1 Server, s stops it, s again starts it), then run the measure again": {
+        "fr": "le pair web du banc ne tourne pas : redémarrez le banc (onglet 1 Serveur, s l'arrête, s de nouveau le démarre), puis relancez la mesure",
+        "en": "the bench web peer is not running: restart the bench (tab 1 Server, s stops it, s again starts it), then run the measure again",
     },
     "Does a real phone's WebView carry a call worthy of a phone?": {
         "fr": "La WebView d'un vrai téléphone porte-t-elle un appel digne d'un téléphone ?",
@@ -36212,17 +36224,25 @@ TRANSLATIONS = {
         "fr": "essai {run} : téléphone {phone}, pair {peer}",
         "en": "run {run}: phone {phone}, peer {peer}",
     },
-    "the bench Odoo does not answer on {url}: s starts it": {
-        "fr": "l'Odoo du banc ne répond pas sur {url} : s le démarre",
-        "en": "the bench Odoo does not answer on {url}: s starts it",
+    "the bench Odoo does not answer on {url}: start the bench (tab 1 Server, key s), then run the measure again": {
+        "fr": "l'Odoo du banc ne répond pas sur {url} : démarrez le banc (onglet 1 Serveur, touche s), puis relancez la mesure",
+        "en": "the bench Odoo does not answer on {url}: start the bench (tab 1 Server, key s), then run the measure again",
+    },
+    "bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)": {
+        "fr": "écran du banc : TODO › Exécution › Mobile › Banc d'essai mobile (TUI)",
+        "en": "bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)",
+    },
+    "or, from the ERPLibre root: {command}": {
+        "fr": "ou, depuis la racine d'ERPLibre : {command}",
+        "en": "or, from the ERPLibre root: {command}",
     },
     "adb does not list {serial} as a device": {
         "fr": "adb ne liste pas {serial} comme appareil",
         "en": "adb does not list {serial} as a device",
     },
-    "{database} has no {phone}–{peer} chat: r resets it": {
-        "fr": "{database} n'a pas de conversation {phone}–{peer} : r la réinitialise",
-        "en": "{database} has no {phone}–{peer} chat: r resets it",
+    "{database} has no {phone}–{peer} chat: reset the database (tab 1 Server, key r; it is copied again from the template, and what was written in it since is lost), then run the measure again": {
+        "fr": "{database} n'a pas de conversation {phone}–{peer} : remettez la base à zéro (onglet 1 Serveur, touche r ; elle est recopiée du gabarit, et ce qui y a été écrit depuis est perdu), puis relancez la mesure",
+        "en": "{database} has no {phone}–{peer} chat: reset the database (tab 1 Server, key r; it is copied again from the template, and what was written in it since is lost), then run the measure again",
     },
     "call channel id (default: the {phone}–{peer} chat)": {
         "fr": "id du canal d'appel (défaut : la conversation {phone}–{peer})",

@@ -29,6 +29,11 @@ d'invitation, csrf ou mot de passe remplacé par « <redacted> ».
 
 Il vit dans `long_test/` : il lui faut l'Odoo du banc démarré, sur une
 base qui porte `bench_emu` et les conversations d'appel, et un Chromium.
+L'écran du banc, ouvert par TODO › Exécution › Mobile › « Banc d'essai
+mobile (TUI) » ou par `ECRAN_DU_BANC` depuis la racine d'ERPLibre, démarre
+cet Odoo par la touche s de son onglet 1 Serveur, et la touche c du
+même onglet crée les mots de passe des utilisateurs du banc dans
+bench.env.
 `--root` nomme le checkout qui porte `odoo18.0/` et le banc ; le code
 exécuté reste celui du checkout qui porte ce script. Il ne lit la base
 que par des SELECT, et n'écrit que sous `cache/mobile_bench/` de la
@@ -58,6 +63,17 @@ sys.path.insert(0, str(RACINE))
 from script.todo import mobile_bench as mb  # noqa: E402
 from script.todo import mobile_bench_callpeer as cp  # noqa: E402
 from script.todo import mobile_bench_server as srv  # noqa: E402
+
+#: L'écran du banc lancé seul, depuis la racine d'ERPLibre : la commande
+#: que lance l'entrée « Mobile test bench (TUI) » du menu Mobile de TODO.
+ECRAN_DU_BANC = ".venv.erplibre/bin/python script/todo/mobile_bench_tui.py"
+#: Les deux lignes, en retrait, qui suivent un refus qui nomme une touche
+#: de l'écran du banc : l'entrée de TODO qui ouvre l'écran, puis la
+#: commande qui l'ouvre seul.
+OUVRIR_LE_BANC = (
+    "\n  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)"
+    f"\n  or, from the ERPLibre root: {ECRAN_DU_BANC}"
+)
 
 FIXTURES = (
     "join_call_first.json",
@@ -363,7 +379,9 @@ def identifiants(run):
     if not groupe or not directe:
         raise mb.BenchError(
             f"{mb.DB} has no {mb.CHANNEL!r} group or bench_peer–bench_emu chat;"
-            " it predates the call users: r resets it"
+            " it predates the call users: reset the database (tab 1 Server,"
+            " key r; it is copied again from the template, and what was"
+            " written in it since is lost), then run this again" + OUVRIR_LE_BANC
         )
     membre = srv.psql(
         "SELECT m.id FROM discuss_channel_member m"
@@ -574,7 +592,8 @@ def main(argv=None):
         base = f"http://127.0.0.1:{etat['ports']['odoo']}"
         if not srv.health_odoo(base):
             raise mb.BenchError(
-                f"the bench Odoo does not answer on {base}: s starts it"
+                f"the bench Odoo does not answer on {base}: start the bench"
+                " (tab 1 Server, key s), then run this again" + OUVRIR_LE_BANC
             )
         secrets, probleme = mb.load_env(p.env)
         if probleme:
@@ -584,7 +603,8 @@ def main(argv=None):
         if manquants:
             raise mb.BenchError(
                 f"bench.env has no password for {', '.join(sorted(manquants))}:"
-                " c creates them"
+                " create them (tab 1 Server, key c), then run this again"
+                + OUVRIR_LE_BANC
             )
         if not args.chromium:
             raise mb.BenchError("chromium is not in PATH")

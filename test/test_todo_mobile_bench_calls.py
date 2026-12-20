@@ -70,7 +70,10 @@ Ce que ces tests gardent :
   ligne `pip_mode` active et `pip_action`, n'annonce l'attente de
   `pip_action` qu'en son absence, et compte `videoFramesDecoded` sur les
   lignes `stats` reçues de l'entrée en PiP à `pip_action`, « not
-  measured » sans deux telles lignes ; logcat se lit sans être vidé ;
+  measured » sans deux telles lignes ; l'appel du pair (m6, m7) attend
+  la ligne `invite` de l'app, lue depuis l'instant d'avant l'appel, avant
+  de faire répondre, et sans elle, ou sur un autre canal, raccroche le
+  pair et refuse ; logcat se lit sans être vidé ;
   chaque invite jette d'abord l'entrée frappée pendant l'attente, et
   seulement sur un terminal ; une réponse ni oui ni non affiche un
   rappel et repose la question ; une longue attente avant une question
@@ -644,6 +647,66 @@ class TestCallsSmoke(unittest.TestCase):
             _fumee().shorten_sdp(sdp),
         )
 
+    def test_refusal_says_how_to_start_the_bench(self):
+        fumee = _fumee()
+        sortie = io.StringIO()
+        with (
+            mock.patch.object(
+                fumee.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+            ),
+            mock.patch.object(fumee.srv, "health_odoo", return_value=False),
+            contextlib.redirect_stdout(sortie),
+        ):
+            self.assertEqual(2, fumee.main(["--root", "/nonexistent/erplibre"]))
+        self.assertEqual(
+            [
+                "refused: the bench Odoo does not answer on http://127.0.0.1:18069:"
+                " start the bench (tab 1 Server, key s), then run this again",
+                "  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)",
+                "  or, from the ERPLibre root: .venv.erplibre/bin/python"
+                " script/todo/mobile_bench_tui.py",
+            ],
+            sortie.getvalue().splitlines(),
+        )
+
+    def test_missing_passwords_refusal_says_where_c_is(self):
+        fumee = _fumee()
+        sortie = io.StringIO()
+        with (
+            mock.patch.object(
+                fumee.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+            ),
+            mock.patch.object(fumee.srv, "health_odoo", return_value=True),
+            mock.patch.object(fumee.mb, "load_env", return_value=({}, None)),
+            contextlib.redirect_stdout(sortie),
+        ):
+            self.assertEqual(2, fumee.main(["--root", "/nonexistent/erplibre"]))
+        self.assertEqual(
+            [
+                "refused: bench.env has no password for bench_emu, bench_peer:"
+                " create them (tab 1 Server, key c), then run this again",
+                "  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)",
+                "  or, from the ERPLibre root: .venv.erplibre/bin/python"
+                " script/todo/mobile_bench_tui.py",
+            ],
+            sortie.getvalue().splitlines(),
+        )
+
+    def test_missing_chat_refusal_of_the_smoke_says_where_r_is(self):
+        fumee = _fumee()
+        with (
+            mock.patch.object(fumee.srv, "psql", return_value=""),
+            self.assertRaises(fumee.mb.BenchError) as e,
+        ):
+            fumee.identifiants(lambda *a, **k: None)
+        lignes = str(e.exception).splitlines()
+        self.assertIn("tab 1 Server, key r;", lignes[0])
+        self.assertIn("what was written in it since is lost", lignes[0])
+        self.assertEqual(
+            "  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)",
+            lignes[1],
+        )
+
     def test_fixtures_lose_tokens_and_keep_call_session_ids(self):
         fumee = _fumee()
         brut = {
@@ -894,6 +957,49 @@ def _sonde():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _refus_du_banc(test, module, odoo=False):
+    """Le texte du Refus d'`ouvrir` de `module` quand l'Odoo du banc ne
+    répond pas (odoo False) ou qu'il répond sans pair web (odoo True)."""
+    args = mock.Mock(root=Path("/nonexistent/erplibre"), serial="X", channel=4)
+    with (
+        mock.patch.object(
+            module.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+        ),
+        mock.patch.object(module.mb, "load_env", return_value=({}, None)),
+        mock.patch.object(module.srv, "health_odoo", return_value=odoo),
+        mock.patch.object(module.srv, "callpeer_url", return_value=None),
+        test.assertRaises(module.Refus) as e,
+    ):
+        module.ouvrir(args, run=mock.Mock())
+    return str(e.exception)
+
+
+def _refus_sans_conversation(test, module):
+    """Le texte du Refus d'`ouvrir` de `module` quand le banc tourne, pair
+    web compris, et que la base n'a pas de conversation téléphone–pair."""
+    args = mock.Mock(root=Path("/nonexistent/erplibre"), serial="X", channel=None)
+    with (
+        mock.patch.object(
+            module.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+        ),
+        mock.patch.object(
+            module.mb,
+            "load_env",
+            return_value=({"BENCH_CALLPEER_TOKEN": "jeton"}, None),
+        ),
+        mock.patch.object(module.srv, "health_odoo", return_value=True),
+        mock.patch.object(
+            module.srv, "callpeer_url", return_value="http://127.0.0.1:18090"
+        ),
+        mock.patch.object(module.srv, "health_callpeer", return_value=True),
+        mock.patch.object(module, "adb_connecte", return_value=True),
+        mock.patch.object(module, "conversation_directe", return_value=None),
+        test.assertRaises(module.Refus) as e,
+    ):
+        module.ouvrir(args, run=mock.Mock())
+    return str(e.exception)
 
 
 def _langue(test, langue):
@@ -3432,12 +3538,17 @@ class TestCallsSpikeGate(unittest.TestCase):
 
     def essai_m6(self, horloge, evenements, invites, reponse="y"):
         """Un Essai de m6 : un pair qui reçoit déjà, un logcat qui rend
-        `evenements` reçus à partir de l'instant demandé, un adb muet.
-        Chaque invite s'ajoute à `invites` ; une question reçoit
-        `reponse`, une consigne Entrée."""
+        `evenements` reçus à partir de l'instant demandé, précédés de
+        l'invitation de l'app sur le canal 4 à l'instant de départ de
+        `horloge`, un adb muet. Chaque invite s'ajoute à `invites` ; une
+        question reçoit `reponse`, une consigne Entrée."""
         pair = mock.Mock()
         pair.run.return_value = {}
         pair.audio.return_value = (50, 0.2, True)
+        evenements = [
+            {"kind": "invite", "channelId": 4, "session": 9, "hote": horloge.t},
+            *evenements,
+        ]
         logcat = mock.Mock()
         logcat.evenements.side_effect = lambda depuis=None: [
             e for e in evenements if depuis is None or e["hote"] >= depuis
@@ -3581,6 +3692,158 @@ class TestCallsSpikeGate(unittest.TestCase):
             {"kind": "stats", "t": 20000, "framesDecoded": 25, "hote": 20.0},
         ]
         self.assertEqual((20, 10.0), self.s.images_decodees(ancien, 0.0, 25.0))
+
+    def essai_appel(self, horloge, invitations, journal):
+        """Un Essai sur le canal 4 dont le pair met une seconde à appeler
+        et reçoit déjà ; le logcat rend les lignes `invite` d'`invitations`,
+        (instant de réception, canal), reçues à partir de l'instant
+        demandé. `journal` reçoit, dans l'ordre, ("call" ou "hangup",
+        instant), ("depuis", instant demandé au logcat) et ("ask", invite) ;
+        une consigne reçoit Entrée."""
+        pair = mock.Mock()
+        pair.audio.return_value = (50, 0.2, True)
+
+        def commande(nom, **_args):
+            journal.append((nom, horloge.t))
+            if nom == "call":
+                horloge.dormir(1.0)
+            return {}
+
+        pair.run.side_effect = commande
+        lignes = [
+            {"kind": "invite", "channelId": canal, "session": 9, "hote": hote}
+            for hote, canal in invitations
+        ]
+
+        def evenements(depuis=None):
+            journal.append(("depuis", depuis))
+            return [e for e in lignes if depuis is None or e["hote"] >= depuis]
+
+        logcat = mock.Mock()
+        logcat.evenements.side_effect = evenements
+
+        def ask(invite):
+            journal.append(("ask", invite))
+            return ""
+
+        return self.s.Essai(
+            pair,
+            logcat,
+            4,
+            "0123456789ABCDEF",
+            run=lambda argv, **_kw: subprocess.CompletedProcess(argv, 0, "", ""),
+            ask=ask,
+            vider=lambda: None,
+            sleep=horloge.dormir,
+            clock=horloge,
+        )
+
+    def test_peer_call_asks_to_answer_once_the_invite_is_seen(self):
+        horloge = Horloge()
+        horloge.t = 100.0
+        journal = []
+        essai = self.essai_appel(horloge, [(103.0, 4)], journal)
+        with mock.patch("builtins.print"):
+            essai.appel_du_pair("voice")
+        commandes = [nom for nom, _t in journal if nom in ("call", "hangup")]
+        self.assertEqual(["call"], commandes)
+        invites = [i for nom, i in journal if nom == "ask"]
+        self.assertEqual(1, len(invites))
+        self.assertIn("Answer last invite", invites[0])
+        self.assertLess(horloge.t, 100.0 + self.s.ATTENTE_INVITATION)
+        self.assertEqual("call connected (peer -> phone, voice)", essai.lignes[-1])
+
+    def test_peer_call_marks_logcat_before_calling(self):
+        """L'invitation reçue pendant la requête d'appel du pair compte :
+        l'instant demandé au logcat est pris avant l'appel."""
+        horloge = Horloge()
+        horloge.t = 100.0
+        journal = []
+        essai = self.essai_appel(horloge, [(100.5, 4)], journal)
+        with mock.patch("builtins.print"):
+            essai.appel_du_pair("video")
+        depuis = [i for nom, i in journal if nom == "depuis"]
+        self.assertTrue(depuis)
+        self.assertEqual({100.0}, set(depuis))
+        self.assertTrue([i for nom, i in journal if nom == "ask"])
+
+    def test_peer_call_refuses_an_invite_on_another_channel(self):
+        horloge = Horloge()
+        journal = []
+        essai = self.essai_appel(horloge, [(2.0, 9)], journal)
+        with (
+            mock.patch("builtins.print"),
+            self.assertRaises(self.s.Refus) as e,
+        ):
+            essai.appel_du_pair("voice")
+        self.assertEqual(
+            "the phone received the invitation on channel 9, not on the call's"
+            " channel 4: check the account and the channel of the page, then run"
+            " the measure again",
+            str(e.exception),
+        )
+        self.assertEqual(
+            ["call", "hangup"],
+            [nom for nom, _t in journal if nom in ("call", "hangup")],
+        )
+        self.assertFalse([i for nom, i in journal if nom == "ask"])
+        self.assertGreaterEqual(horloge.t, self.s.ATTENTE_INVITATION)
+
+    def test_peer_call_waits_past_an_invite_on_another_channel(self):
+        """L'app note les invitations de tous ses comptes : celle d'un autre
+        canal, arrivée d'abord, n'arrête pas l'attente de celle de l'appel."""
+        horloge = Horloge()
+        horloge.t = 100.0
+        journal = []
+        essai = self.essai_appel(horloge, [(101.0, 9), (104.0, 4)], journal)
+        with mock.patch("builtins.print"):
+            essai.appel_du_pair("voice")
+        self.assertEqual(
+            ["call"], [nom for nom, _t in journal if nom in ("call", "hangup")]
+        )
+        self.assertTrue([i for nom, i in journal if nom == "ask"])
+
+    def test_peer_call_without_invite_hangs_up_and_refuses(self):
+        attendu = {
+            "en": (
+                "the phone did not receive the invitation within 15 s: the app"
+                " probably started before the bench; stop it, open it again on"
+                " /debug/call-spike with the bench_phone account, then run the"
+                " measure again"
+            ),
+            "fr": (
+                "le téléphone n'a pas reçu l'invitation en 15 s : l'app a sans"
+                " doute démarré avant le banc ; arrêtez-la, rouvrez-la sur"
+                " /debug/call-spike avec le compte bench_phone, puis relancez la"
+                " mesure"
+            ),
+        }
+        for langue, texte in attendu.items():
+            with self.subTest(langue=langue):
+                _langue(self, langue)
+                horloge = Horloge()
+                journal = []
+                essai = self.essai_appel(horloge, [], journal)
+                with (
+                    mock.patch("builtins.print"),
+                    self.assertRaises(self.s.Refus) as e,
+                ):
+                    essai.appel_du_pair("voice")
+                self.assertEqual(
+                    [
+                        texte,
+                        "  adb -s 0123456789ABCDEF shell am force-stop"
+                        " ca.erplibre.home",
+                    ],
+                    str(e.exception).splitlines(),
+                )
+                self.assertEqual(
+                    ["call", "hangup"],
+                    [nom for nom, _t in journal if nom in ("call", "hangup")],
+                )
+                self.assertFalse([i for nom, i in journal if nom == "ask"])
+                self.assertGreaterEqual(horloge.t, 1.0 + self.s.ATTENTE_INVITATION)
+                self.assertLess(horloge.t, 3.0 + self.s.ATTENTE_INVITATION)
 
     def test_m7_needs_both_sides(self):
         self.assertTrue(self.s.tenu(self.s.verdict_m7("a", 800, (800, 20.0))))
@@ -3779,6 +4042,48 @@ class TestCallsSpikeGate(unittest.TestCase):
             self.s.main(["--help"])
         self.assertEqual(0, fin.exception.code)
 
+    def test_refusals_say_how_to_start_the_bench(self):
+        """Lancé d'un shell, le refus nomme l'onglet, la touche, l'entrée de
+        TODO et la commande qui ouvre l'écran du banc."""
+        _langue(self, "en")
+        ecran = (
+            "\n  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)"
+            "\n  or, from the ERPLibre root: .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py"
+        )
+        self.assertEqual(
+            "the bench Odoo does not answer on http://127.0.0.1:18069: start the"
+            " bench (tab 1 Server, key s), then run the measure again" + ecran,
+            _refus_du_banc(self, self.s),
+        )
+        self.assertEqual(
+            "the bench web peer is not running: restart the bench (tab 1 Server,"
+            " s stops it, s again starts it), then run the measure again" + ecran,
+            _refus_du_banc(self, self.s, odoo=True),
+        )
+
+    def test_missing_chat_refusal_says_where_r_is(self):
+        """Le refus nomme l'onglet et la touche qui remettent la base à
+        zéro, dit ce que la remise à zéro perd, puis comment ouvrir
+        l'écran."""
+        _langue(self, "en")
+        self.assertEqual(
+            "mobile_bench has no bench_phone–bench_peer chat: reset the database"
+            " (tab 1 Server, key r; it is copied again from the template, and"
+            " what was written in it since is lost), then run the measure again"
+            "\n  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)"
+            "\n  or, from the ERPLibre root: .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py",
+            _refus_sans_conversation(self, self.s),
+        )
+
+    def test_bench_screen_command_names_a_script_that_exists(self):
+        """La commande qu'affiche le refus lance un fichier du dépôt."""
+        for module in (self.s, _fumee()):
+            with self.subTest(module=module.__name__):
+                script = module.ECRAN_DU_BANC.split()[-1]
+                self.assertTrue((RACINE / script).is_file(), script)
+
 
 class TestCallsSpikeLangue(unittest.TestCase):
     @classmethod
@@ -3890,6 +4195,36 @@ class TestCallsSpikeLangue(unittest.TestCase):
         self.assertEqual("aucune ligne stats", conditions[1][2])
         m2 = self.s.verdict_m2([], [], 600)
         self.assertEqual("0 pings, écart maximal s.o.", m2[0][2])
+
+    def test_french_refusals_say_how_to_start_the_bench(self):
+        ecran = (
+            "\n  écran du banc : TODO › Exécution › Mobile › Banc d'essai mobile"
+            " (TUI)\n  ou, depuis la racine d'ERPLibre : .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py"
+        )
+        self.assertEqual(
+            "l'Odoo du banc ne répond pas sur http://127.0.0.1:18069 : démarrez"
+            " le banc (onglet 1 Serveur, touche s), puis relancez la mesure" + ecran,
+            _refus_du_banc(self, self.s),
+        )
+        self.assertEqual(
+            "le pair web du banc ne tourne pas : redémarrez le banc (onglet 1"
+            " Serveur, s l'arrête, s de nouveau le démarre), puis relancez la"
+            " mesure" + ecran,
+            _refus_du_banc(self, self.s, odoo=True),
+        )
+
+    def test_french_missing_chat_refusal_says_where_r_is(self):
+        self.assertEqual(
+            "mobile_bench n'a pas de conversation bench_phone–bench_peer :"
+            " remettez la base à zéro (onglet 1 Serveur, touche r ; elle est"
+            " recopiée du gabarit, et ce qui y a été écrit depuis est perdu),"
+            " puis relancez la mesure"
+            "\n  écran du banc : TODO › Exécution › Mobile › Banc d'essai mobile"
+            " (TUI)\n  ou, depuis la racine d'ERPLibre : .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py",
+            _refus_sans_conversation(self, self.s),
+        )
 
     def test_french_m1_refusal(self):
         self.assertEqual(

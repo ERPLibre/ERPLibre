@@ -196,6 +196,26 @@ jamais pour installer ou désinstaller. Il ne lit la base que par SELECT
 et n'écrit que dans le fichier de `--report`, en ajout, et, pour m1 et
 m3, les relevés bruts en JSON à côté (voir `chemin_brut`).
 
+Le banc doit tourner, son Odoo comme son pair web, sans quoi le script
+refuse : l'écran du banc, ouvert par TODO › Exécution › Mobile › « Banc
+d'essai mobile (TUI) » ou par `ECRAN_DU_BANC` depuis la racine
+d'ERPLibre, les démarre tous deux par la touche s de son onglet 1
+Serveur. Sur un banc qui tourne sans pair web, s arrête le banc, et un
+second s le redémarre. Une base sans conversation directe entre le
+téléphone et le pair se remet à zéro par la touche r du même onglet :
+elle se recopie du gabarit, qui crée cette conversation, et perd ce qui
+y a été écrit depuis.
+
+L'app du téléphone démarre APRÈS l'Odoo du banc : une app ouverte avant
+lui garde son bus déconnecté, et l'invitation du pair ne lui parvient
+pas. Quand le pair appelle (m6, m7), le script attend donc,
+ATTENTE_INVITATION secondes au plus, la ligne `invite` de l'app, lue
+depuis l'instant d'avant l'appel, avant de faire répondre à la page. Sans
+elle, il raccroche le pair et refuse, avec la commande `am force-stop`
+qui arrête l'app, à rouvrir sur /debug/call-spike en `bench_phone` ; une
+invitation sur un autre canal que celui de l'appel est aussi un refus,
+qui nomme les deux canaux.
+
 ```
 .venv.erplibre/bin/python long_test/mobile_bench_calls_spike.py \\
   --root <checkout du banc> --serial <série> --measure m1 \\
@@ -224,7 +244,8 @@ cibles (ABOVE) ; 1 sur l'échec d'une porte ou d'une condition Bloquante
 absent ou trop ancien pour donner l'`id` de ses connexions,
 téléphone absent, app qui survit à `am force-stop` ou ancienne connexion
 qui ne tombe pas en m5, téléphone pas vu dans l'état de m1 ou qui le
-quitte).
+quitte, invitation du pair que l'app ne reçoit pas sur le canal de
+l'appel).
 """
 
 import argparse
@@ -270,6 +291,9 @@ CONNEXION_APP = "SpikeConnectionService"
 PAIR = "gate"
 TELEPHONE = mb.USERS[0]
 PAIR_LOGIN = mb.USERS[1]
+#: L'écran du banc lancé seul, depuis la racine d'ERPLibre : la commande
+#: que lance l'entrée « Mobile test bench (TUI) » du menu Mobile de TODO.
+ECRAN_DU_BANC = ".venv.erplibre/bin/python script/todo/mobile_bench_tui.py"
 
 FENETRE = 10
 M1_MINIMUM_FENETRE = 400
@@ -326,6 +350,9 @@ M5_ARRET = 10
 M6_ATTENTE = 60
 M7_DUREE = 20
 M7_MINIMUM = 800
+#: L'attente, en secondes, de la ligne `invite` de l'app après l'appel du
+#: pair : sans elle, le bus de l'app ne porte pas l'invitation.
+ATTENTE_INVITATION = 15
 
 #: Le retard toléré d'une ligne `stats` du téléphone sur son pas de 10 s.
 STATS_JEU_MS = 1500
@@ -463,6 +490,19 @@ class Echec(Exception):
 
 class Refus(Exception):
     """L'essai ne peut pas commencer : banc, pair ou téléphone absent."""
+
+
+def ouvrir_le_banc():
+    """Les deux lignes, en retrait, qui suivent le refus d'un banc arrêté,
+    sans pair web ou sans conversation téléphone–pair : l'entrée de TODO
+    qui ouvre l'écran du banc, puis la commande qui l'ouvre seul. Le refus
+    lui-même nomme l'onglet et la touche."""
+    return (
+        "\n  "
+        + t("bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)")
+        + "\n  "
+        + t("or, from the ERPLibre root: {command}").format(command=ECRAN_DU_BANC)
+    )
 
 
 # ─── Lecture pure ─────────────────────────────────────────────────────────
@@ -1901,10 +1941,61 @@ class Essai:
         self.dire(t("call connected (phone -> peer)"))
 
     def appel_du_pair(self, genre="voice"):
+        """Le pair appelle le canal, puis l'utilisateur répond à la page,
+        une fois l'invitation vue dans logcat (voir `invitation_recue`)."""
+        depart = self.clock()
         self.pair.run("call", channel_id=self.canal, kind=genre)
+        self.invitation_recue(depart)
         self.faire(t("The phone rings: press « Answer last invite » on the page"))
         self.attendre(t("call connected with audio at the peer"), self.connecte, 60)
         self.dire(t("call connected (peer -> phone, {kind})").format(kind=genre))
+
+    def invitation_recue(self, depart):
+        """Rend quand une ligne `invite` de l'app, reçue à partir de
+        `depart` (pris avant l'appel du pair), porte le canal de l'appel.
+        Attend ATTENTE_INVITATION secondes une ligne `invite` sur ce canal,
+        sans s'arrêter à celle d'un autre canal (l'app note les invitations
+        de tous ses comptes) ; sans elle, raccroche le pair et lève Refus,
+        qui nomme les autres canaux reçus s'il y en a. Une app démarrée avant l'Odoo du banc garde son bus
+        déconnecté : aucune invitation ne lui parvient, et la page n'a rien
+        à répondre."""
+
+        def canaux():
+            return [
+                e.get("channelId")
+                for e in de_genre(self.logcat.evenements(depart), "invite")
+            ]
+
+        try:
+            self.attendre(
+                t("the invitation on the phone"),
+                lambda: self.canal in canaux(),
+                ATTENTE_INVITATION,
+            )
+            return
+        except Echec:
+            recus = canaux()
+        try:
+            self.pair.run("hangup")
+        except Echec:
+            pass
+        if recus:
+            raise Refus(
+                t(
+                    "the phone received the invitation on channel {received},"
+                    " not on the call's channel {channel}: check the account"
+                    " and the channel of the page, then run the measure again"
+                ).format(received=", ".join(str(c) for c in recus), channel=self.canal)
+            )
+        raise Refus(
+            t(
+                "the phone did not receive the invitation within {seconds} s:"
+                " the app probably started before the bench; stop it, open it"
+                " again on /debug/call-spike with the {account} account, then"
+                " run the measure again"
+            ).format(seconds=ATTENTE_INVITATION, account=TELEPHONE)
+            + f"\n  adb -s {self.serial} shell am force-stop {APP}"
+        )
 
     def raccrocher(self):
         self.pair.run("hangup")
@@ -3210,7 +3301,11 @@ def ouvrir(args, run=subprocess.run):
     base = f"http://127.0.0.1:{etat['ports']['odoo']}"
     if not srv.health_odoo(base):
         raise Refus(
-            t("the bench Odoo does not answer on {url}: s starts it").format(url=base)
+            t(
+                "the bench Odoo does not answer on {url}: start the bench"
+                " (tab 1 Server, key s), then run the measure again"
+            ).format(url=base)
+            + ouvrir_le_banc()
         )
     secrets, probleme = mb.load_env(p.env)
     if probleme:
@@ -3218,7 +3313,14 @@ def ouvrir(args, run=subprocess.run):
     jeton = secrets.get("BENCH_CALLPEER_TOKEN")
     url = srv.callpeer_url(p)
     if not jeton or not url or not srv.health_callpeer(url):
-        raise Refus(t("the bench web peer is not running: s starts it"))
+        raise Refus(
+            t(
+                "the bench web peer is not running: restart the bench (tab 1"
+                " Server, s stops it, s again starts it), then run the measure"
+                " again"
+            )
+            + ouvrir_le_banc()
+        )
     if not adb_connecte(args.serial, run):
         raise Refus(
             t("adb does not list {serial} as a device").format(serial=args.serial)
@@ -3226,9 +3328,12 @@ def ouvrir(args, run=subprocess.run):
     canal = args.channel or conversation_directe(run)
     if not canal:
         raise Refus(
-            t("{database} has no {phone}–{peer} chat: r resets it").format(
-                database=mb.DB, phone=TELEPHONE, peer=PAIR_LOGIN
-            )
+            t(
+                "{database} has no {phone}–{peer} chat: reset the database (tab 1"
+                " Server, key r; it is copied again from the template, and what"
+                " was written in it since is lost), then run the measure again"
+            ).format(database=mb.DB, phone=TELEPHONE, peer=PAIR_LOGIN)
+            + ouvrir_le_banc()
         )
     return Pair(url, jeton), canal
 
