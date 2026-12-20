@@ -178,9 +178,17 @@ def env_prefix(
     include_erplibre=True,
     target=None,
     app_dir=None,
+    debug_dev=False,
 ):
-    """Le préfixe placé devant `compile_and_run.sh`, terminé par une espace ;
-    "" s'il n'y a rien à poser.
+    """Le préfixe placé devant `compile_and_run.sh`, terminé par une espace.
+
+    `debug_dev` pose toujours VITE_DEBUG_DEV, à true ou à false : la
+    compilation web, sous l'un et l'autre script, le lit dans
+    import.meta.env, et Vite fait primer une variable VITE_ de
+    l'environnement sur `src/.env.<mode>`. La réponse de TODO décide seule,
+    sans que le fichier soit réécrit : ni un VITE_DEBUG_DEV=true resté dans
+    le fichier, ni une variable exportée dans le shell de TODO ne la
+    contredit.
 
     `target`, le numéro de série adb de l'appareil choisi, pose CAP_TARGET :
     compile_and_run.sh construit alors par gradle et installe par `adb -s`,
@@ -244,6 +252,7 @@ def env_prefix(
         morceaux.append("BUNDLE_SKIP_WHISPER=1")
     if all_abis:
         morceaux.append("ALL_ABIS=1")
+    morceaux.append(f"VITE_DEBUG_DEV={'true' if debug_dev else 'false'}")
     if target:
         morceaux.append(f"CAP_TARGET={shlex.quote(target)}")
     return "".join(m + " " for m in morceaux)

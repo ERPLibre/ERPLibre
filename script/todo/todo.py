@@ -8151,10 +8151,10 @@ class TODO(
         do_livereload = default_livereload
         do_change_picture_menu = False
 
-        do_personalize = input(
-            "Do you want to personalize the mobile application (Y) : "
+        do_personalize = self._is_yes(
+            input("Do you want to personalize the mobile application (Y) : ")
         )
-        if self._is_yes(do_personalize):
+        if do_personalize:
             project_name = (
                 input(
                     f'Your project name (Separate by space in title), default "{default_project_name}" : '
@@ -8219,28 +8219,25 @@ class TODO(
         cmd_client = f'cd {MOBILE_HOME_PATH} && npx cap init "{project_name}" "{package_name}" && ./rename_android.sh "{project_name}" "{package_name}" && npx cap sync android'
         self.execute.exec_command_live(cmd_client, source_erplibre=False)
 
-        # dotenv_mobile = dotenv.dotenv_values(dotenv_file)
-        # dotenv_mobile["VITE_TITLE"] = project_name
-        # dotenv_mobile["VITE_WEBSITE_URL"] = project_url_name
-        dotenv.set_key(dotenv_file, "VITE_TITLE", project_name, quote_mode="always")
-        dotenv.set_key(
-            dotenv_file,
-            "VITE_WEBSITE_URL",
-            project_url_name,
-            quote_mode="always",
-        )
-        dotenv.set_key(
-            dotenv_file,
-            "VITE_LABEL_NOTE",
-            project_principal_subject,
-            quote_mode="always",
-        )
-        dotenv.set_key(
-            dotenv_file,
-            "VITE_DEBUG_DEV",
-            "true" if do_debug else "false",
-            quote_mode="never",
-        )
+        # src/.env.production est suivi par le git de l'application. Le
+        # nom, le site et le sujet de la personnalisation y restent, comme
+        # rename_android.sh laisse le projet Android renommé, et la
+        # personnalisation suivante y relit le site et le sujet par défaut.
+        # Seule une valeur que la personnalisation change s'y écrit. Le débogage
+        # est un choix de compilation : il passe par l'environnement de la
+        # commande (env_prefix), que Vite fait primer sur le fichier.
+        if do_personalize and dotenv_file:
+            for cle, valeur in (
+                ("VITE_TITLE", project_name),
+                ("VITE_WEBSITE_URL", project_url_name),
+                ("VITE_LABEL_NOTE", project_principal_subject),
+            ):
+                if valeur is not None and valeur != dotenv.get_key(
+                    dotenv_file, cle
+                ):
+                    dotenv.set_key(
+                        dotenv_file, cle, valeur, quote_mode="always"
+                    )
 
         if do_change_picture_menu:
             status = self.execute.exec_command_live(
@@ -8313,6 +8310,7 @@ class TODO(
             all_abis=do_all_abis,
             include_erplibre=avec_erplibre,
             target=cible,
+            debug_dev=do_debug,
         )
         status = self.execute.exec_command_live(
             f"{env_prefix}{commande}", source_erplibre=False

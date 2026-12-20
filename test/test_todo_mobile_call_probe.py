@@ -170,7 +170,7 @@ class LaCommande(unittest.TestCase):
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
             " MOBILE_APP_DIR=mobile/erplibre_home_mobile"
             " BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
-            f" CAP_TARGET={SERIE}"
+            f" VITE_DEBUG_DEV=false CAP_TARGET={SERIE}"
             " ./mobile/compile_and_run.sh --bench --call-probe",
             probe.build_command(probe.APP_MOBILE, SERIE),
         )

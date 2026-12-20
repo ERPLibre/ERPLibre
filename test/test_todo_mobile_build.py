@@ -41,6 +41,12 @@ Ce que ces tests gardent :
 - `--call-probe` passe CALL_SPIKE=1 à la seule compilation web et
   `-PcallSpike` à gradle, construit par gradle même sans série, et se
   combine avec `--bench` ; un argument inconnu arrête le script ;
+- la réponse au débogage passe VITE_DEBUG_DEV=true ou false par
+  l'environnement de la commande, livereload compris, et
+  `src/.env.production`, suivi par le git de l'application, n'est jamais
+  réécrit pour lui : un true resté dans le fichier ne décide plus ; sans
+  personnalisation le fichier reste intact, et elle n'y écrit que ce
+  qu'elle change ;
 - `--bench` ajoute `-PtrustUserCa` à `-PlanCleartext` ; une application
   signée par une autre clé arrête le script en 3, sans rien désinstaller ni
   lancer, et un autre échec de l'installation sort en 1.
@@ -213,21 +219,24 @@ class LePrefixeDEnvironnement(unittest.TestCase):
         attendus = {
             mobile_build.NONE: (
                 "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-                " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1 "
+                " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
+                " VITE_DEBUG_DEV=false "
             ),
             mobile_build.ERPLIBRE_ONLY: (
                 "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
-                " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1 "
+                " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1"
+                " VITE_DEBUG_DEV=false "
             ),
             mobile_build.APP: (
                 "env -u ERPLIBRE_MANIFEST_PATH -u BUNDLE_SKIP_ERPLIBRE"
                 " -u CAP_TARGET"
-                " BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false "
+                " BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false"
+                " VITE_DEBUG_DEV=false "
             ),
             mobile_build.ALL: (
                 "env -u BUNDLE_SKIP_REPOS -u ERPLIBRE_MANIFEST_PATH"
                 " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET"
-                " ORG_GRADLE_PROJECT_slimApk=false "
+                " ORG_GRADLE_PROJECT_slimApk=false VITE_DEBUG_DEV=false "
             ),
         }
         for choix, attendu in attendus.items():
@@ -236,7 +245,8 @@ class LePrefixeDEnvironnement(unittest.TestCase):
         self.assertEqual(
             "env -u BUNDLE_SKIP_REPOS -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET"
             " ORG_GRADLE_PROJECT_slimApk=false"
-            " ERPLIBRE_MANIFEST_PATH='/espace factice/m.xml' ",
+            " ERPLIBRE_MANIFEST_PATH='/espace factice/m.xml'"
+            " VITE_DEBUG_DEV=false ",
             mobile_build.env_prefix(
                 mobile_build.SELECTED, "/espace factice/m.xml"
             ),
@@ -254,7 +264,7 @@ class LePrefixeDEnvironnement(unittest.TestCase):
                 self.assertIn(" BUNDLE_SKIP_ERPLIBRE=1 ", " " + prefixe)
                 self.assertNotIn("-u BUNDLE_SKIP_ERPLIBRE", prefixe)
         self.assertEqual(
-            "env -u CAP_TARGET ",
+            "env -u CAP_TARGET VITE_DEBUG_DEV=false ",
             mobile_build.env_prefix(None, include_erplibre=False),
         )
 
@@ -339,10 +349,28 @@ class LePrefixeDEnvironnement(unittest.TestCase):
                     mobile_build.env_prefix(mobile_build.SELECTED, chemin)
 
     def test_livereload_gets_no_bundle_variable(self):
-        self.assertEqual("env -u CAP_TARGET ", mobile_build.env_prefix(None))
         self.assertEqual(
-            "env -u CAP_TARGET BUNDLE_SKIP_WHISPER=1 ALL_ABIS=1 ",
+            "env -u CAP_TARGET VITE_DEBUG_DEV=false ",
+            mobile_build.env_prefix(None),
+        )
+        self.assertEqual(
+            "env -u CAP_TARGET BUNDLE_SKIP_WHISPER=1 ALL_ABIS=1"
+            " VITE_DEBUG_DEV=false ",
             mobile_build.env_prefix(None, skip_whisper=True, all_abis=True),
+        )
+
+    def test_debug_dev_is_always_set(self):
+        """true ou false : la réponse décide, jamais le fichier de
+        l'application ni le shell de TODO."""
+        self.assertEqual(
+            f"ALL_ABIS=1 VITE_DEBUG_DEV=true CAP_TARGET={SERIE_USB} ",
+            mobile_build.env_prefix(
+                None, all_abis=True, target=SERIE_USB, debug_dev=True
+            ),
+        )
+        self.assertEqual(
+            "env -u CAP_TARGET VITE_DEBUG_DEV=false ",
+            mobile_build.env_prefix(None, debug_dev=False),
         )
 
     def test_an_unknown_choice_raises(self):
@@ -353,15 +381,15 @@ class LePrefixeDEnvironnement(unittest.TestCase):
         self.assertEqual(
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
             " BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
-            f" CAP_TARGET={SERIE_WIFI} ",
+            f" VITE_DEBUG_DEV=false CAP_TARGET={SERIE_WIFI} ",
             mobile_build.env_prefix(mobile_build.NONE, target=SERIE_WIFI),
         )
         self.assertEqual(
-            f"ALL_ABIS=1 CAP_TARGET={SERIE_USB} ",
+            f"ALL_ABIS=1 VITE_DEBUG_DEV=false CAP_TARGET={SERIE_USB} ",
             mobile_build.env_prefix(None, all_abis=True, target=SERIE_USB),
         )
         self.assertEqual(
-            "CAP_TARGET='serie factice' ",
+            "VITE_DEBUG_DEV=false CAP_TARGET='serie factice' ",
             mobile_build.env_prefix(None, target="serie factice"),
         )
 
@@ -584,7 +612,7 @@ class LaCommandeDuMenu(unittest.TestCase):
             "env -u ERPLIBRE_MANIFEST_PATH -u BUNDLE_SKIP_ERPLIBRE"
             " -u CAP_TARGET"
             " BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false"
-            " ./mobile/compile_and_run.sh",
+            " VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh",
             commande,
         )
         self.assertEqual(4, entree.call_count)
@@ -595,7 +623,8 @@ class LaCommandeDuMenu(unittest.TestCase):
         self.assertEqual(
             "env -u ERPLIBRE_MANIFEST_PATH -u CAP_TARGET"
             " BUNDLE_SKIP_REPOS=1 ORG_GRADLE_PROJECT_slimApk=false"
-            " BUNDLE_SKIP_ERPLIBRE=1 ./mobile/compile_and_run.sh",
+            " BUNDLE_SKIP_ERPLIBRE=1"
+            " VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh",
             commande,
         )
 
@@ -609,13 +638,13 @@ class LaCommandeDuMenu(unittest.TestCase):
                 "1",
                 "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
                 " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
-                " ./mobile/compile_and_run.sh",
+                " VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh",
             ),
             (
                 "2",
                 "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
                 " -u BUNDLE_SKIP_ERPLIBRE -u CAP_TARGET BUNDLE_SKIP_REPOS=1"
-                " ./mobile/compile_and_run.sh",
+                " VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh",
             ),
         ):
             with self.subTest(choix=choix):
@@ -639,7 +668,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         commande, entree, _ = self._lancer(reponses)
         self.assertEqual(
             "env -u CAP_TARGET BUNDLE_SKIP_WHISPER=1"
-            " ./mobile/compile_and_run_livereload.sh",
+            " VITE_DEBUG_DEV=false ./mobile/compile_and_run_livereload.sh",
             commande,
         )
         self.assertEqual(len(reponses), entree.call_count)
@@ -656,7 +685,8 @@ class LaCommandeDuMenu(unittest.TestCase):
         self.assertEqual(
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
             " BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
-            f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh",
+            f" VITE_DEBUG_DEV=false CAP_TARGET={SERIE_USB}"
+            " ./mobile/compile_and_run.sh",
             commande,
         )
         self.assertEqual(3, entree.call_count)
@@ -718,7 +748,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         self.assertEqual(
             "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
             " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
-            " ./mobile/compile_and_run.sh",
+            " VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh",
             commande,
         )
         self.assertIn("No device found.", sortie)
@@ -764,7 +794,29 @@ class LaCommandeDuMenu(unittest.TestCase):
             reponses, ADB, [TELEPHONE_WIFI, TELEPHONE_USB]
         )
         self.assertEqual(
-            f"CAP_TARGET={SERIE_USB} ./mobile/compile_and_run_livereload.sh",
+            f"VITE_DEBUG_DEV=false CAP_TARGET={SERIE_USB}"
+            " ./mobile/compile_and_run_livereload.sh",
+            commande,
+        )
+
+    def test_debug_reaches_the_environment(self):
+        """Personnalisation, débogage oui, le reste par défaut."""
+        reponses = ["y", "", "", "", "", "y", "", "", "", "", "1", ""]
+        commande, entree, _ = self._lancer(reponses)
+        self.assertEqual(
+            "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+            " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
+            " VITE_DEBUG_DEV=true ./mobile/compile_and_run.sh",
+            commande,
+        )
+        self.assertEqual(len(reponses), entree.call_count)
+
+    def test_debug_reaches_livereload(self):
+        reponses = ["y", "", "", "", "", "y", "", "", "y", ""]
+        commande, _, _ = self._lancer(reponses)
+        self.assertEqual(
+            "env -u CAP_TARGET VITE_DEBUG_DEV=true"
+            " ./mobile/compile_and_run_livereload.sh",
             commande,
         )
 
@@ -776,6 +828,75 @@ class LaCommandeDuMenu(unittest.TestCase):
         )
         self.assertNotIn("Skip manifest repos bundling", source)
         self.assertNotIn("BUNDLE_SKIP_REPOS", source)
+
+
+ENV_PRODUCTION = (
+    "VITE_LABEL_NOTE='Note'\n"
+    "VITE_LOGO_KEY=white\n"
+    "VITE_WEBSITE_URL='https://site.invalid'\n"
+    "VITE_TITLE='ERPLibre'\n"
+    "VITE_DEBUG_DEV=false\n"
+)
+
+
+class LeFichierDeLApplication(unittest.TestCase):
+    """callback_make_mobile_home sur un vrai `src/.env.production` dans un
+    dossier temporaire, dotenv non doublé : le fichier, suivi par le git
+    de l'application, ne change que par la personnalisation."""
+
+    def setUp(self):
+        todo_i18n._current_lang = "en"
+        self.addCleanup(setattr, todo_i18n, "_current_lang", None)
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.app = os.path.realpath(dossier.name)
+        self.fichier = Path(self.app, "src", ".env.production")
+        self.fichier.parent.mkdir()
+        self.fichier.write_text(ENV_PRODUCTION, encoding="utf-8")
+
+    def _lancer(self, reponses):
+        """La commande finale de la compilation, adb absent."""
+        todo = TODO.__new__(TODO)
+        todo.execute = mock.Mock()
+        with (
+            mock.patch.object(todo_module, "MOBILE_HOME_PATH", self.app),
+            mock.patch.object(todo_module, "STRINGS_FILE", "/nulle/part"),
+            mock.patch.object(mobile_adb, "adb_path", return_value=None),
+            mock.patch("builtins.input", side_effect=reponses),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            todo.callback_make_mobile_home({})
+        return todo.execute.exec_command_live.call_args_list[-1][0][0]
+
+    def test_debug_goes_through_the_environment_not_the_file(self):
+        reponses = ["y", "", "", "", "", "y", "", "", "", "", "1", ""]
+        commande = self._lancer(reponses)
+        self.assertIn(" VITE_DEBUG_DEV=true ./mobile/compile_and_run.sh", commande)
+        self.assertEqual(
+            ENV_PRODUCTION, self.fichier.read_text(encoding="utf-8")
+        )
+
+    def test_a_true_left_in_the_file_no_longer_decides(self):
+        """Sans personnalisation, donc sans débogage, la commande pose
+        VITE_DEBUG_DEV=false même quand le fichier porte true, et le
+        fichier n'est pas réécrit."""
+        texte = ENV_PRODUCTION.replace(
+            "VITE_DEBUG_DEV=false", "VITE_DEBUG_DEV=true"
+        )
+        self.fichier.write_text(texte, encoding="utf-8")
+        commande = self._lancer(["", "1", ""])
+        self.assertIn(" VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh", commande)
+        self.assertEqual(texte, self.fichier.read_text(encoding="utf-8"))
+
+    def test_personalization_writes_only_what_it_changes(self):
+        """Un nouveau sujet s'écrit, et rien d'autre."""
+        reponses = ["y", "", "", "", "Fiche", "", "", "", "", "", "1", ""]
+        commande = self._lancer(reponses)
+        self.assertIn(" VITE_DEBUG_DEV=false ", commande)
+        self.assertEqual(
+            ENV_PRODUCTION.replace("'Note'", "'Fiche'"),
+            self.fichier.read_text(encoding="utf-8"),
+        )
 
 
 # Le bouchon note son nom et ses arguments, suivis de « [CALL_SPIKE=…] »
