@@ -815,6 +815,15 @@ class TestCarryLocalChanges(unittest.TestCase):
     def test_nothing_local_carries_nothing(self):
         self.assertEqual(self.porter(), [])
 
+    def test_a_file_already_linked_to_the_source_is_not_copied(self):
+        """Un fichier privé lié au principal ne se copie pas sur son lien."""
+        self.ecrire(self.source, "lie.xml", "<manifest/>\n")
+        os.symlink(
+            os.path.join(self.source, "lie.xml"), os.path.join(self.dest, "lie.xml")
+        )
+        self.assertEqual(self.porter(), [])
+        self.assertTrue(os.path.islink(os.path.join(self.dest, "lie.xml")))
+
     def test_the_scan_names_the_repositories_with_local_work(self):
         _git(self.principal, "init", "-q", "-b", "main")
         self.ecrire(self.source, "a.py", "x = 3\n")

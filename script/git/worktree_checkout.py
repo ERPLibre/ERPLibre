@@ -372,6 +372,10 @@ def _carry_one(source, dest, lst_untracked=None):
         if not os.path.isfile(depart) or os.path.islink(depart):
             continue
         arrivee = os.path.join(dest, nom)
+        if os.path.islink(arrivee):
+            # Déjà lié au principal (fichiers privés partagés) : le copier
+            # sur son lien l'écrirait sur lui-même.
+            continue
         os.makedirs(os.path.dirname(arrivee), exist_ok=True)
         shutil.copy2(depart, arrivee)
         fait["files"] += 1
@@ -510,10 +514,14 @@ def _link_shared(principal, dest):
 
 def _guard_image_db(racine):
     """Exclut les .zip non suivis du clone image_db/ de racine, comme
-    « make repo_sync » après chaque synchronisation (image_db_guard)."""
+    « make repo_sync » après chaque synchronisation (image_db_guard). Un
+    échec d'écriture avertit sans interrompre le checkout déjà synchronisé."""
     from script.database import image_db_guard
 
-    image_db_guard.proteger(racine)
+    try:
+        image_db_guard.proteger(racine)
+    except OSError as exc:
+        print(f"⚠️ image_db_guard: {exc}", file=sys.stderr)
 
 
 def create(
