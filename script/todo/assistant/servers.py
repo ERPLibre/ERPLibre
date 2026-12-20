@@ -92,6 +92,34 @@ def assign_handles(servers) -> list[Server]:
     ]
 
 
+def identity(server) -> tuple[str, int, str, str]:
+    """Ce qui fait de deux entrées le MÊME serveur : hôte, port, logiciel,
+    modèle.
+
+    L'hôte se compare sans casse, comme le DNS. L'étiquette et la référence
+    au coffre n'en font pas partie : deux fiches qui ne diffèrent que par
+    elles désignent la même destination. Le modèle en fait partie, parce
+    qu'un serveur retenu deux fois avec deux modèles sert deux usages.
+    """
+    return (server.host.lower(), server.port, server.software, server.model)
+
+
+def deduplicate(servers) -> list[Server]:
+    """Les serveurs sans doublon, la PREMIÈRE entrée de chacun gardée. Pure.
+
+    Garder la première conserve la poignée la plus basse et l'étiquette que
+    l'opérateur a vue en premier ; l'ordre des survivants ne change pas.
+    """
+    vus = set()
+    gardes = []
+    for server in servers:
+        cle = identity(server)
+        if cle not in vus:
+            vus.add(cle)
+            gardes.append(server)
+    return gardes
+
+
 def load(*, get_config=None) -> list[Server]:
     """Les serveurs enregistrés, poignées attribuées. Jamais None.
 

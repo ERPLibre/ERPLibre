@@ -9,11 +9,11 @@ savoir faire, garde ceux qu'on a choisis, et tient la conversation.
 
 C'est la seule chose à comprendre avant de lire une ligne du code. Le port
 8080 héberge llama.cpp, LocalAI **et** Open WebUI ; le port 5000 héberge
-text-generation-webui **et** TabbyAPI ; `/v1/models` est servi par onze des
-douze familles. Un port ouvre donc la question — il n'y répond jamais.
+text-generation-webui **et** TabbyAPI ; `/v1/models` est servi par douze des
+treize familles. Un port ouvre donc la question — il n'y répond jamais.
 
-L'identité se lit dans le **corps** d'une réponse, par une échelle de treize
-étages sur onze ports, arrêt au premier accord. L'ordre de cette échelle
+L'identité se lit dans le **corps** d'une réponse, par une échelle de quatorze
+étages sur douze ports, arrêt au premier accord. L'ordre de cette échelle
 porte tout le raisonnement. LocalAI réémet l'API native d'Ollama **en
 entier** — `/api/tags`, `/api/show`, `/api/ps`, `/api/version` — jusqu'à la
 chaîne `Ollama is running` sur `/`. Les points de terminaison qui ressemblent
@@ -28,6 +28,150 @@ de l'échelle se vérifie sans ouvrir une socket. `collect()` ne fait que le
 transport, et n'émet que des GET, sans corps et sans en-tête
 `Authorization` : un balayage ne doit pouvoir ni charger un modèle, ni
 dépenser un jeton.
+
+## Annoncer un modèle n'est pas le servir
+
+Un catalogue dit ce qu'un serveur SAIT faire tourner ; il ne dit pas ce qu'il
+tient en mémoire. Un moteur réparti annonce des centaines de modèles et n'en
+garde qu'un chargé à la fois, donc retenir le premier du catalogue ouvre une
+conversation dont chaque question rend un refus — et le refus n'arrive
+qu'APRÈS la première question. `Fingerprint` porte donc `models` et `served`
+séparément, et un `served` VIDE se lit « le serveur ne le dit pas », jamais
+« rien n'est servable » : presque aucun n'expose de point de terminaison qui
+réponde à la question, et prendre leur silence pour un refus les rendrait
+tous inutilisables.
+
+Ce qui est chargé change pendant qu'on s'en sert, donc la question se repose
+à l'ouverture d'une conversation et non une fois pour toutes. Cette lecture
+frappe UN chemin, et seulement chez le logiciel qui distingue les deux.
+`/model` choisit un autre modèle sur le même serveur — `/model <texte>`
+filtre, parce qu'une liste de plusieurs centaines ne se choisit pas à l'œil.
+
+## Ce qu'un tour coûte, et où cela va
+
+La réponse arrive EN FLUX, jeton par jeton, et c'est ce qui rend le délai du
+premier jeton observable — la seule mesure qui sépare un serveur lent d'un
+modèle lent, et qu'aucun relevé pris après coup ne retrouve. Un pied de ligne
+clôt chaque réponse avec sa durée, ses comptes de jetons, son débit et ce
+délai.
+
+Deux de ces nombres viennent d'ICI et deux viennent du SERVEUR, et cette
+différence décide de ce qu'on a le droit d'afficher. La durée et le délai du
+premier jeton se lisent à l'horloge de cette machine et existent toujours. Les
+comptes de jetons viennent du serveur, qui ne les envoie pas toujours : un flux
+ne les porte que si l'option les a demandés, et tous les logiciels ne
+l'honorent pas. Un compte absent est INCONNU et s'affiche en tiret, jamais en
+zéro — un zéro se lirait comme un serveur à l'arrêt juste après qu'il a
+répondu.
+
+`/tui` ouvre l'écran vivant : le tableau des durées, la conversation
+elle-même — les questions ET les réponses, celle du moment se remplissant à
+mesure — et une saisie pour poser la suivante. La génération tourne sur un
+FIL, jamais sur la boucle d'événements — une génération dure des minutes, et
+sur la boucle l'écran gèle entier, touches comprises, sans que rien ne dise
+qu'il est vivant. Pendant qu'une réponse arrive, l'écran compte les FRAGMENTS
+et les caractères, qu'il observe lui-même ; le compte de jetons et le débit ne
+paraissent qu'une fois que le serveur les a envoyés.
+
+Ses raccourcis évitent les lettres nues, et ce n'est pas un goût : la saisie
+garde le focus pendant toute la vie de l'écran, puisque c'est de là qu'on pose
+ses questions, donc une lettre nue s'écrit dans le champ au lieu d'atteindre
+son action — et le raccourci passe pour mort sans que rien ne le signale.
+`escape` rend la main, `ctrl+t` replie les durées, `f2` ouvre les réglages,
+`ctrl+c` sort.
+
+`f2` garde ce qu'on choisit dans les préférences de l'utilisateur, jamais dans
+le dépôt : le thème parmi ceux que livre Textual, une couleur pour les
+questions et une pour les réponses — un rôle du thème ou un hexadécimal
+saisi, pour qu'une teinte choisie sur fond sombre ne disparaisse pas sur fond
+clair — les colonnes de durées à montrer, l'heure de chaque tour, et
+l'affichage du RAISONNEMENT d'un modèle qui réfléchit. Ces jetons-là sont
+comptés et payés dans les jetons de réponse tout en restant invisibles : une
+réponse courte peut coûter dix fois sa longueur, et le débit décrit alors un
+travail que rien à l'écran ne justifie.
+
+Chaque tour ajoute aussi une ligne à un journal JSONL mensuel sous
+`private/` : durées, comptes, modèle servi, outil, raison de fin. Il ne porte
+AUCUN texte d'échange — une empreinte courte de la question y regroupe les
+répétitions — et `private/` devient public avec un fork public.
+
+## Les conversations sont gardées, et se reprennent
+
+L'échange lui-même s'écrit AU FIL, un tour par ligne, sous
+`~/.erplibre/assistant/sessions/` — hors du dépôt, le dossier en 0700 et les
+fichiers en 0600, parce que `~/.erplibre` est lisible par tous les comptes de
+la machine et qu'une conversation porte ce qu'on y a tapé. N'écrire qu'à la
+sortie n'écrit presque jamais : une conversation se termine rarement par la
+porte — on ferme le terminal, on perd la connexion, on interrompt.
+
+Le nom d'une séance porte la DATE et un identifiant. La date pour que la liste
+se trie et se lise ; l'identifiant pour que deux séances ne se marchent jamais
+dessus — un nom tiré du seul nombre de tours, ce que faisait l'export, écrase
+en silence toute conversation de la même longueur.
+
+« Question libre » ouvre donc sur les séances gardées, la plus récente
+d'abord, chacune montrée par sa date, son modèle et la QUESTION qui l'a
+ouverte : une date et un modèle ne distinguent pas deux conversations du même
+après-midi. Reprendre recharge les tours dans l'historique — le modèle reçoit
+au tour suivant ce qu'il aurait reçu sans l'interruption — et la suite
+s'ajoute au MÊME fichier, contre le serveur et le modèle que cette séance a
+notés quand le registre les connaît encore. `/new`, `/model` et Ctrl+N vident
+l'historique ET ouvrent une séance neuve dans le même dossier : laissés dans
+le même fichier, les tours écartés reviendraient avec les suivants à la
+première reprise.
+
+Une séance peut appartenir à un DOSSIER, et le dossier n'est rien qu'un nom
+dont ses séances se réclament : rien ne le déclare, rien ne le crée, et le
+départ de la dernière le fait disparaître — ce qui évite une seconde liste à
+tenir d'accord avec la première. Ses défauts — serveur, modèle, outil — sont
+ceux de sa séance la plus récente, si bien qu'une conversation NEUVE y garde
+le modèle du fil sans qu'on le lui dise, et que rien qu'on tienne à jour ne
+peut mentir à son sujet ; ouvrir un dossier ne change rien tant qu'aucune
+conversation ne s'ouvre. Ranger AJOUTE une ligne au lieu de réécrire la
+première : refaire le fichier perdrait les tours qu'un autre écrivain y ajoute
+au même moment, et la dernière ligne fait foi.
+
+TOUS les écrans écrivent, parce qu'ils parlent à la même conversation : la
+boucle en ligne, l'écran des durées et le formulaire plein écran. Celui qui
+ne le ferait pas couperait le fil à l'endroit exact où l'on a changé d'écran,
+sans que rien ne le dise. Ce qui s'écrit est ce qui ENTRE dans l'historique
+et rien d'autre : un tour en panne laisse sa question sur le disque sans
+jamais la rendre, et une réponse coupée avant son premier mot n'est pas un
+échange.
+
+## Les outils qu'un agent déclare sont ceux qu'il reçoit
+
+Un agent spécialisé déclare dans son en-tête les outils qu'on lui confie.
+Honorer cet en-tête est ce qui le rend utile — et plusieurs y nomment
+`Write`, `Edit` et `Bash`, donc l'appel peut écrire dans l'arbre de travail,
+là où tout autre chemin de ce paquet impose la lecture seule par DRAPEAUX.
+
+Ce droit se dit donc deux fois avant que rien ne parte : l'étiquette du menu
+compte les agents qui écrivent avant qu'on entre, et la fiche de l'agent nomme
+ses outils d'écriture avant qu'on pose la question. La liste de ce qui compte
+comme une écriture est FERMÉE, si bien qu'un outil inconnu n'est pas réputé
+inoffensif — il est seulement inconnu, et c'est pourquoi la liste complète des
+outils paraît à côté de l'avertissement.
+
+## Un agent détaché survit au menu
+
+Un agent lancé en arrière-plan survit au menu qui l'a lancé : il n'a donc plus
+de terminal où écrire, et sa sortie va dans un fichier tandis que ce qu'on
+sait de lui au départ va dans un second, à côté. Deux fichiers parce que le
+premier est écrit par le PROCESSUS et le second par le lanceur — les mêler
+ferait écrire deux auteurs dans un fichier que l'un des deux tronque à
+l'ouverture.
+
+La SORTIE décide de l'état, le pid ne fait que deviner. Un identifiant de
+processus se recycle, si bien qu'interroger celui d'un agent fini peut
+désigner un inconnu bien vivant ; une sortie qui porte l'enveloppe complète
+dit donc FINI quel que soit le pid, et le pid ne sert qu'à distinguer « pas
+encore fini » de « parti sans rien rendre ». Ce dernier se dit ainsi plutôt
+que de rester « en cours » pour toujours.
+
+La question part sur l'entrée standard ici aussi : une ligne de commande se
+lit par tout compte de la machine, et cela ne change pas parce que l'appel
+dure plus longtemps.
 
 ## Une adresse ne devient jamais du texte de prompt
 
@@ -48,7 +192,7 @@ position de passer.
 
 ## Le menu
 
-`Assistant › IA › LLM` porte cinq entrées.
+`Assistant › IA › LLM` porte six entrées.
 
 | Entrée | Ce qu'elle fait |
 |--------|-----------------|
@@ -57,6 +201,7 @@ position de passer.
 | Serveurs connus | lister, choisir, ajouter à la main, supprimer |
 | Chercher un serveur… | six sources, de la boucle locale à un réseau saisi |
 | Fiche du serveur | ce que le serveur en usage annonce savoir faire |
+| Modèles sur un serveur | poser ou retirer un modèle là où la famille le permet ; les présents se choisissent par lettre |
 
 Les entrées se choisissent par numéro, le catalogue par LETTRE. Une seconde
 liste numérotée juste après un menu numéroté invite à retaper une entrée de
@@ -68,19 +213,21 @@ fois par session, et pour cette destination seulement. Une frappe sur « o »
 se donne par réflexe ; recopier l'adresse oblige à regarder où part le
 texte.
 
-L'historique de la conversation vit **en mémoire et nulle part ailleurs** —
-rien dans `chat.py` n'ouvre un fichier. Il meurt avec le menu, et `/save` est
-le seul moyen d'en garder une trace, ce que l'en-tête dit AVANT la
-conversation qui méritait d'être gardée. Toute commande porte une barre
-oblique initiale et aucun nombre nu n'en est une : une question collée sur
-plusieurs lignes devient autant de tours, et une ligne collée valant `0`
+`chat.py` tient l'historique en mémoire et n'ouvre aucun fichier ; c'est le
+MENU qui écrit chaque tour à mesure qu'il arrive sous
+`~/.erplibre/assistant/sessions/`, en fichiers 0600 (voir « Les conversations
+sont gardées, et se reprennent »), ce que l'en-tête dit avant la première
+question. `/save` en exporte une copie en Markdown. Toute commande porte une
+barre oblique initiale et aucun nombre nu n'en est une : une question collée
+sur plusieurs lignes devient autant de tours, et une ligne collée valant `0`
 déclencherait sinon une entrée de menu.
 
 La découverte d'hôtes au-delà de la boucle locale — domaines QEMU,
-`~/.ssh/config`, balayage du `/24` local — repose sur quatre sources, dont
-deux sont INJECTÉES : l'énumération des domaines libvirt et la résolution d'un
-alias SSH existent déjà comme méthodes de la classe du CLI, que ce paquet n'a
-pas le droit d'importer.
+`~/.ssh/config`, tunnels déclarés, balayage du `/24` local — repose sur cinq
+sources, dont trois sont INJECTÉES : l'énumération des domaines libvirt, la
+résolution d'un alias SSH et la lecture de ses redirections existent déjà
+comme méthodes de la classe du CLI, que ce paquet n'a pas le droit
+d'importer.
 
 Un serveur vit souvent sur un réseau que cette machine ne PORTE pas, joignable
 par la passerelle : quand le CLI tourne dans une machine virtuelle, le
@@ -99,11 +246,38 @@ ne se déduit pas de la latence mesurée.
 
 ## Trouver un serveur qui n'est pas là
 
-Quatre sources répondent à « où chercher » : la boucle locale, les domaines
-QEMU de cette machine, les hôtes de `~/.ssh/config`, et un `/24` balayé. Deux
-d'entre elles sont INJECTÉES — énumérer les domaines libvirt et résoudre un
-alias SSH sont déjà des méthodes de la classe du CLI, que ce paquet n'a pas le
-droit d'importer.
+Cinq sources répondent à « où chercher » : la boucle locale, les domaines
+QEMU de cette machine, les hôtes de `~/.ssh/config`, les tunnels que ces
+hôtes déclarent, et un `/24` balayé. Trois d'entre elles sont INJECTÉES —
+énumérer les domaines libvirt, résoudre un alias SSH et lire les
+redirections qu'il déclare sont déjà des méthodes de la classe du CLI, que
+ce paquet n'a pas le droit d'importer.
+
+Un tunnel déclaré est une cible, et elle est ICI. Un service derrière un
+pare-feu qui ne laisse passer que le port de ssh n'ouvre rien qui se voie du
+dehors : il répond sur la boucle locale, au bout d'un `LocalForward`. Sonder
+le seul nom d'hôte d'un alias annonce donc vide un hôte qui sert des modèles.
+Le port ne se devine pas davantage — aucune liste ne contient un numéro que
+l'utilisateur a choisi — d'où sa lecture là où ssh le résout. Cette lecture
+exige le résolveur qui GARDE les répétitions : celui qui ne garde qu'une
+valeur par mot-clé convient à `identityfile`, dont la première entrée est
+celle qui compte, et il réduit en silence trois tunnels déclarés à un seul.
+Un tunnel déclaré dont le port local est fermé n'est pas une absence de
+serveur mais un tunnel à monter, et il est proposé comme tel ; rien n'est
+lancé sans un oui. Un serveur gardé à travers un tunnel est classé par ce que
+le tunnel JOINT — le HostName que ssh résout pour son alias, et l'hôte renvoyé
+quand il n'est pas la boucle locale de cette machine-là — et le pire des deux
+l'emporte ; son extrémité locale est toujours la boucle locale, et la classer
+épargnerait sa retape à un tiers. Derrière ProxyJump, chaque saut est
+traversé avant ce HostName, qui se joint alors depuis le dernier saut : chaque
+saut, par son propre HostName résolu, entre lui aussi dans la pire classe. Une
+extrémité qui ne se résout pas, et un chemin qui passe par un ProxyCommand que
+rien ne sait lire, comptent pour un tiers (`discover.hosting_du_tunnel`). Le
+serveur de la boucle locale offert quand le registre est vide, et celui
+ajouté à la main sur la boucle locale, se classent de la même façon quand un
+tunnel déclaré lie leur port ; le premier seulement une fois les tunnels lus
+par une recherche, puisque les lire lance un `ssh -G` par alias et que le
+serveur en usage se calcule pendant qu'un écran s'affiche.
 
 Un serveur vit souvent sur un réseau que cette machine ne PORTE pas, joignable
 par la passerelle : quand le CLI tourne dans une machine virtuelle, le
@@ -184,6 +358,21 @@ vivant, ni résultat négatif, ni journal horodaté**. La liste de qui a répond
 parmi les 254 adresses d'un `/24` décrit des machines que personne n'a
 désignées, là où un serveur retenu en désigne une seule, volontairement.
 
+## Ce qu'une famille accepte n'est pas ce qu'une autre accepte
+
+Treize familles se reconnaissent et cinq seulement savent poser **et** retirer
+en HTTP. Deux posent sans retirer — leurs poids vivent dans un répertoire que
+le serveur n'expose pas. Six ne savent ni l'un ni l'autre : leur modèle se
+choisit au lancement du processus, ou se dépose à la main. La
+table de `models.py` porte cela, et une famille qui n'offre rien le dit avec sa
+raison plutôt que de se voir proposer un bouton qui rendra 404.
+
+La pose est la **seule** écriture d'un paquet en lecture seule partout
+ailleurs, et on ne l'atteint que par un choix explicite du menu. Aucun de ses
+chemins ne figure dans le plan de découverte, qui reste en GET seul — un
+balayage ne doit pouvoir ni charger un modèle ni dépenser un jeton — et un test
+le vérifie.
+
 ## Les sessions Claude Code de la machine
 
 Une session ouverte ailleurs porte déjà le contexte d'un travail, et lui poser
@@ -204,10 +393,10 @@ Aider n'a pas de répertoire de séances : il écrit son historique dans le
 dépôt où il tourne, que `.gitignore` tient hors de l'index. Son écran le
 lance, lui pose une question en mode `ask`, qui ne modifie rien, et relit la
 fin de cet historique. Il parle au serveur en usage dans `Serveurs LLM`, par
-`--openai-api-base` et un modèle `openai/`, avec la clé OpenAI quand ce
-serveur nomme l'entrée `kdbx` nue et sans clé sinon, jamais celle d'un autre
-serveur, passée par l'environnement, jamais par argv, et posée de sorte
-qu'une clé de `~/.env` ne puisse la remplacer. Un tiers se retape à
+`--openai-api-base` et un modèle `openai/`, avec la clé de l'entrée du
+coffre propre à ce serveur, passée par l'environnement, jamais par argv, et
+posée de sorte qu'une clé de `~/.env` ne puisse la remplacer. Rien ne part
+vers un serveur qui ne fait tourner aucun modèle, et un tiers se retape à
 CHAQUE lancement : Aider envoie une carte des fichiers du dépôt, pas
 seulement ce qu'on tape. Sans serveur choisi, il prend sa propre
 configuration après un oui, puisqu'elle peut viser un fournisseur en nuage.
@@ -533,12 +722,19 @@ nul ».
 | `backends.py` | parler à une destination : un serveur HTTP, ou le CLI `claude` |
 | `chat.py` | les tours d'une conversation, et les commandes qui la pilotent |
 | `discover.py` | quels couples (hôte, port) méritent une reconnaissance, et la frappe |
+| `mesure.py` | ce qu'un tour a coûté, et la ligne qu'il écrit sous `private/` |
+| `perf_tui.py` | l'écran vivant : le tableau des tours, le flux, la saisie |
+| `sessions.py` | les conversations gardées sous `~/.erplibre`, et reprises |
+| `agents/specialistes.py` | les agents spécialisés déclarés ici, et ce qu'on confie à chacun |
+| `agents/fond.py` | les agents détachés : ce qui tourne, ce qui revient, ce qui est perdu |
 | `gpt.py` | le catalogue : charger, refuser, et ne jamais casser le menu |
 | `context.py` | ce qu'un contexte déclaré peut lire, et ce que la porte autorise |
 | `claude_sessions.py` | les sessions Claude Code de la machine : lesquelles vivent |
+| `models.py` | poser et retirer un modèle : la seule écriture vers un serveur de modèles |
 | `harness/registre.py` | quels harnais d'agent cette machine porte, et ce qui manque aux autres |
 | `harness/claude.py` | l'argv des cinq sous-commandes d'un agent détaché, et ce que chacune coûte |
 | `harness/opencode.py` | les séances d'Open Code et leur coût, en lecture seule, et les trois formes que prend sa sortie |
+| `harness/aider.py` | les lignes de commande d'Aider, son fichier de question, et son historique |
 | `agents/detail.py` | la commande et la réponse d'un appel, relues dans la transcription et jamais collectées |
 | `agents/statistiques.py` | ce qu'une transcription dit d'une session : jetons, coût, durées, contexte |
 | `agents/tui.py` | l'écran vivant, rafraîchi sans relire ce qu'il a déjà replié |

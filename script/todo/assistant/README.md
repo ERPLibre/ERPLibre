@@ -9,12 +9,12 @@ keeps the ones you chose, and holds the conversation.
 
 This is the one thing to understand before reading any of the code. Port 8080
 hosts llama.cpp, LocalAI **and** Open WebUI; port 5000 hosts
-text-generation-webui **and** TabbyAPI; `/v1/models` is served by eleven of
-the twelve families. A port therefore opens the question — it never answers
+text-generation-webui **and** TabbyAPI; `/v1/models` is served by twelve of
+the thirteen families. A port therefore opens the question — it never answers
 it.
 
-Identity is read in the **body** of a response, by a ladder of thirteen
-stages over eleven ports, first agreement wins. The order of that ladder
+Identity is read in the **body** of a response, by a ladder of fourteen
+stages over twelve ports, first agreement wins. The order of that ladder
 carries the whole reasoning. LocalAI re-serves Ollama's native API **in
 full** — `/api/tags`, `/api/show`, `/api/ps`, `/api/version` — down to the
 `Ollama is running` string on `/`. The endpoints that look like Ollama's
@@ -27,6 +27,140 @@ LocalAI stage further down names every LocalAI machine "ollama".
 ladder is verified without opening a socket. `collect()` is transport only,
 and it emits GET alone, with no body and no `Authorization` header: a scan
 must not be able to load a model or spend a token.
+
+## Announcing a model is not serving it
+
+A catalogue says what a server KNOWS how to run; it does not say what it
+currently holds in memory. A distributed engine announces hundreds of models
+and keeps one loaded at a time, so retaining the first of the catalogue opens
+a conversation whose every question returns a refusal — and the refusal only
+arrives AFTER the first question. `Fingerprint` therefore carries `models`
+and `served` apart, and an EMPTY `served` reads "the server does not say",
+never "nothing is servable": almost none expose an endpoint that answers the
+question, and taking their silence for a refusal would make every one of them
+unusable.
+
+What is loaded changes while you use it, so the question is asked again when
+a conversation opens, not once and for all. That reading knocks on one path,
+and only for the software that distinguishes the two. `/model` picks another
+model on the same server — `/model <text>` filters, because no list of
+several hundred is chosen by eye.
+
+## What a turn costs, and where that goes
+
+The answer arrives IN A STREAM, token by token, and that is what makes the
+first-token delay observable — the one measure that separates a slow server
+from a slow model, and that no after-the-fact timing recovers. A footer closes
+every answer with its duration, its token counts, its throughput and that
+delay.
+
+Two of those numbers come from HERE and two come from the SERVER, and the
+difference decides what may be shown. The duration and the first-token delay
+are read off this machine's clock and always exist. The token counts come from
+the server, which does not always send them: a stream carries them only when
+the option asked for them, and not every piece of software honours it. A
+missing count is UNKNOWN and shows as a dash, never as a zero — a zero would
+read as a server standing still just after it answered.
+
+`/tui` opens the live screen: the table of timings, the conversation itself —
+questions AND answers, the current one filling in as it arrives — and an input
+to ask the next. The generation runs on a THREAD, never on the event loop — a
+generation lasts minutes, and on the loop the whole screen freezes, keys
+included, with nothing to say it is alive. While an answer streams, the screen
+counts FRAGMENTS and characters, which it observes itself; the token count and
+the throughput appear only once the server has sent them.
+
+Its shortcuts avoid bare letters, and that is not a taste: the input keeps the
+focus for the screen's whole life, since that is where questions are typed, so
+a bare letter is written into the field instead of reaching its action — and
+the shortcut passes for dead with nothing to say so. `escape` goes back,
+`ctrl+t` folds the timings away, `f2` opens the settings, `ctrl+c` leaves.
+
+`f2` keeps what you choose in your own preferences, never in the repository:
+the theme among those Textual ships, a colour for questions and one for
+answers — a theme role or a typed hex, so a shade picked on a dark background
+does not vanish on a light one — which timing columns to show, the time of
+each turn, and whether the REASONING of a model that thinks is displayed.
+Those thinking tokens are counted and paid in the answer's token count while
+being invisible: a short answer can cost ten times its length, and the
+throughput then describes work nothing on screen accounts for.
+
+Each turn also appends one line to a monthly JSONL journal under `private/`:
+timings, counts, model served, tool, end reason. It carries NO text of the
+exchange — a short fingerprint of the question groups repeats instead, and
+`private/` becomes public along with a public fork.
+
+## Conversations are kept, and resumed
+
+The exchange itself is written AS IT HAPPENS, one turn per line, under
+`~/.erplibre/assistant/sessions/` — outside the repository, the directory in
+0700 and the files in 0600, because `~/.erplibre` is readable by every account
+on the machine and a conversation carries what was typed into it. Writing only
+on the way out writes almost never: a conversation rarely ends through the
+door — the terminal closes, the link drops, someone interrupts.
+
+A session's file name carries the DATE and a session identifier. The date so
+the list sorts and reads; the identifier so two sessions never land on each
+other — a name taken from the turn count alone, which is what the export used,
+silently overwrites any conversation of the same length.
+
+`Free question` therefore opens on the kept sessions, most recent first, each
+shown by its date, its model and the QUESTION that opened it: a date and a
+model do not tell two conversations of the same afternoon apart. Resuming
+loads the turns back into the history — the model receives, on the next turn,
+what it would have received without the interruption — and the rest is
+appended to the SAME file, against the server and model that session recorded
+when the registry still knows them. `/new`, `/model` and Ctrl+N empty the
+history AND open a new session in the same folder: left in the same file, the
+dropped turns would come back with the next ones at the first resume.
+
+A session may belong to a FOLDER, and the folder is nothing but a name its
+sessions claim: nothing declares it, nothing creates it, and the last session
+to leave makes it vanish — which spares a second list to keep in agreement
+with the first. Its defaults — server, model, tool — are those of its most
+recent session, so a NEW conversation in it keeps the thread's model without
+being told to, and nothing kept up to date can lie about it; opening a folder
+changes nothing until a conversation actually opens. Filing appends a line
+rather than rewriting the first one: remaking the file would lose the turns
+another writer is appending at that moment, and the last line wins.
+
+EVERY screen writes, because they all speak to the same conversation: the
+line-by-line loop, the timings screen and the full-screen form. One that did
+not would cut the thread exactly where the screen was changed, and nothing
+would say so. What is written is what ENTERS the history and nothing else — a
+failed turn leaves the question on disk but never returns it, and an answer
+cut before its first word is not an exchange.
+
+## An agent's declared tools are the ones it gets
+
+A specialised agent declares, in its header, the tools it is trusted with.
+Honouring that header is what makes it useful — and several of them name
+`Write`, `Edit` and `Bash`, so the call may write into the working tree, where
+every other path in this package imposes read-only by FLAGS.
+
+That right is therefore stated twice before anything runs: the menu label
+counts the agents that can write before you go in, and the agent's own sheet
+names its writing tools before the question is asked. The list of what counts
+as writing is CLOSED, so an unknown tool is not deemed harmless — it is merely
+unknown, which is why the full tool list is shown beside the warning.
+
+## A detached agent outlives the menu
+
+An agent run in the background survives the menu that started it, so it has no
+terminal left to write to: its output goes to a file, and what is known of it
+at launch goes to a second one beside it. Two files because the first is
+written by the PROCESS and the second by the launcher — mixing them would have
+two authors writing into a file one of them truncates on opening.
+
+The OUTPUT decides the state, the pid only guesses. A process identifier is
+recycled, so questioning the one of a finished agent may reach a live
+stranger; an output carrying the complete envelope therefore reads FINISHED
+whatever the pid, and the pid only tells "not finished yet" from "gone without
+returning anything". Gone is said as such rather than left running forever.
+
+The question goes on standard input here too: a command line is readable by
+every account on the machine, and that does not change because the call takes
+longer.
 
 ## An address never becomes prompt text
 
@@ -46,7 +180,7 @@ past.
 
 ## The menu
 
-`Assistant › IA › LLM` carries five entries.
+`Assistant › IA › LLM` carries six entries.
 
 | Entry | What it does |
 |-------|--------------|
@@ -55,6 +189,7 @@ past.
 | Known servers | list, pick, add by hand, delete |
 | Search for a server… | six sources, from the loopback to a typed network |
 | Server card | what the server in use announces it can do |
+| Models on a server | install or remove a model where the family allows it; present ones are picked by letter |
 
 Entries are picked by number, the catalogue by LETTER. A second numbered list
 right after a numbered menu invites retyping a menu entry, and this repository
@@ -65,19 +200,45 @@ A third-party destination has to be **retyped** before the first send —
 once per session, and for that destination only. A keystroke on "y" is given
 by reflex; copying the address makes you look at where the text goes.
 
-The conversation history lives **in memory and nowhere else** — nothing in
-`chat.py` opens a file. It dies with the menu, and `/save` is the only way to
-keep a trace of it, which the header says before the conversation that
-deserved keeping. Every command carries a leading slash and no bare number is
-one: a question pasted over several lines becomes that many turns, and a
-pasted line reading `0` would otherwise trigger a menu entry.
+`chat.py` keeps the history in memory and opens no file; the MENU writes each
+turn as it lands under `~/.erplibre/assistant/sessions/`, in 0600 files (see
+"Conversations are kept, and resumed"), which the header says before the first
+question. `/save` exports a Markdown copy of the conversation. Every command
+carries a leading slash and no bare number is one: a question pasted over
+several lines becomes that many turns, and a pasted line reading `0` would
+otherwise trigger a menu entry.
 
 ## Finding a server that is not here
 
-Four sources answer "where should I look": the loopback, the QEMU domains of
-this machine, the hosts of `~/.ssh/config`, and a swept `/24`. Two of them are
-INJECTED — enumerating libvirt domains and resolving an SSH alias already
-exist as methods of the CLI class, which this package may not import.
+Five sources answer "where should I look": the loopback, the QEMU domains of
+this machine, the hosts of `~/.ssh/config`, the tunnels those hosts declare,
+and a swept `/24`. Three of them are INJECTED — enumerating libvirt domains,
+resolving an SSH alias, and reading the redirections it declares already exist
+as methods of the CLI class, which this package may not import.
+
+A declared tunnel is a target, and it is HERE. A service behind a firewall
+that only passes the ssh port opens nothing visible from outside: it answers
+on the loopback, at the local end of a `LocalForward`. Probing only the remote
+host name of an alias therefore reports empty a host that serves models. The
+port cannot be guessed either — no list holds a number the operator chose — so
+it is read where ssh resolves it. Reading it requires the resolver that KEEPS
+repetitions: the one that keeps a single value per keyword suits
+`identityfile`, whose first entry is the one that counts, and it silently
+reduces three declared tunnels to one. A declared tunnel whose local port is
+closed is not an absent server but a tunnel to mount, and it is offered as
+such; nothing is launched without a yes. A server kept through a tunnel is
+classed by where the tunnel LEADS — the HostName ssh resolves for its alias,
+and the forwarded host when it is not that machine's own loopback — and the
+worse of the two wins; its local end is always the loopback, and classing that
+would spare a third party its retype. Behind ProxyJump, every hop is crossed
+before that HostName, which is then reached from the last hop: each hop, by
+its own resolved HostName, enters the worst class too. An end that does not
+resolve, and a path with a ProxyCommand that nothing can read, count as a
+third party (`discover.hosting_du_tunnel`). The loopback server offered when
+the registry is empty, and one added by hand on the loopback, are classed the
+same way when a declared tunnel binds their port; the first only once the
+tunnels have been read by a search, since reading them runs one `ssh -G` per
+alias and the server in use is computed while a screen is drawn.
 
 A server often lives on a network this machine does not CARRY, reachable
 through the gateway: when the CLI runs inside a virtual machine, the "local
@@ -156,6 +317,20 @@ result, no timestamped log**. The list of who answered among the 254
 addresses of a `/24` describes machines nobody designated, where a retained
 server designates exactly one, on purpose.
 
+## What a family accepts is not what another accepts
+
+Thirteen families are recognised and only five install **and** remove over
+HTTP. Two install without removing — their weights live in a directory the
+server does not expose. Six do neither: their model is chosen when the process
+starts, or dropped in a directory by hand. The table in `models.py`
+carries that, and a family that offers nothing says so with its reason rather
+than being offered a button that answers 404.
+
+Installing is the **only** write in a package that is read-only everywhere
+else, and it is reached only by an explicit menu choice. None of its paths
+appears in the discovery plan, which stays GET-only — a sweep must be able
+neither to load a model nor to spend a token — and a test pins it.
+
 ## The machine's Claude Code sessions
 
 A session open elsewhere already holds a piece of work, and asking it one
@@ -177,11 +352,11 @@ Aider has no session directory: it writes its history in the repository it
 runs in, which `.gitignore` keeps out of the index. Its screen launches it,
 asks it a question in `ask` mode, which edits nothing, and reads the end of
 that history. It talks to the server in use in `LLM servers`, through
-`--openai-api-base` and an `openai/` model, with the OpenAI key when that
-server names the bare `kdbx` entry and no key otherwise, never another
-server's, passed through the environment, never through argv, and set so
-that a key in `~/.env` cannot replace it. A third party is retyped at EVERY
-launch: Aider sends a map of the repository's files, not only what is typed. Without a
+`--openai-api-base` and an `openai/` model, with the key of that server's
+own vault entry passed through the environment, never through argv, and
+set so that a key in `~/.env` cannot replace it. Nothing leaves for a server
+that runs no model, and a third party is retyped at EVERY launch: Aider
+sends a map of the repository's files, not only what is typed. Without a
 chosen server, it uses its own configuration after a yes, since that may be
 a cloud provider. Every launch passes `--no-auto-commits`, Aider's own
 messages not following this repository's convention, and
@@ -479,12 +654,19 @@ were showing "0 ms" and "+0/−0", which reads "measured, and nil".
 | `backends.py` | speaking to one destination: an HTTP server, or the `claude` CLI |
 | `chat.py` | the turns of a conversation, and the commands that drive it |
 | `discover.py` | which (host, port) pairs are worth a fingerprint, and the knock |
+| `mesure.py` | what a turn cost, and the line it writes under `private/` |
+| `perf_tui.py` | the live screen: the turns table, the stream, the input |
+| `sessions.py` | conversations kept under `~/.erplibre`, and resumed |
+| `agents/specialistes.py` | the specialised agents declared here, and what each is trusted with |
+| `agents/fond.py` | agents run detached: what is running, what came back, what is gone |
 | `gpt.py` | the catalogue: loading, refusing, and never crashing the menu |
 | `context.py` | what a declared context may read, and what the gate allows |
 | `claude_sessions.py` | the machine's Claude Code sessions: which live, which resume |
+| `models.py` | installing and removing a model: the only write to a model server |
 | `harness/registre.py` | which agent harnesses this machine carries, and what is missing from the others |
 | `harness/claude.py` | the argv of a detached agent's five subcommands, and what each one costs |
 | `harness/opencode.py` | Open Code's sessions and their cost, read only, and the three shapes its output takes |
+| `harness/aider.py` | Aider's command lines, its question file, and its history |
 | `agents/detail.py` | a tool call's command and answer, read back from the transcript and never collected |
 | `agents/statistiques.py` | what a transcript says of a session: tokens, cost, durations, context |
 | `agents/tui.py` | the live screen, refreshed without re-reading what it already folded |

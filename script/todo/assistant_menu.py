@@ -40,24 +40,31 @@ import shlex
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import click
 
 from script.todo.assistant import capabilities as llm_caps
 from script.todo.assistant import fingerprint as llm_fp
+from script.todo.assistant import mesure as llm_mesure
+from script.todo.assistant import perf_tui as llm_perf
 from script.todo.assistant import servers as llm_servers
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
 
-# Les commandes que cette boucle sert. `chat.COMMANDS` en porte une de plus,
-# « /gpt », qui suppose un catalogue d'outils : l'annoncer dans « /? » avant
-# qu'il existe promettrait une entrée qui n'aboutit pas.
+# Les commandes que cette boucle sert, DANS L'ORDRE où « /? » les liste. Elle
+# décide de ce qui paraît ; `chat.COMMANDS` fournit le texte de chaque ligne.
+# Un nom qui figure ici sans figurer là-bas fait lever le premier « /? », donc
+# les deux s'ajoutent ensemble.
 COMMANDES_PHASE_1 = (
     "/?",
     "/q",
     "/new",
     "/gpt",
     "/srv",
+    "/model",
+    "/dossier",
+    "/tui",
     "/ctx",
     "/m",
     "/save",
@@ -85,6 +92,27 @@ LARGEUR = 70
 # parler HTTP : k écouteurs muets coûtent ceil(k / 8) × 2 s au lieu de k × 2 s.
 # Le plafond évite de frapper tous les ports d'un même hôte en même temps.
 PARALLELE_EMPREINTES = 8
+
+# Le délai d'une connexion pour la purge des serveurs muets. Celui du balayage,
+# 0,3 s, est taillé pour un réseau local : un serveur distant lent y passerait
+# pour mort, et la purge retire ce qu'elle croit mort.
+PURGE_DELAI = 2.0
+
+# Le nombre de séances qu'on propose de reprendre. Une liste sans fin oblige
+# à défiler pour atteindre « nouvelle conversation », qui est en tête, et les
+# séances anciennes se retrouvent par leur fichier plutôt que par ce menu.
+REPRISES_MAX = 15
+
+# Les outils qui touchent la machine, par opposition à ceux qui la lisent. La
+# liste est FERMÉE : un outil qu'elle ne nomme pas n'est pas réputé
+# inoffensif, il est seulement inconnu — d'où l'affichage de la liste
+# complète à côté de cet avertissement.
+OUTILS_QUI_ECRIVENT = ("Write", "Edit", "Bash", "NotebookEdit", "Agent")
+
+# Le délai d'un montage de tunnel. Il borne l'attente d'un hôte injoignable
+# ou d'une authentification qui attend une frappe : sans lui, un `ssh -f`
+# tiendrait le menu jusqu'à ce que la pile TCP renonce d'elle-même.
+DELAI_TUNNEL = 40
 
 # Le serveur distant que le coffre sait déjà servir. Il porte une poignée comme
 # les autres : c'est elle, et non son adresse, qui a le droit de circuler.
@@ -119,16 +147,64 @@ class AssistantMenuMixin:
                 "contextes": set(),
                 "gpt": None,
                 "gpts": None,
+                "tunnels": None,
+                "seance": "",
+                "seance_fichier": None,
+                "seance_dossier": "",
+                "rang_depart": 0,
+                "mesures": [],
             }
         return self._llm_session
+
+    def _llm_tunnels(self):
+        """Les tunnels que déclare la configuration SSH, lus une fois.
+
+        Lire coûte un sous-processus par alias, d'où le résultat gardé pour
+        la session. Ce qui vieillit dans cette lecture est la DÉCLARATION, et
+        elle vit dans un fichier que le menu ne modifie pas ; l'ÉTAT du
+        tunnel — monté ou non — n'en fait pas partie et se resonde à chaque
+        balayage.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        state = self._llm_state()
+        # `get` et non `[]` : une case de CACHE absente se lit comme « pas
+        # encore lu », qui est exactement ce qu'elle veut dire.
+        if state.get("tunnels") is None:
+            state["tunnels"] = llm_disc.ssh_forwards(
+                list_aliases=self._ssh_config_hosts,
+                resolve_all=self._ssh_resolve_all,
+            )
+        return state["tunnels"]
+
+    def _llm_loopback_ports(self):
+        """Les ports à frapper sur la boucle locale, sans doublon.
+
+        Les ports connus, puis l'extrémité locale de chaque tunnel déclaré.
+        Un tunnel porte le port qu'on lui a donné, et aucune liste ne le
+        devine : la configuration SSH est le seul endroit qui le nomme, et
+        sans elle un service n'est joignable que par un port dont personne
+        n'a entendu parler.
+        """
+        ports = list(llm_fp.PORTS)
+        for tunnel in self._llm_tunnels():
+            if tunnel.local_port not in ports:
+                ports.append(tunnel.local_port)
+        return ports
 
     def _llm_probe_loopback(self):
         """Ce qui écoute sur la boucle locale, sondé une fois par session.
 
-        Les onze ports se testent en quelques millisecondes : la sonde est
+        Les ports connus se testent en quelques millisecondes : la sonde est
         donc gratuite et ne mérite aucune question. Son résultat nourrit les
         étiquettes du menu, pour qu'une première utilisation n'ait pas à
         choisir entre configurer et abandonner.
+
+        Les extrémités des tunnels déclarés n'en font PAS partie, et c'est ce
+        qui borne le coût : les lire demande un sous-processus par alias, et
+        cette sonde-ci tourne pendant qu'un écran s'affiche, où rien n'a le
+        droit de lancer quoi que ce soit. Les tunnels rejoignent la boucle
+        locale quand une RECHERCHE est demandée, qui est une action.
         """
         state = self._llm_state()
         if state["sonde"] is not None:
@@ -162,13 +238,43 @@ class AssistantMenuMixin:
                 host="127.0.0.1",
                 port=port,
                 software=empreinte.software,
-                model=empreinte.models[0] if empreinte.models else "",
-                hosting="loopback",
+                model=self._llm_default_model(empreinte),
+                hosting=self._llm_hebergement("127.0.0.1", port),
                 secret_ref="",
             )
             state["serveur"] = serveur
             return serveur
         return None
+
+    def _llm_hebergement(self, adresse, port, *, lire_tunnels=False):
+        """La classe d'hébergement de `adresse:port` : loopback, lan ou global.
+
+        Un port de la boucle locale qu'un tunnel déclaré lie se classe par ce
+        que le tunnel joint (`discover.hosting_du_tunnel`) : son extrémité
+        locale ne dit rien de l'endroit où part le trafic. Toute autre
+        adresse se classe par elle-même.
+
+        Les tunnels ne sont lus que si `lire_tunnels` le demande, ou s'ils
+        l'ont déjà été dans la session : les lire lance un `ssh -G` par
+        alias, et le serveur en usage se calcule pendant qu'un écran
+        s'affiche. Non lus, ils ne comptent pas, et la boucle locale reste
+        `loopback`.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        classe = llm_caps.classify_hosting(adresse)
+        if classe != llm_caps.HOSTING_ORDER[0]:
+            return classe
+        if lire_tunnels:
+            tunnels = self._llm_tunnels()
+        else:
+            tunnels = self._llm_state().get("tunnels") or ()
+        for tunnel in tunnels:
+            if tunnel.local_port == port and (
+                llm_caps.classify_hosting(tunnel.bind) == llm_caps.HOSTING_ORDER[0]
+            ):
+                return llm_disc.hosting_du_tunnel(tunnel)
+        return classe
 
     def _llm_get_config(self, keys):
         return self.config_file.get_config_value(keys)
@@ -198,6 +304,231 @@ class AssistantMenuMixin:
         if serveur.model:
             return f"{serveur.software} · {serveur.model}"
         return serveur.software
+
+    @staticmethod
+    def _llm_default_model(empreinte):
+        """Le modèle qu'on retient d'office pour un serveur qu'on découvre.
+
+        Un modèle SERVI d'abord, le premier du catalogue ensuite. Un moteur
+        réparti annonce tout ce qu'il SAIT faire tourner — des centaines
+        d'entrées — et n'en tient qu'une poignée chargée : en retenir une au
+        hasard ouvre une conversation dont chaque question rend un refus, et
+        le refus n'arrive qu'APRÈS la première question.
+
+        Le catalogue reste le repli parce qu'un serveur qui ne distingue pas
+        les deux n'annonce que ce qu'il sert, et parce que ne rien retenir
+        vaudrait moins qu'un nom à corriger.
+        """
+        if empreinte.served:
+            return empreinte.served[0]
+        return empreinte.models[0] if empreinte.models else ""
+
+    def _llm_resolve_model(self, serveur):
+        """Le serveur, son modèle remplacé quand il n'est plus servable.
+
+        Ce qu'un moteur tient chargé CHANGE pendant qu'on s'en sert : un
+        modèle retenu à la découverte ne désigne plus forcément celui qui
+        répond, et la question se repose donc à chaque ouverture plutôt
+        qu'une fois pour toutes.
+
+        La lecture ne frappe qu'un chemin, et seulement chez les logiciels
+        qui distinguent annoncer et servir. Partout ailleurs elle ne touche
+        pas le réseau et rend vide, ce qui se lit « il ne le dit pas » et
+        jamais « rien n'est servable » : traiter ce silence comme un refus
+        rendrait tout serveur inutilisable.
+        """
+        sert = llm_fp.collect_served(
+            serveur.software, serveur.host, serveur.port, budget=2.0
+        )
+        if not sert or serveur.model in sert:
+            return serveur
+        dit = t("%s is not loaded; this server serves %s.") % (
+            serveur.model,
+            sert[0],
+        )
+        print(f"  ℹ {dit}")
+        return replace(serveur, model=sert[0])
+
+    def _llm_pick_model(self, serveur, filtre=""):
+        """Choisir un modèle du serveur. Rend le serveur modifié, ou None.
+
+        Le catalogue n'est pas enregistré — un serveur retenu ne garde qu'UN
+        nom de modèle — donc il se relit ici. C'est une commande explicite,
+        et c'est ce qui rend la relecture acceptable là où elle ne le serait
+        pas à l'affichage d'un écran.
+
+        `filtre` retient les modèles dont le nom le contient, casse ignorée.
+        Il existe parce qu'un moteur réparti en annonce des centaines, et
+        qu'une liste de cette longueur ne se choisit pas : le menu n'a ni
+        pagination ni défilement piloté.
+
+        Les modèles SERVIS passent devant et portent une marque. L'ordre du
+        catalogue est celui du serveur, et il ne met pas en tête ce qui
+        répond.
+        """
+        empreinte = llm_fp.identify(
+            llm_fp.collect(serveur.host, serveur.port, budget=2.0),
+            port=serveur.port,
+            host=serveur.host,
+        )
+        sert = set(empreinte.served)
+        # Les servis d'abord, chacun dans l'ordre où le serveur les nomme.
+        noms = [nom for nom in empreinte.models if nom in sert]
+        noms += [nom for nom in empreinte.models if nom not in sert]
+        for nom in empreinte.served:
+            if nom not in noms:
+                # Servi sans figurer au catalogue : le serveur se contredit,
+                # et c'est le servi qui a raison puisque c'est lui qui répond.
+                noms.insert(0, nom)
+        if filtre:
+            filtre = filtre.lower()
+            noms = [nom for nom in noms if filtre in nom.lower()]
+        if not noms:
+            print(f"  {t('No model under that name on this server.')}")
+            return None
+        for rang, nom in enumerate(noms, 1):
+            marque = f"  ({t('loaded')})" if nom in sert else ""
+            print(f"  [{rang}] {nom}{marque}")
+        try:
+            reponse = click.prompt(t("Which model"))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return None
+        # `_llm_rang` rend un INDEX, pas un rang : il a déjà retiré le un.
+        index = self._llm_rang(reponse, len(noms))
+        if index is None:
+            print(t("Command not found !"))
+            return None
+        choisi = noms[index]
+        if choisi == serveur.model:
+            return None
+        return replace(serveur, model=choisi)
+
+    def _llm_remember_model(self, serveur):
+        """Écrire le modèle choisi sur le serveur ENREGISTRÉ qui lui répond.
+
+        Un choix explicite mérite de survivre au menu, mais tout serveur en
+        usage n'est pas un serveur enregistré : le repli distant n'en est pas
+        un, et celui qu'offre la sonde de la boucle locale non plus. On ne
+        touche donc qu'une entrée dont l'hôte ET le port correspondent, et on
+        n'en crée aucune.
+        """
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        rangs = [
+            rang
+            for rang, connu in enumerate(connus)
+            if connu.host == serveur.host and connu.port == serveur.port
+        ]
+        if not rangs:
+            return
+        # Une entrée qui porte déjà ce modèle suffit. Sinon une SEULE entrée
+        # change, celle de la poignée en usage si elle est là : réécrire
+        # toutes celles de l'adresse en ferait des doublons exacts.
+        if any(connus[rang].model == serveur.model for rang in rangs):
+            return
+        rang = next((r for r in rangs if connus[r].handle == serveur.handle), rangs[0])
+        connus[rang] = replace(connus[rang], model=serveur.model)
+        llm_servers.save(
+            llm_servers.assign_handles(connus),
+            set_config=self._llm_set_config,
+        )
+
+    def _llm_say_served(self, serveur):
+        """Après un refus, nommer ce que le serveur sert vraiment.
+
+        Une panne de réseau et un modèle absent se ressemblent dans le texte
+        d'une erreur, et la forme de ce texte appartient à chaque logiciel.
+        On repose donc au serveur la question « que sers-tu » au lieu de lire
+        son message, et on ne parle que si sa réponse contredit ce qu'on
+        demandait — un silence ne dit rien et se tait.
+        """
+        sert = llm_fp.collect_serving(
+            serveur.software, serveur.host, serveur.port, budget=2.0
+        )
+        if sert == ():
+            self._llm_say_runs_nothing(serveur)
+            return
+        if not sert or serveur.model in sert:
+            return
+        print(f"  {t('This server does not serve %s.') % serveur.model}")
+        print(f"  {t('It serves: %s') % ', '.join(sert)}")
+        print(f"  💡 {t('/model changes it, /model <text> filters')}")
+
+    @staticmethod
+    def _llm_loaded(connus):
+        """Ce que tourne chaque couple hôte:port qui sait le dire, en parallèle.
+
+        Rend {couple: noms chargés}, un tuple vide pour un serveur qui dit ne
+        rien faire tourner ; un couple dont le logiciel ne distingue pas
+        annoncer et servir n'est pas frappé. Une interruption rend ce qui est
+        connu jusque-là, soit rien : la liste s'affiche sans les marques.
+        """
+        couples = sorted(
+            {
+                (s.host, s.port, s.software)
+                for s in connus
+                if s.software in llm_fp.SERVED_PATHS
+            }
+        )
+        if not couples:
+            return {}
+
+        def lire(couple):
+            return llm_fp.collect_serving(couple[2], couple[0], couple[1], budget=1.0)
+
+        with ThreadPoolExecutor(max_workers=PARALLELE_EMPREINTES) as pool:
+            try:
+                lus = list(pool.map(lire, couples))
+            except KeyboardInterrupt:
+                pool.shutdown(cancel_futures=True)
+                return {}
+        return {(h, p): sert for (h, p, _), sert in zip(couples, lus)}
+
+    def _llm_runs_nothing(self, serveur):
+        """Vrai, et dit, quand le serveur affirme ne faire tourner aucun modèle.
+
+        La conversation ne s'ouvre pas alors : chaque question rendrait le
+        même refus, et le premier n'arriverait qu'après l'avoir tapée. Seul
+        un logiciel qui distingue annoncer et servir peut l'affirmer ; un
+        silence ou une réponse illisible ne ferment rien.
+        """
+        sert = llm_fp.collect_serving(
+            serveur.software, serveur.host, serveur.port, budget=2.0
+        )
+        if sert != ():
+            return False
+        self._llm_say_runs_nothing(serveur)
+        return True
+
+    @staticmethod
+    def _llm_say_runs_nothing(serveur):
+        logiciel = serveur.software or serveur.label
+        print(f"{MARQUE['no']} {t('%s runs no model right now.') % logiciel}")
+        print(f"   {t('Start one in it, then open the conversation again.')}")
+
+    @staticmethod
+    def _llm_found_label(alias, adresse, port, empreinte):
+        """Le nom qu'on donne d'office à un serveur qu'on vient de trouver.
+
+        Il n'est PAS demandé : une découverte en rend plusieurs d'un coup, et
+        trois invites de nommage entre la trouvaille et l'usage font
+        abandonner. Il se corrige ensuite comme n'importe quel nom.
+
+        Derrière un tunnel, l'adresse ne distingue rien — tout est sur la
+        boucle locale, seul le port change — et trois lignes identiques à un
+        chiffre près ne se choisissent pas. L'alias est alors ce qui sépare,
+        et le modèle ce qui départage. Sans tunnel, l'adresse et le port
+        restent la seule chose qui sépare deux serveurs du même logiciel.
+
+        L'alias dit quelle entrée a DÉCLARÉ ce point de terminaison, et non
+        sur quelle machine le serveur tourne : l'appelant ne le fournit que
+        pour un port qu'aucune autre cible ne couvrait, sans quoi l'étiquette
+        nommerait une machine distante devant un service local.
+        """
+        if not alias:
+            return f"{empreinte.software} ({adresse}:{port})"
+        modele = AssistantMenuMixin._llm_default_model(empreinte)
+        return f"{alias} · {empreinte.software} {modele}".rstrip()
 
     # ------------------------------------------------------------------
     # Les agents IA
@@ -282,6 +613,22 @@ class AssistantMenuMixin:
             actions.append(self.prompt_assistant_llm)
             choices.append({"prompt_description": self._llm_gpt_label()})
             actions.append(self._llm_gpt_catalogue)
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{t('Specialised agents')}  ({self._llm_specialistes_label()})"
+                    )
+                }
+            )
+            actions.append(self._llm_specialistes)
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{t('Background agents')}  ({self._llm_courses_label()})"
+                    )
+                }
+            )
+            actions.append(self._llm_courses)
             choices.append({"section": t("Measure")})
             choices.append({"prompt_description": t("Agent telemetry (TUI)")})
             actions.append(self._agents_telemetrie)
@@ -634,8 +981,9 @@ class AssistantMenuMixin:
 
         Sans serveur choisi, Aider part sur sa propre configuration, après un
         oui : elle peut viser un fournisseur en nuage. Rend alors ((), None).
-        Rend None — rien ne part — quand le serveur n'a pas de modèle
-        retenu, ou quand une destination tierce n'est pas retapée.
+        Rend None — rien ne part — quand le serveur dit ne faire tourner
+        aucun modèle, quand il n'a pas de modèle retenu, ou quand une
+        destination tierce n'est pas retapée.
 
         Un tiers se retape à CHAQUE lancement, sans profiter de la
         confirmation que la conversation garde pour la session : Aider
@@ -657,22 +1005,41 @@ class AssistantMenuMixin:
             print(f"{MARQUE['no']} {t('This server has no model chosen yet.')}")
             print(f"   {t('Choose one in LLM servers, then come back.')}")
             return None
+        if self._llm_runs_nothing(serveur):
+            return None
         if serveur.hosting == "global" and not self._aider_retape(serveur):
             return None
-        cle = self._aider_cle(serveur)
+        cle = self._llm_server_key(serveur)
         arguments, env = aider.branchement(
             llm_servers.base_url(serveur), serveur.model, cle
         )
         print(f"   {t('Aider talks to %s.') % self._llm_label(serveur)}")
         return arguments, env
 
-    def _aider_cle(self, serveur):
-        """La clé propre au serveur : la clé OpenAI pour le repli `kdbx` nu,
-        sinon aucune. Jamais la clé d'un autre serveur."""
+    def _llm_server_key(self, serveur):
+        """La clé propre au serveur : son entrée du coffre (« kdbx:<titre> »),
+        la clé OpenAI pour le repli `kdbx` nu d'api.openai.com, sinon aucune.
+
+        Jamais la clé d'un autre serveur : un serveur protégé qui recevait la
+        clé OpenAI la refusait, et l'apprenait au passage. Le `kdbx` nu ne
+        vaut la clé OpenAI que pour api.openai.com lui-même : une fiche
+        éditée ou copiée qui le porte pour un autre hôte ne reçoit rien.
+        """
         reference = (serveur.secret_ref or "").strip()
-        if reference == "kdbx":
+        if reference.startswith("kdbx:"):
+            return self._llm_server_token(serveur)
+        if reference == "kdbx" and self._llm_est_openai(serveur):
             return self._llm_openai_key()
         return ""
+
+    @staticmethod
+    def _llm_est_openai(serveur):
+        """Vrai pour le repli distant ou un serveur dont l'hôte est
+        api.openai.com, sans casse ni point final."""
+        if serveur is REPLI_OPENAI:
+            return True
+        hote = (serveur.host or "").strip().lower().rstrip(".")
+        return hote == REPLI_OPENAI.host
 
     def _aider_oui(self, question):
         """Un oui explicite ; Entrée, Ctrl+C et tout le reste valent non."""
@@ -1046,6 +1413,8 @@ class AssistantMenuMixin:
                         f"{t('Server card')}  ({t('what it says it can do')})"
                     )
                 },
+                {"section": t("Deployment")},
+                {"prompt_description": self._llm_models_label()},
             ]
             try:
                 status = click.prompt(self.fill_help_info(choices))
@@ -1056,7 +1425,7 @@ class AssistantMenuMixin:
             if status == "0":
                 return
             elif status == "1":
-                self._llm_conversation()
+                self._llm_reprendre()
             elif status == "2":
                 self._llm_gpt_catalogue()
             elif status == "3":
@@ -1065,6 +1434,8 @@ class AssistantMenuMixin:
                 self._llm_search()
             elif status == "5":
                 self._llm_server_card()
+            elif status == "6":
+                self._llm_models()
             else:
                 print(t("Command not found !"))
 
@@ -1076,6 +1447,10 @@ class AssistantMenuMixin:
 
         Une liste vide tombe dans la recherche plutôt que d'imprimer une
         erreur : l'entrée n'a jamais de raison d'être une impasse.
+
+        Chaque ligne dit, quand son serveur le sait, que rien n'y tourne ou
+        que son modèle n'y est pas chargé : c'est au moment de choisir qu'on
+        en a besoin, pas après une conversation refusée.
         """
         connus = llm_servers.load(get_config=self._llm_get_config)
         if not connus:
@@ -1084,13 +1459,16 @@ class AssistantMenuMixin:
             return
         while True:
             state = self._llm_state()
+            charges = self._llm_loaded(connus)
             choices = []
+            en_usage = self._llm_fiche_en_usage(connus, state["serveur"])
             for serveur in connus:
-                marque = (
-                    f"  ({t('in use')})"
-                    if state["serveur"] and state["serveur"].handle == serveur.handle
-                    else ""
-                )
+                marque = f"  ({t('in use')})" if serveur is en_usage else ""
+                sert = charges.get((serveur.host, serveur.port))
+                if sert == ():
+                    marque += f"  ({MARQUE['no']} {t('no model loaded')})"
+                elif sert and serveur.model and serveur.model not in sert:
+                    marque += f"  ({t('model not loaded')})"
                 choices.append(
                     {
                         "prompt_description": (
@@ -1101,6 +1479,13 @@ class AssistantMenuMixin:
             choices.append({"section": t("Server")})
             choices.append({"prompt_description": t("Add a server by hand")})
             choices.append({"prompt_description": t("Delete a server")})
+            choices.append(
+                {
+                    "prompt_description": t(
+                        "Purge unreachable, duplicate or stale servers"
+                    )
+                }
+            )
             try:
                 status = click.prompt(self.fill_help_info(choices))
             except (KeyboardInterrupt, click.exceptions.Abort):
@@ -1123,6 +1508,9 @@ class AssistantMenuMixin:
             elif rang == len(connus) + 2:
                 self._llm_delete_server(connus)
                 connus = llm_servers.load(get_config=self._llm_get_config)
+            elif rang == len(connus) + 3:
+                self._llm_purge_servers(connus)
+                connus = llm_servers.load(get_config=self._llm_get_config)
             else:
                 print(t("Command not found !"))
 
@@ -1130,40 +1518,218 @@ class AssistantMenuMixin:
         """Saisir un hôte et un port, puis reconnaître ce qui répond.
 
         La reconnaissance passe par le corps de la réponse : un port ne dit
-        jamais quel logiciel écoute derrière lui.
+        jamais quel logiciel écoute derrière lui. Ctrl+C à toute étape, la
+        reconnaissance comprise, rend la main au menu sans rien enregistrer.
         """
         try:
             host = click.prompt(t("Host or IP")).strip()
             port = int(click.prompt(t("Port")).strip())
+            corps = llm_fp.collect(host, port, budget=2.0)
+            empreinte = llm_fp.identify(corps, port=port, host=host)
+            if not empreinte.software:
+                print(f"⚠ {t('Answered, not identified')}")
+            label = click.prompt(t("Name for this server")).strip() or host
         except (KeyboardInterrupt, click.exceptions.Abort):
             print()
             return
         except ValueError:
             print(t("Command not found !"))
             return
-        corps = llm_fp.collect(host, port, budget=2.0)
-        empreinte = llm_fp.identify(corps, port=port, host=host)
-        if not empreinte.software:
-            print(f"⚠ {t('Answered, not identified')}")
-        label = click.prompt(t("Name for this server")).strip() or host
         connus = llm_servers.load(get_config=self._llm_get_config)
-        connus.append(
-            llm_servers.Server(
-                handle="",
-                label=label,
-                host=host,
-                port=port,
-                software=empreinte.software or "",
-                model=empreinte.models[0] if empreinte.models else "",
-                hosting=llm_caps.classify_hosting(host),
-                secret_ref="",
-            )
+        neuf = llm_servers.Server(
+            handle="",
+            label=label,
+            host=host,
+            port=port,
+            software=empreinte.software or "",
+            model=self._llm_default_model(empreinte),
+            hosting=self._llm_hebergement(host, port, lire_tunnels=True),
+            secret_ref="",
         )
+        deja = self._llm_already_known(connus, neuf)
+        if deja is not None:
+            print(f"{MARQUE['ok']} {t('Already known: %s') % deja.label}")
+            return
+        connus.append(neuf)
         llm_servers.save(
             llm_servers.assign_handles(connus),
             set_config=self._llm_set_config,
         )
         print(f"✅ {label}")
+
+    @staticmethod
+    def _llm_fiche_en_usage(connus, courant):
+        """La fiche de `connus` qui est le serveur en usage, ou `None`.
+
+        L'identité exacte d'abord. Le modèle en usage peut ensuite différer
+        de celui de sa fiche — une séance reprise sur son propre modèle, un
+        modèle résolu à l'ouverture — et la fiche se reconnaît alors à son
+        hôte, son port et son logiciel. La poignée ne fait que départager
+        deux fiches de ce même trio : elle se rattribue par le rang, et
+        seule elle désignerait une autre fiche dès qu'une fiche d'avant part.
+        """
+        if courant is None:
+            return None
+        cle = llm_servers.identity(courant)
+        exacte = next((c for c in connus if llm_servers.identity(c) == cle), None)
+        if exacte is not None:
+            return exacte
+        lieu = cle[:3]
+        memes = [c for c in connus if llm_servers.identity(c)[:3] == lieu]
+        return next(
+            (c for c in memes if c.handle == courant.handle),
+            memes[0] if memes else None,
+        )
+
+    @staticmethod
+    def _llm_already_known(connus, serveur):
+        """L'entrée de `connus` qui est déjà `serveur`, ou `None`.
+
+        L'identité est celle du registre — hôte, port, logiciel, modèle —, si
+        bien qu'un même serveur retenu avec un autre modèle reste distinct.
+        """
+        cle = llm_servers.identity(serveur)
+        return next((c for c in connus if llm_servers.identity(c) == cle), None)
+
+    def _llm_purge_servers(self, connus):
+        """Retirer d'un coup les serveurs dont le port n'accepte plus rien.
+
+        La sonde est une connexion TCP, comme celle du balayage : un serveur
+        TLS y répond aussi bien qu'un serveur en clair, là où une lecture
+        HTTP le compterait mort. Un couple hôte:port porté par plusieurs
+        fiches n'est frappé qu'une fois. Les muets s'affichent AVANT la
+        confirmation : un tunnel SSH fermé ou une machine éteinte rendent le
+        même silence qu'un serveur disparu, et seul l'opérateur les
+        distingue.
+
+        Les doublons partent avec eux, sous la même confirmation : parmi les
+        serveurs qui répondent, la première entrée de chaque identité reste
+        (`servers.deduplicate`).
+
+        Part aussi la fiche dont le serveur ne LISTE plus le modèle. C'est le
+        catalogue qui fait foi, pas ce qui tourne : exo annonce tout ce qu'il
+        sait charger, si bien qu'une fiche exo sans instance reste. Une fiche
+        sans modèle, ou dont le serveur ne laisse pas lire sa liste, reste :
+        une liste illisible n'est pas une liste vide.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        couples = list(dict.fromkeys((s.host, s.port) for s in connus))
+        combien = self._llm_count(len(couples), "server", "servers")
+        print(f"🔎 {combien} · {t('Ctrl+C interrupts')}", flush=True)
+        reglages = self._llm_sweep_tuning()
+        reglages["timeout"] = max(reglages.get("timeout", 0.0), PURGE_DELAI)
+        try:
+            touches = set(
+                llm_disc.sweep(couples, on_event=self._llm_sweep_printer(), **reglages)
+            )
+        except KeyboardInterrupt:
+            print(f"\n⏹ {t('answer interrupted')}")
+            return
+        muets = [s for s in connus if (s.host, s.port) not in touches]
+        vivants = [s for s in connus if (s.host, s.port) in touches]
+        restants = llm_servers.deduplicate(vivants)
+        doublons = [s for s in vivants if not any(s is r for r in restants)]
+        catalogues = self._llm_catalogues({(s.host, s.port) for s in restants})
+        if catalogues is None:
+            return
+        perimes = [
+            s
+            for s in restants
+            if s.model
+            and catalogues.get((s.host, s.port))
+            and not self._llm_announced(s.model, catalogues[(s.host, s.port)])
+        ]
+        restants = [s for s in restants if not any(s is p for p in perimes)]
+        if not muets and not doublons and not perimes:
+            print(f"{MARQUE['ok']} {t('Every server answers, as listed.')}")
+            return
+        for titre, liste in (
+            (t("Not answering:"), muets),
+            (t("Duplicates of an entry kept:"), doublons),
+            (t("Model no longer announced:"), perimes),
+        ):
+            if not liste:
+                continue
+            print(titre)
+            for serveur in liste:
+                annonce = ""
+                if serveur in perimes:
+                    noms = catalogues[(serveur.host, serveur.port)]
+                    suite = ", …" if len(noms) > 3 else ""
+                    annonce = f"  ({t('announces')} {', '.join(noms[:3])}{suite})"
+                print(
+                    f"  {MARQUE['no']} {serveur.label}"
+                    f"  ({serveur.host}:{serveur.port})"
+                    f" — {self._llm_label(serveur)}{annonce}"
+                )
+        retires = len(muets) + len(doublons) + len(perimes)
+        try:
+            reponse = click.prompt(
+                f"{t('Remove the listed servers (%s)?') % retires} (o/N)",
+                default="n",
+                show_default=False,
+            )
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if not self._is_yes(reponse):
+            print(t("Cancelled."))
+            return
+        llm_servers.save(
+            llm_servers.assign_handles(restants),
+            set_config=self._llm_set_config,
+        )
+        # Le serveur en usage ne retombe que s'il était parmi les retirés pour
+        # silence ou pour modèle périmé : un serveur de session absent du
+        # registre n'a pas été sondé, et un doublon retiré laisse son jumeau.
+        state = self._llm_state()
+        courant = state.get("serveur")
+        muets_couples = {(s.host, s.port) for s in muets}
+        perimes_ids = {llm_servers.identity(s) for s in perimes}
+        if courant is not None and (
+            (courant.host, courant.port) in muets_couples
+            or llm_servers.identity(courant) in perimes_ids
+        ):
+            state["serveur"] = None
+        self._llm_recaler_courant(self._llm_fiche_en_usage(connus, courant))
+        print(f"✅ {t('Servers removed: %s') % retires}")
+
+    def _llm_catalogues(self, couples):
+        """Le catalogue de chaque couple hôte:port, lu en parallèle.
+
+        Rend {couple: noms annoncés}, un tuple vide pour un serveur qui ne
+        laisse rien lire, ou `None` si l'opérateur interrompt la lecture.
+        """
+        couples = sorted(couples)
+
+        def lire(couple):
+            corps = llm_fp.collect(*couple, budget=2.0)
+            if not corps:
+                return ()
+            return tuple(llm_fp.identify(corps, port=couple[1], host=couple[0]).models)
+
+        with ThreadPoolExecutor(max_workers=PARALLELE_EMPREINTES) as pool:
+            try:
+                return dict(zip(couples, pool.map(lire, couples)))
+            except KeyboardInterrupt:
+                pool.shutdown(cancel_futures=True)
+                print(f"\n⏹ {t('answer interrupted')}")
+                return None
+
+    @staticmethod
+    def _llm_announced(modele, catalogue):
+        """Vrai si `modele` figure au catalogue, casse et « :latest » ignorés.
+
+        Ollama nomme « llama3 » et « llama3:latest » le même modèle : sans
+        cette équivalence, une fiche saine passerait pour périmée.
+        """
+
+        def forme(nom):
+            nom = nom.lower()
+            return nom[: -len(":latest")] if nom.endswith(":latest") else nom
+
+        return forme(modele) in {forme(nom) for nom in catalogue}
 
     def _llm_delete_server(self, connus):
         """Supprimer un serveur, son nom retapé en entier.
@@ -1203,13 +1769,40 @@ class AssistantMenuMixin:
             llm_servers.assign_handles(restants),
             set_config=self._llm_set_config,
         )
+        # Le serveur en usage ne tombe que si C'EST la fiche retirée, lue
+        # par `_llm_fiche_en_usage` dans la liste d'avant le retrait. Une
+        # voisine au même hôte et port le laisse en place, sa poignée recalée.
+        state = self._llm_state()
+        fiche = self._llm_fiche_en_usage(connus, state.get("serveur"))
+        if fiche is cible:
+            state["serveur"] = None
+        self._llm_recaler_courant(fiche)
+
+    def _llm_recaler_courant(self, fiche):
+        """Redonner au serveur en usage la poignée que le registre lui donne
+        MAINTENANT.
+
+        Les poignées se rattribuent par le rang : après un retrait, celle du
+        serveur en usage peut désigner une autre fiche, que `/model`
+        réécrirait alors à sa place. `fiche` est l'entrée qu'il était dans
+        le registre AVANT le retrait, lue par `_llm_fiche_en_usage` tant
+        que sa poignée la désignait encore ; elle est retrouvée par son
+        identité exacte. Sans fiche, ou si elle est partie, le serveur perd
+        une poignée qui ne le désigne plus.
+        """
         state = self._llm_state()
         courant = state.get("serveur")
-        if courant is not None and (courant.host, courant.port) == (
-            cible.host,
-            cible.port,
-        ):
-            state["serveur"] = None
+        if courant is None:
+            return
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        meme = None
+        if fiche is not None:
+            cle = llm_servers.identity(fiche)
+            meme = next((c for c in connus if llm_servers.identity(c) == cle), None)
+        if meme is not None:
+            state["serveur"] = replace(courant, handle=meme.handle)
+        elif any(c.handle == courant.handle for c in connus):
+            state["serveur"] = replace(courant, handle=llm_servers.UNASSIGNED_HANDLE)
 
     def _llm_search(self):
         """Où chercher un serveur.
@@ -1227,10 +1820,16 @@ class AssistantMenuMixin:
 
         while True:
             reseaux = llm_disc.local_networks()
+            # Le compte est CALCULÉ et non écrit : les tunnels déclarés
+            # s'ajoutent aux ports connus, donc un nombre figé dans
+            # l'étiquette annoncerait moins de travail qu'il n'y en a.
+            ports_ici = self._llm_loopback_ports()
             choices = [
                 {
                     "prompt_description": (
-                        f"{t('Here (127.0.0.1)')}  ({t('11 ports, instant')})"
+                        f"{t('Here (127.0.0.1)')}"
+                        f"  ({self._llm_count(len(ports_ici), 'port', 'ports')}"
+                        f", {t('instant')})"
                     )
                 },
                 {"prompt_description": t("The QEMU VMs of this machine (virsh)")},
@@ -1268,7 +1867,7 @@ class AssistantMenuMixin:
                 continue
             if rang == 1:
                 self._llm_state()["sonde"] = None
-                self._llm_probe_and_keep(["127.0.0.1"])
+                self._llm_probe_and_keep(["127.0.0.1"], tunnels=self._llm_tunnels())
             elif rang == 2:
                 self._llm_search_qemu()
             elif rang == 3:
@@ -1314,6 +1913,13 @@ class AssistantMenuMixin:
 
         Une entrée sans `HostName` n'est jamais écartée : `ssh -G` rend alors
         l'alias comme nom d'hôte, et le DNS ou /etc/hosts le résout souvent.
+
+        Les TUNNELS déclarés par ces mêmes entrées sont sondés avec elles, et
+        c'est souvent eux qui répondent : un service derrière un pare-feu qui
+        ne laisse passer que le port de ssh n'ouvre aucun port vu du dehors,
+        et ne se joint que par l'extrémité locale de sa redirection. Sonder
+        les seuls noms d'hôte annonce alors vide un hôte qui sert des
+        modèles.
         """
         from script.todo.assistant import discover as llm_disc
 
@@ -1321,10 +1927,11 @@ class AssistantMenuMixin:
             list_aliases=self._ssh_config_hosts,
             resolve=self._ssh_resolve,
         )
-        if not hotes:
+        tunnels = self._llm_tunnels()
+        if not hotes and not tunnels:
             print(t("~/.ssh/config absent — nothing to probe"))
             return
-        self._llm_probe_and_keep([hote for _, hote, _ in hotes])
+        self._llm_probe_and_keep([hote for _, hote, _ in hotes], tunnels=tunnels)
 
     def _llm_search_cidr(self):
         """Balayer un réseau que la machine ne porte pas.
@@ -1500,7 +2107,7 @@ class AssistantMenuMixin:
 
         return imprimer
 
-    def _llm_probe_and_keep(self, adresses, *, cible=None, restreint=False):
+    def _llm_probe_and_keep(self, adresses, *, cible=None, restreint=False, tunnels=()):
         """Frapper, reconnaître, puis proposer de garder.
 
         Le balayage n'ouvre que des connexions ; la reconnaissance, elle,
@@ -1511,21 +2118,43 @@ class AssistantMenuMixin:
         `cible` nomme. L'absence de trouvaille se dit alors autrement : un
         réseau dont on n'a vu qu'une adresse n'est pas un réseau vide, et
         l'annoncer comme tel est un faux négatif.
+
+        `tunnels` porte des extrémités locales à frapper EN PLUS du produit
+        adresses × ports. Ce sont des couples précis et non un produit : un
+        tunnel nomme son port, et le croiser avec les autres adresses
+        frapperait des portes que personne n'a déclarées. Un tunnel déclaré
+        dont le port ne répond pas n'est pas une absence de serveur mais un
+        tunnel à monter, et il est proposé comme tel.
         """
         from script.todo.assistant import discover as llm_disc
 
         adresses = list(dict.fromkeys(adresses))
         jobs = [(adresse, port) for adresse in adresses for port in llm_fp.PORTS]
-        etiquette = cible or ", ".join(adresses[:3])
+        # Ce que le produit couvrait DÉJÀ. Un tunnel qui y tombe n'ajoute
+        # aucune cible, et surtout il n'en nomme aucune : le port aurait été
+        # frappé sans lui, donc ce qui répond peut tout aussi bien être un
+        # service local qui occupe ce port — celui-là même qui empêche le
+        # tunnel de se lier. Seuls les tunnels HORS du produit prêtent leur
+        # alias à l'étiquette.
+        produit = set(jobs)
+        propres = []
+        for tunnel in tunnels:
+            couple = (tunnel.bind, tunnel.local_port)
+            if couple in produit:
+                continue
+            produit.add(couple)
+            propres.append(tunnel)
+            jobs.append(couple)
+        etiquette = cible or ", ".join(adresses[:3]) or t("SSH tunnels")
         combien = self._llm_count(len(adresses), "host", "hosts")
         combien_ports = self._llm_count(len(llm_fp.PORTS), "port", "ports")
+        entete = f"🔎 {etiquette} · {combien} × {combien_ports}"
+        if tunnels:
+            entete += f" · {self._llm_count(len(tunnels), 'tunnel', 'tunnels')}"
         # Vidée avant que la piscine démarre : un balayage silencieux de
         # plusieurs secondes se lit comme un blocage, et l'en-tête est ce qui
         # dit ce qu'on attend et comment l'interrompre.
-        print(
-            f"🔎 {etiquette} · {combien} × {combien_ports} · {t('Ctrl+C interrupts')}",
-            flush=True,
-        )
+        print(f"{entete} · {t('Ctrl+C interrupts')}", flush=True)
         debut = time.monotonic()
         try:
             touches = llm_disc.sweep(
@@ -1533,6 +2162,7 @@ class AssistantMenuMixin:
                 on_event=self._llm_sweep_printer(),
                 **self._llm_sweep_tuning(),
             )
+            touches = touches + self._llm_mount_tunnels(tunnels, touches)
         except KeyboardInterrupt:
             print(f"\n⏹ {t('answer interrupted')}")
             return
@@ -1560,15 +2190,21 @@ class AssistantMenuMixin:
             if not empreinte.software:
                 print(f"  ⚠ {adresse}:{port} {t('Answered, not identified')}")
                 continue
+            # La version est jointe par un espace SEULEMENT si elle existe :
+            # la moitié des étages n'en publient aucune, et une ligne qui
+            # porte deux espaces d'affilée se lit comme un champ vide qu'on a
+            # oublié de remplir.
+            nomme = " ".join(
+                part for part in (empreinte.software, empreinte.version) if part
+            )
             print(
-                f"  → {adresse}:{port} · {empreinte.software}"
-                f" {empreinte.version} ·"
+                f"  → {adresse}:{port} · {nomme} ·"
                 f" {self._llm_count(len(empreinte.models), 'model', 'models')}"
             )
             trouves.append((adresse, port, empreinte))
         if not trouves:
             print(
-                f"⚠ "
+                "⚠ "
                 + t("No server on %s (%s, %s, %ss).")
                 % (
                     etiquette,
@@ -1587,16 +2223,119 @@ class AssistantMenuMixin:
             f" {self._llm_count(len(adresses), 'host swept', 'hosts swept')}"
             f" ({self._fmt_dur(duree)})"
         )
-        self._llm_keep(trouves)
+        self._llm_keep(trouves, tunnels=propres, declares=tunnels)
 
-    def _llm_keep(self, trouves):
+    def _llm_mount_tunnels(self, tunnels, touches):
+        """Proposer de monter les tunnels déclarés qui ne répondent pas.
+
+        Rend les couples qui ont accepté APRÈS montage, à joindre à ceux du
+        balayage. Rien n'est lancé sans un oui.
+
+        Un port de tunnel fermé ne dit pas la même chose qu'un port fermé
+        ordinaire : la déclaration prouve que quelqu'un a désigné ce service,
+        et seul le processus qui porte la redirection manque. Le taire
+        laisserait l'utilisateur devant un « aucun serveur » qu'un mot
+        corrige.
+
+        Les tunnels sont groupés par ALIAS parce que c'est l'unité que ssh
+        monte : une commande ouvre toutes les redirections d'une entrée, et
+        poser la question par port en poserait trois pour un seul oui.
+
+        Le compte annoncé est celui des tunnels SANS RÉPONSE, et non « aucun
+        n'est monté » : une entrée dont deux redirections sur trois tournent
+        déjà est le cas exact où la troisième vient d'être ajoutée au
+        fichier, et affirmer qu'aucune ne tient y serait faux.
+        """
+        from script.todo.assistant import discover as llm_disc
+
+        vivants = set(touches)
+        morts = {}
+        for tunnel in tunnels:
+            if (tunnel.bind, tunnel.local_port) not in vivants:
+                morts.setdefault(tunnel.alias, []).append(tunnel)
+        repris = []
+        for alias, dormants in morts.items():
+            combien = self._llm_count(
+                len(dormants),
+                "declared tunnel without an answer",
+                "declared tunnels without an answer",
+            )
+            print(f"  ⚠ {alias} — {combien}")
+            try:
+                reponse = click.prompt(f"{t('Mount the tunnels of %s?') % alias} (o/N)")
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return repris
+            if not self._is_yes(reponse):
+                continue
+            if not self._llm_mount_tunnel(alias):
+                continue
+            repris += llm_disc.sweep(
+                [(one.bind, one.local_port) for one in dormants],
+                on_event=self._llm_sweep_printer(),
+                **self._llm_sweep_tuning(),
+            )
+        return repris
+
+    def _llm_mount_tunnel(self, alias):
+        """Monter les redirections d'un alias par un ssh détaché. Vrai si
+        elles tiennent.
+
+        `ExitOnForwardFailure` est ce qui rend le code de retour croyable :
+        sans lui, un ssh détaché rend 0 alors qu'aucune redirection n'a pu
+        être liée, et le menu annoncerait un tunnel monté devant un port
+        fermé. Le port déjà pris par un tunnel oublié est le cas courant, et
+        c'est exactement celui-là qu'il attrape.
+
+        Sa contrepartie est que le montage est TOUT OU RIEN : une entrée dont
+        une redirection est déjà liée échoue en entier, y compris pour les
+        ports libres. Le message d'erreur de ssh nomme alors le port en
+        cause, et c'est lui qu'on rapporte — l'issue est de défaire le tunnel
+        partiel, ce que ce menu ne fait pas à la place de l'utilisateur :
+        tuer un processus que quelqu'un d'autre utilise ne se devine pas.
+
+        Aucune redirection n'est passée en argument : les `LocalForward` de
+        l'entrée suffisent, et les recopier ici les ferait diverger du
+        fichier au premier changement.
+        """
+        import subprocess
+
+        commande = ["ssh", "-f", "-N", "-o", "ExitOnForwardFailure=yes", alias]
+        try:
+            res = subprocess.run(
+                commande,
+                capture_output=True,
+                text=True,
+                timeout=DELAI_TUNNEL,
+            )
+        except (OSError, subprocess.SubprocessError) as souci:
+            print(f"  ⚠ {souci}")
+            return False
+        if res.returncode:
+            # Tronqué : ssh raconte volontiers la négociation entière, et le
+            # menu n'a pas de pagination.
+            print(f"  ⚠ {res.stderr.strip()[:200]}")
+            return False
+        return True
+
+    def _llm_keep(self, trouves, tunnels=(), declares=()):
         """Proposer de garder ce qui a été reconnu.
 
         Seuls les serveurs RETENUS descendent sur le disque. Aucun rapport de
         balayage, aucune table de vivacité, aucun résultat négatif : la liste
         de qui a répondu parmi 254 adresses décrit des machines que personne
         n'a nommées, et elle est plus sensible que le serveur voulu.
+
+        `tunnels` prêtent leur alias à l'étiquette. `declares` sont TOUS les
+        tunnels déclarés, et décident de l'hébergement : un couple qu'un
+        tunnel lie est classé par ce que le tunnel joint
+        (`discover.hosting_du_tunnel`), jamais par son adresse locale, qui
+        est toujours la boucle locale. Un tunnel tombé dans le produit des
+        ports connus compte ici aussi : ce qui répond peut être lui, et le
+        classer local retirerait la retape d'un tiers.
         """
+        from script.todo.assistant import discover as llm_disc
+
         try:
             reponse = click.prompt(f"{t('Keep them all')} (o/N)")
         except (KeyboardInterrupt, click.exceptions.Abort):
@@ -1605,25 +2344,47 @@ class AssistantMenuMixin:
         if not self._is_yes(reponse):
             print(t("nothing kept"))
             return
+        alias_de = {
+            (tunnel.bind, tunnel.local_port): tunnel.alias for tunnel in tunnels
+        }
+        tunnel_de = {}
+        for tunnel in (*tunnels, *declares):
+            tunnel_de.setdefault((tunnel.bind, tunnel.local_port), tunnel)
         connus = llm_servers.load(get_config=self._llm_get_config)
+        ajoutes = 0
         for adresse, port, empreinte in trouves:
-            connus.append(
-                llm_servers.Server(
-                    handle="",
-                    label=f"{empreinte.software} ({adresse}:{port})",
-                    host=adresse,
-                    port=port,
-                    software=empreinte.software,
-                    model=empreinte.models[0] if empreinte.models else "",
-                    hosting=llm_caps.classify_hosting(adresse),
-                    secret_ref="",
-                )
+            neuf = llm_servers.Server(
+                handle="",
+                label=self._llm_found_label(
+                    alias_de.get((adresse, port), ""),
+                    adresse,
+                    port,
+                    empreinte,
+                ),
+                host=adresse,
+                port=port,
+                software=empreinte.software,
+                model=self._llm_default_model(empreinte),
+                hosting=(
+                    llm_disc.hosting_du_tunnel(tunnel_de[(adresse, port)])
+                    if (adresse, port) in tunnel_de
+                    else llm_caps.classify_hosting(adresse)
+                ),
+                secret_ref="",
             )
-        llm_servers.save(
-            llm_servers.assign_handles(connus),
-            set_config=self._llm_set_config,
-        )
-        print(f"✅ {len(trouves)} {t('kept')}")
+            # La liste s'allonge pendant la boucle : un même serveur touché
+            # deux fois dans ce balayage n'entre qu'une fois.
+            if self._llm_already_known(connus, neuf) is None:
+                connus.append(neuf)
+                ajoutes += 1
+        if ajoutes:
+            llm_servers.save(
+                llm_servers.assign_handles(connus),
+                set_config=self._llm_set_config,
+            )
+        print(f"✅ {ajoutes} {t('kept')}")
+        if ajoutes < len(trouves):
+            print(f"   {len(trouves) - ajoutes} {t('already known')}")
 
     def _llm_nothing_found(self):
         """Les suites concrètes, pour qu'un balayage vide ne soit pas une
@@ -1678,6 +2439,207 @@ class AssistantMenuMixin:
             "lan": "local network",
             "global": "third party",
         }.get(hosting, "third party")
+
+    # ------------------------------------------------------------------
+    # Les modèles d'un serveur connu
+
+    def _llm_models_label(self):
+        """L'étiquette de l'entrée modèles, et ce qu'elle promet.
+
+        Dire dès le menu qu'une famille n'offre rien évite d'ouvrir un écran
+        pour n'y trouver qu'un refus. Sans serveur, l'étiquette le dit aussi :
+        l'entrée reste choisissable et mène à la liste des serveurs.
+        """
+        from script.todo.assistant import models as llm_models
+
+        serveur = self._llm_current()
+        if serveur is None:
+            glose = t("no server yet")
+        elif not llm_models.gere(serveur.software):
+            glose = t("nothing offered here")
+        else:
+            glose = self._llm_label(serveur)
+        return f"{t('Models on a server')}  ({glose})"
+
+    def _llm_models(self):
+        """Poser ou retirer un modèle sur le serveur en usage.
+
+        Sans serveur, l'entrée tombe dans la liste des serveurs plutôt que
+        d'imprimer une erreur : une entrée de menu n'a jamais de raison
+        d'être une impasse.
+        """
+        from script.todo.assistant import models as llm_models
+
+        serveur = self._llm_current()
+        if serveur is None:
+            print(t("no server yet"))
+            self._llm_servers()
+            return
+        table = llm_models.famille(serveur.software)
+        if table is None or not (table.pose or table.retrait):
+            raison = table.raison_pose if table else llm_models.REFUS_FAMILLE
+            print(f"⛔ {t(raison)}")
+            return
+        jeton = self._llm_server_token(serveur)
+        while True:
+            print(f"  {serveur.label} — {self._llm_label(serveur)}")
+            presents = llm_models.listing(serveur, jeton=jeton)
+            self._llm_models_show(presents)
+            choices = [
+                {"section": t("Models")},
+                {"prompt_description": t("Install a model")},
+                {"prompt_description": t("Remove a model")},
+            ]
+            try:
+                status = click.prompt(self.fill_help_info(choices))
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print()
+                return
+            print()
+            if status == "0":
+                return
+            if status == "1":
+                self._llm_model_pose(serveur, jeton)
+            elif status == "2":
+                self._llm_model_retrait(serveur, jeton, presents)
+            else:
+                print(t("Command not found !"))
+
+    def _llm_models_show(self, presents):
+        """Ce que le serveur porte déjà, choisi par LETTRE.
+
+        Le menu qui suit numérote ses entrées ; une seconde liste numérotée
+        juste avant invite à retaper un numéro de menu.
+        """
+        if not presents:
+            print(f"  {t('No model on this server.')}")
+            return
+        marques = [
+            f"{LETTRES[rang]}) {nom}"
+            for rang, nom in enumerate(presents[: len(LETTRES)])
+        ]
+        print(f"  {self._llm_count(len(presents), 'model', 'models')} :")
+        print(f"    {'  '.join(marques)}")
+
+    def _llm_model_pose(self, serveur, jeton):
+        """Poser un modèle, sa destination retapée d'abord.
+
+        Une pose tire plusieurs gigaoctets sur une machine qui n'est pas
+        toujours celle-ci, et un serveur classé tiers est tenu pour tel ici
+        comme ailleurs : la confirmation est celle de tout premier envoi.
+        """
+        from script.todo.assistant import models as llm_models
+
+        if not self._llm_confirm_third_party(serveur):
+            return
+        try:
+            nom = click.prompt(t("Model name")).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if not nom:
+            print(t("Nothing to do."))
+            return
+        print(f"🔎 {t('Pulling — Ctrl+C interrupts')}", flush=True)
+        issue = llm_models.pose(
+            serveur,
+            nom,
+            jeton=jeton,
+            sur_evenement=self._llm_models_printer,
+        )
+        self._llm_models_verdict(issue, serveur)
+
+    def _llm_model_retrait(self, serveur, jeton, presents):
+        """Retirer un modèle, son nom retapé en entier.
+
+        Un retrait est irréversible chez le serveur, et les poids se
+        retéléchargent par gigaoctets : recopier le nom oblige à regarder ce
+        qu'on retire, là où « o » se tape par réflexe.
+        """
+        from script.todo.assistant import models as llm_models
+
+        table = llm_models.famille(serveur.software)
+        if table is not None and table.retrait is None:
+            print(f"⛔ {t(table.raison_retrait)}")
+            return
+        if not presents:
+            print(t("No model on this server."))
+            return
+        try:
+            # La lettre DÉSIGNE, la frappe CONFIRME. Désigner seul suffirait à
+            # perdre des gigaoctets sur une touche voisine ; retaper seul
+            # ferait recopier un nom long depuis l'écran du dessus.
+            choix = click.prompt(t("Remove a model")).strip()
+            rang = self._llm_rang(choix, len(presents))
+            if rang is None:
+                print(t("Command not found !"))
+                return
+            vise = presents[rang]
+            frappe = click.prompt(
+                t("Type the model name in full to remove it:"),
+                prompt_suffix=" ",
+            ).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        if frappe != vise:
+            print(t("Destination not retyped — nothing was sent."))
+            return
+        self._llm_models_verdict(
+            llm_models.retrait(serveur, frappe, jeton=jeton), serveur
+        )
+
+    def _llm_models_verdict(self, issue, serveur):
+        """Dire ce qu'a donné une pose ou un retrait, et périmer le cache.
+
+        Les marques ✅/⚠️/⛔ du catalogue gpt se lisent dans un cache dont la
+        clé porte le modèle : sans cette péremption, un modèle fraîchement
+        posé garderait les verdicts de l'ancien.
+        """
+        detail = f" {issue.brut}" if issue.brut else ""
+        if issue.note:
+            detail += f" {t(issue.note)}"
+        if issue.ok:
+            print(f"✅ {t(issue.detail)}{detail}")
+            state = self._llm_state()
+            state["caps"] = None
+            state["caps_cle"] = None
+        else:
+            print(f"⛔ {t(issue.detail)}{detail}")
+
+    def _llm_models_printer(self, event):
+        """Rendre un événement de pose. Le module n'imprime pas lui-même."""
+        genre = event[0]
+        if genre == "etat":
+            print(f"  ✓ {event[1]}")
+        elif genre == "octets":
+            part = 100 * event[1] // max(event[2], 1)
+            print(f"  ⏳ {part}%")
+        elif genre == "fini":
+            print(f"  ✅ {event[1]}")
+
+    def _llm_server_token(self, serveur):
+        """La clé de ce serveur, lue dans le coffre, ou une chaîne vide.
+
+        `secret_ref` vaut « kdbx:<titre d'entrée> » : la clé elle-même n'est
+        jamais dans la configuration. Elle reste en mémoire du processus et
+        n'entre dans aucun argument — /proc expose la ligne de commande de
+        chaque processus à tout compte de la machine.
+
+        Un coffre absent ou fermé rend une chaîne vide plutôt que de lever :
+        une famille qui accepte une clé sans l'exiger répond quand même.
+        """
+        reference = (serveur.secret_ref or "").strip()
+        if not reference.startswith("kdbx:"):
+            return ""
+        titre = reference[len("kdbx:") :].strip()
+        if not titre:
+            return ""
+        kp = self.kdbx_manager.get_kdbx()
+        if not kp:
+            return ""
+        entree = kp.find_entries_by_title(titre, first=True)
+        return getattr(entree, "password", "") or ""
 
     # ------------------------------------------------------------------
     # Les sessions Claude Code de la machine
@@ -2570,6 +3532,226 @@ class AssistantMenuMixin:
         rang = int(reponse) - 1
         return flotte[rang] if 0 <= rang < len(flotte) else None
 
+    def _llm_courses_label(self):
+        """Ce qui tourne et ce qui attend d'être lu, avant qu'on entre."""
+        from script.todo.assistant.agents import fond as llm_fond
+
+        vues = llm_fond.courses()
+        if not vues:
+            return t("none")
+        tournent = sum(1 for un in vues if un.etat == llm_fond.EN_COURS)
+        finis = sum(1 for un in vues if un.etat == llm_fond.FINI)
+        parts = []
+        if tournent:
+            parts.append(t("%s running") % tournent)
+        if finis:
+            parts.append(self._llm_count(finis, "returned", "returned-plural"))
+        return ", ".join(parts) or t("none")
+
+    def _llm_specialistes_label(self):
+        """Combien d'agents sont déclarés, et combien peuvent écrire.
+
+        Le second compte figure DANS l'étiquette du menu : ce qui écrit se
+        dit avant qu'on entre, pas seulement une fois dedans.
+        """
+        from script.todo.assistant.agents import specialistes as llm_specs
+
+        connus = llm_specs.catalogue()
+        combien = self._llm_count(len(connus), "agent", "agents")
+        ecrivains = sum(1 for un in connus if self._llm_outils_qui_ecrivent(un.outils))
+        if not ecrivains:
+            return combien
+        return f"{combien}, {t('%s can write') % ecrivains}"
+
+    def _llm_specialistes(self):
+        """Les agents spécialisés du dépôt, et ce qu'on leur confie.
+
+        Les OUTILS de chaque agent paraissent à côté de son rôle, et une
+        seconde fois avant l'envoi : plusieurs déclarent `Write` et `Edit`,
+        donc l'appel peut écrire dans l'arbre de travail. Le dire une fois
+        dans une liste qu'on parcourt ne suffit pas — on choisit un agent
+        pour ce qu'il fait, pas pour ce qu'il peut.
+        """
+        import shutil
+
+        from script.todo.assistant.agents import specialistes as llm_specs
+
+        connus = llm_specs.catalogue()
+        if not connus:
+            print(t("No specialised agent is declared here."))
+            return
+        if not shutil.which("claude"):
+            print(t("claude is not on the PATH."))
+            return
+        choices = []
+        for un in connus:
+            choices.append({"prompt_description": self._llm_ligne_specialiste(un)})
+        print(f"\n{t('Specialised agents')}")
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        rang = self._llm_ligne_choisie(status, len(connus))
+        if rang is None:
+            return
+        self._llm_specialiste_agir(connus[rang - 1])
+
+    @staticmethod
+    def _llm_ligne_specialiste(un):
+        """Un agent, en une ligne : ce qu'il fait, et ce qu'il peut."""
+        from script.todo.assistant.agents import specialistes as llm_specs
+
+        parts = [un.cle, llm_specs.role(un.description)]
+        if un.outils:
+            parts.append("(" + ", ".join(un.outils) + ")")
+        if un.origine and un.origine != "dépôt":
+            parts.append(un.origine)
+        return " · ".join(part for part in parts if part)
+
+    def _llm_specialiste_agir(self, un):
+        """Ce que l'agent peut, puis la question.
+
+        Les outils se disent une SECONDE fois ici, après la liste : on
+        choisit un agent pour ce qu'il fait, et c'est au moment de lancer
+        qu'on regarde ce qu'il peut.
+        """
+        ecrit = self._llm_outils_qui_ecrivent(un.outils)
+        print(f"\n🧑‍🔧 {un.cle} · {un.modele or t('default model')}")
+        print(f"  {t('tools')}: {', '.join(un.outils) or t('read-only')}")
+        if ecrit:
+            print(f"  ⚠ {t('May write here: %s') % ', '.join(ecrit)}")
+        choices = [
+            {"prompt_description": t("Ask a question")},
+            {"prompt_description": t("Run it in the background")},
+        ]
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        rang = self._llm_ligne_choisie(status, 2)
+        if rang == 1:
+            self._llm_specialiste_question(un)
+        elif rang == 2:
+            self._llm_specialiste_fond(un)
+
+    def _llm_specialiste_fond(self, un):
+        """Détache l'agent, et dit où sa réponse arrivera.
+
+        Rien ne s'affiche à la fin : le menu ne tient plus le processus. La
+        liste des courses est le seul endroit où le résultat revient, et
+        c'est elle qu'on nomme AVANT de lancer.
+        """
+        import uuid
+
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.assistant.agents import fond as llm_fond
+        from script.todo.assistant.context import repo_root as llm_racine
+
+        try:
+            question = click.prompt(t("Write your question "))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        depot = str(llm_racine())
+        argv = llm_backends.claude_argv(
+            session_id=None,
+            cwd=depot,
+            fork=False,
+            agent=un.cle,
+            outils=un.outils,
+        )
+        jour = llm_fond.maintenant()[:10]
+        cle = f"{jour}-{uuid.uuid4().hex[:8]}"
+        course = llm_fond.lancer(
+            cle, un.cle, question, argv, cwd=depot, outils=un.outils
+        )
+        if course is None:
+            print(f"⚠ {t('Could not start it:')}")
+            return
+        print(f"  → {t('Running in the background')} ({course.cle})")
+        print(f"  {t('Its answer lands in')} : {t('Background agents')}")
+
+    def _llm_courses(self):
+        """Les agents détachés : ce qui tourne, ce qui est revenu.
+
+        Un agent PERDU est parti sans rendre d'enveloppe : la machine a
+        redémarré, le processus a été tué, le binaire a refusé. Le dire
+        ainsi vaut mieux que de le laisser « en cours » pour toujours.
+        """
+        from script.todo.assistant.agents import fond as llm_fond
+
+        vues = llm_fond.courses()
+        if not vues:
+            print(t("No background agent has been started."))
+            return
+        choices = [{"prompt_description": self._llm_ligne_course(vue)} for vue in vues]
+        print(f"\n{t('Background agents')}")
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        rang = self._llm_ligne_choisie(status, len(vues))
+        if rang is None:
+            return
+        vue = vues[rang - 1]
+        print(f"\n🧑‍🔧 {vue.agent} · {vue.etat}")
+        if vue.resultat:
+            print(vue.resultat)
+        if vue.cout is not None:
+            print(f"── {vue.cout} USD ──")
+
+    @staticmethod
+    def _llm_ligne_course(vue):
+        """Une course, en une ligne de liste."""
+        quand = (vue.debut or "")[:16].replace("T", " ")
+        parts = [quand, vue.agent, vue.etat]
+        if vue.cout is not None:
+            parts.append(f"{vue.cout} USD")
+        return " · ".join(part for part in parts if part)
+
+    @staticmethod
+    def _llm_outils_qui_ecrivent(outils):
+        """Ceux des outils qui touchent la machine. Fonction PURE.
+
+        La liste est FERMÉE et nommée ici : un outil inconnu ne compte pas
+        comme inoffensif, il compte comme inconnu — et c'est pourquoi la
+        ligne des outils s'affiche en entier à côté de celle-ci.
+        """
+        return tuple(un for un in outils if un in OUTILS_QUI_ECRIVENT)
+
+    def _llm_specialiste_question(self, un):
+        """Une question à l'agent, la réponse au terminal."""
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.assistant.context import repo_root as llm_racine
+
+        try:
+            question = click.prompt(t("Write your question "))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        backend = llm_backends.ClaudeCliBackend(
+            session_id=None,
+            cwd=str(llm_racine()),
+            fork=False,
+            agent=un.cle,
+            outils=un.outils,
+        )
+        try:
+            texte, faits = backend.send([{"role": "user", "content": question}])
+        except Exception as panne:  # noqa: BLE001
+            print(f"⚠ {panne}")
+            return
+        print(texte)
+        cout = faits.get("cost_usd") or faits.get("total_cost_usd")
+        if cout:
+            print(f"── {cout} USD ──")
+
     def _claude_questionner(self, flotte):
         """Poser UNE question à une session, sans ouvrir de terminal.
 
@@ -2987,8 +4169,240 @@ class AssistantMenuMixin:
         state["confirmes"].add(serveur.host)
         return True
 
-    def _llm_conversation(self):
+    def _llm_serveur_du_dossier(self, vu):
+        """Le serveur d'un dossier ou d'une séance, retrouvé parmi les connus.
+        `None` sinon.
+
+        `vu` est un `sessions.Dossier` ou un `sessions.Resume` : les deux
+        portent l'hôte, le port et le modèle de leur en-tête. C'est le
+        COUPLE hôte-port qui désigne la machine, le modèle se posant par
+        dessus. Un serveur retiré depuis laisse le dossier sans défaut, et
+        la conversation s'ouvre sur celui du menu — mieux que de refuser
+        d'ouvrir pour une adresse qui n'existe plus.
+        """
+        if vu is None or not vu.hote or not vu.port:
+            return None
+        connus = llm_servers.load(get_config=self._llm_get_config)
+        for connu in connus:
+            if connu.host == vu.hote and connu.port == vu.port:
+                return replace(connu, model=vu.modele or connu.model)
+        return None
+
+    def _llm_ligne_dossier(self, vu):
+        """Un dossier, en une ligne de liste."""
+        combien = self._llm_count(vu.seances, "session", "sessions")
+        parts = [f"📁 {vu.nom}", combien, vu.modele or vu.logiciel]
+        if vu.outil:
+            parts.append(vu.outil)
+        return " · ".join(part for part in parts if part)
+
+    def _llm_dossier(self, nom):
+        """Les séances d'un dossier, et de quoi en ouvrir une neuve.
+
+        Le serveur du dossier prime sur celui du menu pour une conversation
+        NEUVE : c'est ce qui rend un dossier utile, puisqu'un fil de travail
+        garde son modèle sans qu'on le rechoisisse à chaque fois. Une reprise
+        suit le serveur de SA séance, que `_llm_conversation` lit dans son
+        en-tête. Rien ne change le serveur du menu avant qu'une conversation
+        s'ouvre : revenir par 0 le laisse tel qu'il était.
+        """
+        from script.todo.assistant import sessions as llm_seances
+
+        vus = llm_seances.dossiers()
+        vu = next((un for un in vus if un.nom == nom), None)
+        du_dossier = self._llm_serveur_du_dossier(vu)
+        gardees = llm_seances.lister(combien=REPRISES_MAX, dossier=nom)
+        choices = [{"prompt_description": t("New conversation here")}]
+        if gardees:
+            choices.append({"section": t("Resume")})
+            for garde in gardees:
+                choices.append({"prompt_description": self._llm_ligne_seance(garde)})
+        print(f"\n📁 {nom}")
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        rang = self._llm_ligne_choisie(status, 1 + len(gardees))
+        if rang is None:
+            return
+        if rang == 1:
+            self._llm_conversation(dossier=nom, serveur=du_dossier)
+        else:
+            self._llm_conversation(reprise=gardees[rang - 2].chemin)
+
+    @staticmethod
+    def _llm_ligne_choisie(status, combien):
+        """Le numéro d'une ligne choisie, ou None pour « rien ».
+
+        Rend None sur le retour comme sur une entrée qui ne désigne aucune
+        ligne : l'appelant n'a qu'un cas à traiter, et aucune frappe ne
+        tombe dans une branche qu'elle ne visait pas.
+
+        La LECTURE reste chez l'appelant, et ce n'est pas un oubli : la
+        cartographie des menus reconnaît un menu à son appel de
+        `fill_help_info`, et le remonter ici ferait passer cette aide pour
+        un menu de plus, sans fil d'Ariane et sans étiquette.
+        """
+        if status == "0":
+            return None
+        try:
+            rang = int(status)
+        except ValueError:
+            print(t("Command not found !"))
+            return None
+        if not 1 <= rang <= combien:
+            print(t("Command not found !"))
+            return None
+        return rang
+
+    def _llm_reprendre(self):
+        """Les dossiers, les séances isolées, ou une conversation neuve.
+
+        Le choix passe AVANT la conversation parce qu'une question posée à un
+        modèle en appelle une autre : reprendre un fil est le cas courant, en
+        ouvrir un sans rapport avec aucun autre l'exception.
+
+        Les séances RANGÉES ne paraissent pas ici : elles s'atteignent par
+        leur dossier, et les lister deux fois ferait douter qu'il s'agisse
+        des mêmes. Sans dossier ni séance, la conversation s'ouvre
+        directement — une liste d'une seule entrée demande une frappe pour
+        ne rien apprendre.
+        """
+        from script.todo.assistant import sessions as llm_seances
+
+        rangees = llm_seances.dossiers()
+        isolees = llm_seances.lister(combien=REPRISES_MAX, dossier="")
+        if not rangees and not isolees:
+            self._llm_conversation()
+            return
+        choices = [{"prompt_description": t("Start a new conversation")}]
+        if rangees:
+            choices.append({"section": t("Folders")})
+            for vu in rangees:
+                choices.append({"prompt_description": self._llm_ligne_dossier(vu)})
+        if isolees:
+            choices.append({"section": t("Resume")})
+            for garde in isolees:
+                choices.append({"prompt_description": self._llm_ligne_seance(garde)})
+        combien = 1 + len(rangees) + len(isolees)
+        try:
+            status = click.prompt(self.fill_help_info(choices))
+        except (KeyboardInterrupt, click.exceptions.Abort):
+            print()
+            return
+        print()
+        rang = self._llm_ligne_choisie(status, combien)
+        if rang is None:
+            return
+        if rang == 1:
+            self._llm_conversation()
+        elif rang <= 1 + len(rangees):
+            self._llm_dossier(rangees[rang - 2].nom)
+        else:
+            depart = rang - 2 - len(rangees)
+            self._llm_conversation(reprise=isolees[depart].chemin)
+
+    @staticmethod
+    def _llm_ligne_seance(vue):
+        """Une séance, en une ligne de liste.
+
+        La date situe, le modèle explique ce qui a répondu, et le TITRE —
+        la première question — est ce qui fait reconnaître la séance : deux
+        conversations du même après-midi sur le même modèle ne se
+        distinguent pas autrement.
+        """
+        quand = (vue.debut or "")[:16].replace("T", " ")
+        combien = AssistantMenuMixin._llm_count(vue.tours, "turn", "turns")
+        parts = [quand, vue.modele or vue.logiciel or "?", combien]
+        if vue.outil:
+            parts.append(vue.outil)
+        ligne = " · ".join(part for part in parts if part)
+        return f"{ligne} — {vue.titre}" if vue.titre else ligne
+
+    def _llm_ask_ui(self):
+        """Écran plein ou tours en ligne, demandé une fois puis mémorisé.
+
+        Le choix se pose ICI plutôt qu'à l'entrée du menu : il dépend de ce
+        qu'on vient faire — copier une réponse depuis le terminal appelle les
+        tours en ligne, suivre une longue génération appelle l'écran.
+
+        Rend None quand Ctrl+C ou Ctrl+D coupe la question : l'appelant
+        rend alors la main au menu, sans ouvrir ni l'un ni l'autre.
+        """
+        from script.todo import todo_prefs
+
+        choisi = todo_prefs.get("chat_ui")
+        if choisi in ("tui", "cli"):
+            return choisi
+        print(f"\n{t('Interface:')}")
+        print(f"  [1] {t('TUI form')}")
+        print(f"  [2] {t('Classic questions (line by line)')} *")
+        print(f"  {t('(change the default in TODO > Configuration)')}")
+        try:
+            reponse = input(t("Choice (1-2, default 2): ")).strip()
+        except (KeyboardInterrupt, click.exceptions.Abort, EOFError):
+            print()
+            return None
+        return "tui" if reponse == "1" else "cli"
+
+    def _llm_conversation_tui(self, conversation, invite, *, nouvelle=None):
+        """La conversation en plein écran. Rend vrai si l'écran a bien tenu.
+
+        Faux quand la bibliothèque manque ou que le terminal ne peut pas
+        l'héberger : l'appelant enchaîne alors sur les tours en ligne, qui
+        n'ont aucun prérequis.
+
+        `nouvelle()` ouvre une séance neuve quand l'écran vide l'historique.
+        L'archiviste lit le fichier de séance À CHAQUE tour, et non une fois
+        pour toutes : après `/new`, les tours vont au fichier neuf.
+        """
+        from script.todo import textual_setup
+        from script.todo.assistant import chat as llm_chat
+
+        if not textual_setup.ensure():
+            return False
+        try:
+            from script.todo.chat_form import run_chat
+        except ImportError:
+            return False
+        from script.todo.assistant import sessions as llm_seances
+
+        run_chat(
+            conversation,
+            invite,
+            on_save=lambda: self._llm_save(conversation),
+            archiver=lambda tour: llm_seances.noter(
+                self._llm_state().get("seance_fichier"), tour
+            ),
+            on_new=nouvelle,
+            ranger=self._llm_ranger,
+            aide=[(nom, t(llm_chat.COMMANDS[nom])) for nom in COMMANDES_PHASE_1],
+        )
+        return True
+
+    def _llm_conversation(self, reprise=None, dossier="", serveur=None):
         """La boucle de conversation.
+
+        `reprise` est le chemin d'une séance gardée : ses tours repartent
+        dans l'historique, et la suite s'ajoute AU MÊME fichier. Rouvrir sur
+        un fichier neuf couperait la conversation en deux au milieu. Une
+        reprise repart contre le serveur et le modèle de SA séance quand le
+        registre le connaît encore, et non contre celui du menu.
+
+        `dossier` range la séance neuve dès son ouverture. Une reprise garde
+        le sien : il appartient à la séance, pas à la façon dont on y est
+        entré.
+
+        `serveur` impose le serveur de la conversation. Le serveur choisi
+        ainsi — ou lu dans la séance reprise — ne devient celui du menu
+        qu'une fois les confirmations passées, quand la conversation
+        s'ouvre vraiment.
+
+        `/new` et `/model` vident l'historique ET ouvrent une séance neuve,
+        dans le même dossier : les tours d'avant restent dans leur fichier,
+        et une reprise ne les rejoue pas avec ceux d'après.
 
         L'invite d'une ligne EST la ligne d'état : elle porte le serveur et le
         modèle, elle est réimprimée par la lecture à chaque tour, et elle ne
@@ -2997,9 +4411,14 @@ class AssistantMenuMixin:
         """
         from script.todo.assistant import backends as llm_backends
         from script.todo.assistant import chat as llm_chat
+        from script.todo.assistant import sessions as llm_seances
 
         self._llm_quiet_http()
-        serveur = self._llm_current()
+        if serveur is None and reprise is not None:
+            serveur = self._llm_serveur_du_dossier(llm_seances.resume(reprise))
+        impose = serveur is not None
+        if serveur is None:
+            serveur = self._llm_current()
         cle = ""
         if serveur is None:
             serveur = REPLI_OPENAI
@@ -3009,15 +4428,12 @@ class AssistantMenuMixin:
                 return
             print(f"↑ {t('via api.openai.com (key from the vault)')}")
         elif serveur.secret_ref:
-            cle = self._llm_openai_key()
+            cle = self._llm_server_key(serveur)
+        if self._llm_runs_nothing(serveur):
+            return
         if not self._llm_confirm_third_party(serveur):
             return
-        print(
-            t(
-                "The history lives in memory and dies with this menu. /save"
-                " writes it to a file."
-            )
-        )
+        print(t("Every turn is written under ~/.erplibre, and nowhere else."))
         print(t("Commands start with a slash. /? lists them."))
         outil = self._llm_state().get("gpt")
         systeme = ""
@@ -3028,21 +4444,67 @@ class AssistantMenuMixin:
                 # et la conversation ne s'ouvre pas avec un contexte amputé.
                 return
             systeme = "\n\n".join(part for part in (outil.system, joint) if part)
-        backend = llm_backends.HttpBackend(
-            serveur,
-            serveur.model,
-            api_key=cle or None,
-            params=dict(outil.params) if outil is not None else None,
-        )
-        conversation = llm_chat.Conversation(backend, system=systeme)
-        # Le RADICAL du nom de fichier, et non le nom traduit : celui-ci est
-        # une phrase, et l'invite d'état est réimprimée à chaque tour. Un
-        # radical est court, stable, et désigne le fichier sans ambiguïté.
-        marque_outil = f" · {outil.stem}" if outil is not None else ""
-        invite = (
-            f"{self._llm_label(serveur)}{marque_outil}"
-            f" · {t(self._llm_hosting_key(serveur.hosting))} ▸ "
-        )
+        serveur = self._llm_resolve_model(serveur)
+        etat = self._llm_state()
+        etat["mesures"] = []
+        if reprise is None:
+            self._llm_seance_neuve(serveur, outil, dossier)
+        else:
+            # La reprise garde l'identifiant du fichier : les tours qui
+            # suivent appartiennent à la même séance, dans le journal des
+            # mesures comme dans la conversation.
+            vue = llm_seances.resume(reprise)
+            etat["seance"] = (vue.seance if vue else "") or self._llm_seance()
+            etat["rang_depart"] = vue.tours if vue else 0
+            etat["seance_fichier"] = reprise
+            etat["seance_dossier"] = vue.dossier if vue else ""
+
+        def ouvrir(cible):
+            """Le backend et la conversation d'un serveur, l'invite avec.
+
+            Refaite telle quelle quand le modèle change : le backend porte le
+            modèle, et l'invite le nomme à chaque tour.
+            """
+            neuf = llm_backends.HttpBackend(
+                cible,
+                cible.model,
+                api_key=cle or None,
+                params=dict(outil.params) if outil is not None else None,
+            )
+            # Le RADICAL du nom de fichier, et non le nom traduit : celui-ci
+            # est une phrase, et l'invite d'état est réimprimée à chaque tour.
+            # Un radical est court, stable, et désigne le fichier sans
+            # ambiguïté.
+            marque_outil = f" · {outil.stem}" if outil is not None else ""
+            return (
+                llm_chat.Conversation(neuf, system=systeme),
+                f"{self._llm_label(cible)}{marque_outil}"
+                f" · {t(self._llm_hosting_key(cible.hosting))} ▸ ",
+            )
+
+        conversation, invite = ouvrir(serveur)
+        if reprise is not None:
+            # Les tours repartent dans l'historique : le modèle reçoit au
+            # tour suivant ce qu'il aurait reçu sans l'interruption.
+            conversation.turns = llm_seances.charger(reprise)
+            combien = self._llm_count(len(conversation.turns) // 2, "turn", "turns")
+            print(f"  ↩ {t('%s resumed') % combien}")
+        interface = self._llm_ask_ui()
+        if interface is None:
+            return
+        # Le serveur imposé ne devient celui du menu qu'ICI : la porte du
+        # contexte et le choix de l'interface peuvent encore annuler, et une
+        # conversation qui ne s'ouvre pas laisse le menu comme il était.
+        if impose:
+            etat["serveur"] = serveur
+        if interface == "tui" and self._llm_conversation_tui(
+            conversation,
+            invite,
+            nouvelle=lambda: self._llm_seance_neuve(
+                serveur, outil, etat.get("seance_dossier", "")
+            ),
+        ):
+            return
         while True:
             try:
                 ligne = input(invite)
@@ -3061,6 +4523,7 @@ class AssistantMenuMixin:
                 continue
             if commande == "/new":
                 jetes = conversation.reset()
+                self._llm_seance_neuve(serveur, outil, etat.get("seance_dossier", ""))
                 print(f"  {jetes} {t('turns dropped')}")
                 continue
             if commande == "/gpt":
@@ -3069,6 +4532,27 @@ class AssistantMenuMixin:
             if commande == "/srv":
                 self._llm_servers()
                 return
+            if commande == "/model":
+                autre = self._llm_pick_model(serveur, reste)
+                if autre is None:
+                    continue
+                serveur = autre
+                self._llm_state()["serveur"] = serveur
+                self._llm_remember_model(serveur)
+                # L'historique est VIDÉ, pour la raison qui le vide sur un
+                # changement de serveur : les tours d'avant ont été écrits
+                # par un autre modèle, et les lui rejouer comme les siens lui
+                # prête des mots qu'il n'a pas dits.
+                conversation, invite = ouvrir(serveur)
+                self._llm_seance_neuve(serveur, outil, etat.get("seance_dossier", ""))
+                print(f"✅ {self._llm_label(serveur)}")
+                continue
+            if commande == "/dossier":
+                print(self._llm_ranger(reste))
+                continue
+            if commande == "/tui":
+                self._llm_tui(conversation, serveur, outil)
+                continue
             if commande == "/ctx":
                 for message in conversation.last_sent:
                     print(f"  [{message['role']}] {message['content']}")
@@ -3083,21 +4567,185 @@ class AssistantMenuMixin:
                 continue
             if not reste.strip():
                 continue
-            tour = conversation.ask(reste)
+            tour, prise = self._llm_tour(conversation, serveur, outil, reste)
             if tour.role == "error":
                 print(f"⚠ {tour.text}")
+                self._llm_say_served(serveur)
                 continue
-            print(tour.text)
             if tour.interrupted:
                 print(f"⏹ {t('answer interrupted')}")
-            # Le pied de ligne existe pour une réponse qui a défilé : il dit
-            # sa longueur et où l'écrire. Sous deux lignes, il n'apprend rien
-            # et le pluriel sonnerait faux.
-            lignes = len(tour.text.splitlines())
-            if lignes > 1:
-                print(
-                    f"── {lignes} {t('lines')} · {t('/save to write it to a file')} ──"
-                )
+            # Le pied de ligne dit ce que la réponse a coûté et où l'écrire.
+            # Il paraît à CHAQUE tour depuis qu'il porte des mesures : la
+            # longueur seule n'apprenait rien sous deux lignes, un débit et
+            # un délai de premier jeton en apprennent autant sur une ligne
+            # que sur trente.
+            combien = self._llm_count(len(tour.text.splitlines()), "line", "lines")
+            print(
+                f"── {combien} · {llm_perf.pied(prise)}"
+                f" · {t('/save to write it to a file')} ──"
+            )
+
+    def _llm_tour(self, conversation, serveur, outil, question):
+        """Un tour posé AU FIL, mesuré et journalisé. Rend (tour, mesure).
+
+        Le texte s'imprime fragment par fragment plutôt qu'en un bloc, et
+        c'est ce qui rend le délai du premier jeton observable : c'est lui
+        qui sépare un serveur lent d'un modèle lent, et aucune mesure prise
+        après coup ne le retrouve.
+
+        Un backend qui ne diffuse pas n'appelle jamais le fil ; sa réponse
+        s'imprime alors entière, et le délai reste inconnu plutôt que nul.
+        """
+        import time
+
+        from script.todo.assistant import chat as llm_chat
+        from script.todo.assistant import sessions as llm_seances
+
+        etat = self._llm_state()
+        mesures = self._llm_mesures()
+        debut = time.monotonic()
+        premier = [None]
+
+        def au_fil(morceau):
+            if premier[0] is None:
+                premier[0] = time.monotonic() - debut
+            print(morceau, end="", flush=True)
+
+        fichier = etat.get("seance_fichier")
+        llm_seances.noter(fichier, llm_chat.Turn("user", question))
+        tour = conversation.ask(question, on_chunk=au_fil)
+        llm_seances.noter(fichier, tour)
+        duree = time.monotonic() - debut
+        if premier[0] is None:
+            # Rien n'est passé par le fil : personne n'a encore rien imprimé.
+            print(tour.text)
+        else:
+            # Le dernier fragment ne finit pas la ligne, et l'invite suivante
+            # se collerait à la fin de la réponse.
+            print()
+        mesures.append(
+            llm_mesure.mesurer(
+                seance=self._llm_seance(),
+                rang=etat.get("rang_depart", 0) + len(mesures) + 1,
+                serveur=serveur,
+                outil=outil,
+                question=question,
+                duree=duree,
+                premier=premier[0],
+                faits=conversation.last_meta,
+                interrompu=bool(tour.interrupted),
+                erreur="BackendError" if tour.role == "error" else "",
+            )
+        )
+        prise = mesures[-1]
+        try:
+            llm_mesure.ecrire(prise)
+        except Exception:  # noqa: BLE001
+            # Compter ne doit jamais interrompre une conversation.
+            pass
+        return tour, prise
+
+    def _llm_mesures(self):
+        """Les mesures de cette séance, créées à la première demande.
+
+        `setdefault` et non un accès direct : un état de session fabriqué à
+        la main n'a pas de raison de porter toutes les cases, et une case
+        absente dit « aucun tour encore », jamais une panne.
+        """
+        return self._llm_state().setdefault("mesures", [])
+
+    def _llm_ranger(self, nom):
+        """Range la conversation en cours dans un dossier, ou l'en sort.
+        Rend la ligne qui le dit, sans l'imprimer.
+
+        Un nom vide l'en sort, ce qui est un geste et non une erreur : une
+        conversation rangée par mégarde doit pouvoir en ressortir sans qu'on
+        aille éditer un fichier. La ligne est RENDUE parce que deux écrans
+        la montrent : la boucle en ligne l'imprime, l'écran plein la peint
+        dans son fil, où une impression brouillerait l'affichage.
+        """
+        from script.todo.assistant import sessions as llm_seances
+
+        etat = self._llm_state()
+        fichier = etat.get("seance_fichier")
+        if fichier is None:
+            return f"⚠ {t('This conversation is not being kept.')}"
+        propre = llm_seances.nom_dossier(nom)
+        if not llm_seances.ranger(fichier, propre):
+            return f"⚠ {t('Could not file this conversation.')}"
+        # Le dossier suit la conversation : une séance ouverte par `/new`
+        # après ce rangement s'y range aussi.
+        etat["seance_dossier"] = propre
+        if propre:
+            return f"  📁 {t('Filed under %s') % propre}"
+        return f"  📂 {t('Taken out of its folder.')}"
+
+    def _llm_seance_neuve(self, serveur, outil, dossier=""):
+        """Ouvre le fichier d'une séance neuve et en fait la séance en cours.
+
+        Un identifiant NEUF par séance. Le garder d'une conversation à
+        l'autre les fait tomber dans le même fichier : deux échanges sans
+        rapport s'y suivent, la liste n'en montre qu'un, et le reprendre
+        rejoue les deux comme s'ils n'en faisaient qu'un. Le rang des
+        mesures repart de zéro avec l'identifiant, et `dossier` range la
+        séance dès son en-tête.
+        """
+        from script.todo.assistant import sessions as llm_seances
+
+        etat = self._llm_state()
+        etat["seance"] = ""
+        etat["rang_depart"] = 0
+        etat["mesures"] = []
+        etat["seance_dossier"] = llm_seances.nom_dossier(dossier)
+        etat["seance_fichier"] = llm_seances.ouvrir(
+            self._llm_seance(),
+            serveur,
+            outil=outil.stem if outil else "",
+            dossier=dossier,
+        )
+        return etat["seance_fichier"]
+
+    def _llm_seance(self):
+        """L'identifiant opaque de cette séance de conversation.
+
+        Il relie les tours d'une même séance dans le journal sans rien dire
+        de la machine ni de l'utilisateur : un rang seul ne les relierait pas
+        d'un fichier mensuel à l'autre, et une heure de départ nommerait
+        quand quelqu'un était devant son écran.
+        """
+        import uuid
+
+        etat = self._llm_state()
+        if not etat.get("seance"):
+            etat["seance"] = uuid.uuid4().hex[:12]
+        return etat["seance"]
+
+    def _llm_tui(self, conversation, serveur, outil):
+        """L'écran vivant : le tableau des tours, le flux, la saisie.
+
+        L'écran REPREND la conversation en cours — même objet, même
+        historique — et la liste des mesures est partagée : les tours posés
+        là comptent dans la même séance, et revenir à l'invite texte ne perd
+        ni l'un ni l'autre.
+        """
+        from script.todo import textual_setup
+        from script.todo.assistant import perf_tui as llm_ecran
+
+        if not textual_setup.ensure():
+            return
+        from script.todo.assistant import sessions as llm_seances
+
+        mesures = self._llm_mesures()
+        fichier = self._llm_state().get("seance_fichier")
+        llm_ecran.run_tui(
+            conversation,
+            serveur,
+            mesures=mesures,
+            outil=outil,
+            seance=self._llm_seance(),
+            depart=self._llm_state().get("rang_depart", 0) + len(mesures),
+            archiver=lambda tour: llm_seances.noter(fichier, tour),
+        )
 
     @staticmethod
     def _llm_quiet_http():
@@ -3151,14 +4799,18 @@ class AssistantMenuMixin:
         est lisible par tous les comptes de la machine, et une conversation
         porte ce que la session y a collé.
 
-        Le nom de fichier est tiré du compteur de tours, jamais d'une
-        horloge : une date rendrait le fichier reconnaissable dans le temps
-        sans rien apporter à qui le relit.
+        Le nom porte l'identifiant de SÉANCE, et non le nombre de tours :
+        deux conversations de la même longueur portaient le même nom, et la
+        seconde effaçait la première sans un mot. Le nombre de tours reste
+        dans le nom, parce qu'il dit d'un coup d'œil ce qu'on rouvre.
         """
         base = os.path.join(os.path.expanduser("~/.erplibre"), "assistant")
         os.makedirs(base, mode=0o700, exist_ok=True)
         os.chmod(base, 0o700)
-        chemin = os.path.join(base, f"conversation-{len(conversation.turns)}.md")
+        chemin = os.path.join(
+            base,
+            f"conversation-{self._llm_seance()}-{len(conversation.turns)}.md",
+        )
         drapeaux = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
         with os.fdopen(os.open(chemin, drapeaux, 0o600), "w") as fichier:
             fichier.write(conversation.transcript())

@@ -5649,6 +5649,10 @@ TRANSLATIONS = {
         "fr": "Rien à faire.",
         "en": "Nothing to do.",
     },
+    "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.": {
+        "fr": "Une réponse arrive encore : l'attendre, ou l'annuler par Ctrl+C, avant une nouvelle conversation.",
+        "en": "An answer is still arriving: wait for it, or cancel it with Ctrl+C, before a new conversation.",
+    },
     "File created successfully: ": {
         "fr": "Fichier créé avec succès : ",
         "en": "File created successfully: ",
@@ -13020,6 +13024,10 @@ TRANSLATIONS = {
         "fr": "Choix (1-2, défaut 1) : ",
         "en": "Choice (1-2, default 1): ",
     },
+    "Choice (1-2, default 2): ": {
+        "fr": "Choix (1-2, défaut 2) : ",
+        "en": "Choice (1-2, default 2): ",
+    },
     "Open (start)": {
         "fr": "Ouvrir (démarrer)",
         "en": "Open (start)",
@@ -15593,6 +15601,10 @@ TRANSLATIONS = {
     "Prompt for the new agent:": {
         "fr": "Invite du nouvel agent :",
         "en": "Prompt for the new agent:",
+    },
+    "Still answering: the question stays in the field.": {
+        "fr": "Réponse en cours : la question reste dans le champ.",
+        "en": "Still answering: the question stays in the field.",
     },
     "The highlighted agent has left; press again to act on": {
         "fr": "L'agent surligné est parti ; redonner la touche pour agir sur",
@@ -23757,9 +23769,9 @@ TRANSLATIONS = {
         "fr": "joignable",
         "en": "reachable",
     },
-    "The history lives in memory and dies with this menu. /save writes it to a file.": {
-        "fr": "L'historique vit en mémoire et meurt avec ce menu. /save l'écrit dans un fichier.",
-        "en": "The history lives in memory and dies with this menu. /save writes it to a file.",
+    "Every turn is kept under ~/.erplibre/assistant/sessions. /save exports a Markdown copy.": {
+        "fr": "Chaque tour est gardé sous ~/.erplibre/assistant/sessions. /save en exporte une copie en Markdown.",
+        "en": "Every turn is kept under ~/.erplibre/assistant/sessions. /save exports a Markdown copy.",
     },
     "Commands start with a slash. /? lists them.": {
         "fr": "Les commandes commencent par une barre oblique. /? les liste.",
@@ -23897,6 +23909,66 @@ TRANSLATIONS = {
         "fr": "Tape le nom du serveur en entier pour le supprimer :",
         "en": "Type the server name in full to delete it:",
     },
+    "Purge unreachable, duplicate or stale servers": {
+        "fr": "🧹 Purger les serveurs injoignables, en double ou périmés",
+        "en": "🧹 Purge unreachable, duplicate or stale servers",
+    },
+    "no model loaded": {
+        "fr": "aucun modèle chargé",
+        "en": "no model loaded",
+    },
+    "model not loaded": {
+        "fr": "modèle non chargé",
+        "en": "model not loaded",
+    },
+    "Model no longer announced:": {
+        "fr": "Modèle qui n'est plus annoncé :",
+        "en": "Model no longer announced:",
+    },
+    "announces": {
+        "fr": "annonce",
+        "en": "announces",
+    },
+    "%s runs no model right now.": {
+        "fr": "%s ne fait tourner aucun modèle en ce moment.",
+        "en": "%s runs no model right now.",
+    },
+    "Start one in it, then open the conversation again.": {
+        "fr": "Lances-en un, puis rouvre la conversation.",
+        "en": "Start one in it, then open the conversation again.",
+    },
+    "servers": {
+        "fr": "serveurs",
+        "en": "servers",
+    },
+    "Every server answers, as listed.": {
+        "fr": "Tous les serveurs répondent, tels que listés.",
+        "en": "Every server answers, as listed.",
+    },
+    "Duplicates of an entry kept:": {
+        "fr": "En double d'une entrée gardée :",
+        "en": "Duplicates of an entry kept:",
+    },
+    "Already known: %s": {
+        "fr": "Déjà connu : %s",
+        "en": "Already known: %s",
+    },
+    "already known": {
+        "fr": "déjà connu(s)",
+        "en": "already known",
+    },
+    "Not answering:": {
+        "fr": "Ne répondent pas :",
+        "en": "Not answering:",
+    },
+    "Remove the listed servers (%s)?": {
+        "fr": "Retirer les serveurs listés (%s) ?",
+        "en": "Remove the listed servers (%s)?",
+    },
+    "Servers removed: %s": {
+        "fr": "Serveurs retirés : %s",
+        "en": "Servers removed: %s",
+    },
     "Delete a server": {
         "fr": "🗑 Supprimer un serveur",
         "en": "🗑 Delete a server",
@@ -23909,9 +23981,299 @@ TRANSLATIONS = {
         "fr": "en usage",
         "en": "in use",
     },
-    "11 ports, instant": {
-        "fr": "11 ports, instantané",
-        "en": "11 ports, instant",
+    "instant": {
+        "fr": "instantané",
+        "en": "instant",
+    },
+    "tunnel": {
+        "fr": "tunnel",
+        "en": "tunnel",
+    },
+    "tunnels": {
+        "fr": "tunnels",
+        "en": "tunnels",
+    },
+    "SSH tunnels": {
+        "fr": "tunnels SSH",
+        "en": "SSH tunnels",
+    },
+    "turn": {
+        "fr": "tour",
+        "en": "turn",
+    },
+    "answer": {
+        "fr": "réponse",
+        "en": "answer",
+    },
+    "tok/s": {
+        "fr": "j/s",
+        "en": "tok/s",
+    },
+    "first token": {
+        "fr": "1er jeton",
+        "en": "first token",
+    },
+    "end": {
+        "fr": "fin",
+        "en": "end",
+    },
+    "cut": {
+        "fr": "coupé",
+        "en": "cut",
+    },
+    "no turn yet": {
+        "fr": "aucun tour pour l'instant",
+        "en": "no turn yet",
+    },
+    "%s total": {
+        "fr": "%s au total",
+        "en": "%s total",
+    },
+    "token": {
+        "fr": "jeton",
+        "en": "token",
+    },
+    "%s without a count": {
+        "fr": "%s sans compte",
+        "en": "%s without a count",
+    },
+    "%s tok/s": {
+        "fr": "%s j/s",
+        "en": "%s tok/s",
+    },
+    "first at %s": {
+        "fr": "1er à %s",
+        "en": "first at %s",
+    },
+    "fragment": {
+        "fr": "fragment",
+        "en": "fragment",
+    },
+    "fragments": {
+        "fr": "fragments",
+        "en": "fragments",
+    },
+    "character": {
+        "fr": "caractère",
+        "en": "character",
+    },
+    "Your question": {
+        "fr": "Votre question",
+        "en": "Your question",
+    },
+    "back": {
+        "fr": "retour",
+        "en": "back",
+    },
+    "agents": {
+        "fr": "agents",
+        "en": "agents",
+    },
+    "%s can write": {
+        "fr": "%s écrivent",
+        "en": "%s can write",
+    },
+    "Background agents": {
+        "fr": "🛰 Agents en arrière-plan",
+        "en": "🛰 Background agents",
+    },
+    "No background agent has been started.": {
+        "fr": "Aucun agent n'a été lancé en arrière-plan.",
+        "en": "No background agent has been started.",
+    },
+    "Ask a question": {
+        "fr": "Poser une question",
+        "en": "Ask a question",
+    },
+    "Run it in the background": {
+        "fr": "Lancer en arrière-plan",
+        "en": "Run it in the background",
+    },
+    "Running in the background": {
+        "fr": "Lancé en arrière-plan",
+        "en": "Running in the background",
+    },
+    "Its answer lands in": {
+        "fr": "Sa réponse arrivera dans",
+        "en": "Its answer lands in",
+    },
+    "%s running": {
+        "fr": "%s en cours",
+        "en": "%s running",
+    },
+    "returned": {
+        "fr": "revenu",
+        "en": "returned",
+    },
+    "returned-plural": {
+        "fr": "revenus",
+        "en": "returned",
+    },
+    "Specialised agents": {
+        "fr": "🧑‍🔧 Agents spécialisés",
+        "en": "🧑‍🔧 Specialised agents",
+    },
+    "No specialised agent is declared here.": {
+        "fr": "Aucun agent spécialisé n'est déclaré ici.",
+        "en": "No specialised agent is declared here.",
+    },
+    "default model": {
+        "fr": "modèle par défaut",
+        "en": "default model",
+    },
+    "read-only": {
+        "fr": "lecture seule",
+        "en": "read-only",
+    },
+    "May write here: %s": {
+        "fr": "Peut écrire ici : %s",
+        "en": "May write here: %s",
+    },
+    "Folders": {
+        "fr": "Dossiers",
+        "en": "Folders",
+    },
+    "New conversation here": {
+        "fr": "✨ Nouvelle conversation dans ce dossier",
+        "en": "✨ New conversation here",
+    },
+    "This conversation is not being kept.": {
+        "fr": "Cette conversation n'est pas gardée.",
+        "en": "This conversation is not being kept.",
+    },
+    "Could not file this conversation.": {
+        "fr": "Impossible de ranger cette conversation.",
+        "en": "Could not file this conversation.",
+    },
+    "Filed under %s": {
+        "fr": "Rangée dans %s",
+        "en": "Filed under %s",
+    },
+    "Taken out of its folder.": {
+        "fr": "Sortie de son dossier.",
+        "en": "Taken out of its folder.",
+    },
+    "file this conversation: /dossier <name>, empty to take it out": {
+        "fr": ("ranger cette conversation : /dossier <nom>, vide pour l'en sortir"),
+        "en": ("file this conversation: /dossier <name>, empty to take it out"),
+    },
+    "New conversation": {
+        "fr": "Nouvelle conversation",
+        "en": "New conversation",
+    },
+    "Resume": {
+        "fr": "Reprendre",
+        "en": "Resume",
+    },
+    "%s resumed": {
+        "fr": "%s repris",
+        "en": "%s resumed",
+    },
+    "Every turn is written under ~/.erplibre, and nowhere else.": {
+        "fr": ("Chaque tour est écrit sous ~/.erplibre, et nulle part ailleurs."),
+        "en": "Every turn is written under ~/.erplibre, and nowhere else.",
+    },
+    "theme": {
+        "fr": "thème",
+        "en": "theme",
+    },
+    "question colour": {
+        "fr": "couleur des questions",
+        "en": "question colour",
+    },
+    "answer colour": {
+        "fr": "couleur des réponses",
+        "en": "answer colour",
+    },
+    "show reasoning": {
+        "fr": "montrer le raisonnement",
+        "en": "show reasoning",
+    },
+    "timings at start": {
+        "fr": "durées au démarrage",
+        "en": "timings at start",
+    },
+    "time of each turn": {
+        "fr": "heure de chaque tour",
+        "en": "time of each turn",
+    },
+    "text colour": {
+        "fr": "couleur du texte",
+        "en": "text colour",
+    },
+    "column": {
+        "fr": "colonne",
+        "en": "column",
+    },
+    "options": {
+        "fr": "options",
+        "en": "options",
+    },
+    "Colour in hexadecimal, or empty": {
+        "fr": "Couleur en hexadécimal, ou vide",
+        "en": "Colour in hexadecimal, or empty",
+    },
+    "h: type a colour · enter: cycle · escape: close": {
+        "fr": "h : saisir une couleur · entrée : faire tourner · échap : fermer",
+        "en": "h: type a colour · enter: cycle · escape: close",
+    },
+    "timings": {
+        "fr": "durées",
+        "en": "timings",
+    },
+    "interrupt": {
+        "fr": "interrompre",
+        "en": "interrupt",
+    },
+    "open the live screen, with the timings of each turn": {
+        "fr": "ouvrir l'écran vivant, avec les durées de chaque tour",
+        "en": "open the live screen, with the timings of each turn",
+    },
+    "loaded": {
+        "fr": "chargé",
+        "en": "loaded",
+    },
+    "Which model": {
+        "fr": "Quel modèle",
+        "en": "Which model",
+    },
+    "No model under that name on this server.": {
+        "fr": "Aucun modèle de ce nom sur ce serveur.",
+        "en": "No model under that name on this server.",
+    },
+    "%s is not loaded; this server serves %s.": {
+        "fr": "%s n'est pas chargé ; ce serveur sert %s.",
+        "en": "%s is not loaded; this server serves %s.",
+    },
+    "This server does not serve %s.": {
+        "fr": "Ce serveur ne sert pas %s.",
+        "en": "This server does not serve %s.",
+    },
+    "It serves: %s": {
+        "fr": "Il sert : %s",
+        "en": "It serves: %s",
+    },
+    "/model changes it, /model <text> filters": {
+        "fr": "/model en change, /model <texte> filtre",
+        "en": "/model changes it, /model <text> filters",
+    },
+    "change model on this server, history CLEARED; /model <text> filters": {
+        "fr": (
+            "changer de modèle sur ce serveur, historique VIDÉ ; /model <texte> filtre"
+        ),
+        "en": ("change model on this server, history CLEARED; /model <text> filters"),
+    },
+    "declared tunnel without an answer": {
+        "fr": "tunnel déclaré sans réponse",
+        "en": "declared tunnel without an answer",
+    },
+    "declared tunnels without an answer": {
+        "fr": "tunnels déclarés sans réponse",
+        "en": "declared tunnels without an answer",
+    },
+    "Mount the tunnels of %s?": {
+        "fr": "Monter les tunnels de %s ?",
+        "en": "Mount the tunnels of %s?",
     },
     "The QEMU VMs of this machine (virsh)": {
         "fr": "🖥 Les VM QEMU de cette machine (virsh)",
@@ -25146,6 +25508,10 @@ TRANSLATIONS = {
     "Advanced options? (y/N): ": {
         "fr": "Options avancées ? (o/N) : ",
         "en": "Advanced options? (y/N): ",
+    },
+    "Start a new conversation": {
+        "fr": "✨ Nouvelle conversation",
+        "en": "✨ New conversation",
     },
     "every sheet": {
         "fr": "toutes les feuilles",
@@ -32398,6 +32764,118 @@ TRANSLATIONS = {
     "Extension: disabled": {
         "fr": "Extension : désactivée",
         "en": "Extension: disabled",
+    },
+    "Models on a server": {
+        "fr": "📦 Modèles sur un serveur",
+        "en": "Models on a server",
+    },
+    "nothing offered here": {
+        "fr": "rien d'offert ici",
+        "en": "nothing offered here",
+    },
+    "Install a model": {
+        "fr": "Poser un modèle",
+        "en": "Install a model",
+    },
+    "Remove a model": {
+        "fr": "Retirer un modèle",
+        "en": "Remove a model",
+    },
+    "No model on this server.": {
+        "fr": "Aucun modèle sur ce serveur.",
+        "en": "No model on this server.",
+    },
+    "Model name": {
+        "fr": "Nom du modèle",
+        "en": "Model name",
+    },
+    "Type the model name in full to remove it:": {
+        "fr": "Tape le nom du modèle en entier pour le retirer :",
+        "en": "Type the model name in full to remove it:",
+    },
+    "Pulling — Ctrl+C interrupts": {
+        "fr": "Pose en cours — Ctrl+C interrompt",
+        "en": "Pulling — Ctrl+C interrupts",
+    },
+    "Model posed.": {
+        "fr": "Modèle posé.",
+        "en": "Model posed.",
+    },
+    "Model removed.": {
+        "fr": "Modèle retiré.",
+        "en": "Model removed.",
+    },
+    "Interrupted before the server answered; the model list tells what it did.": {
+        "fr": "Interrompu avant la réponse du serveur ; la liste des modèles dira ce qu'il a fait.",
+        "en": "Interrupted before the server answered; the model list tells what it did.",
+    },
+    "The pull is running at the server.": {
+        "fr": "La pose continue chez le serveur.",
+        "en": "The pull is running at the server.",
+    },
+    "The server refused:": {
+        "fr": "Le serveur a refusé :",
+        "en": "The server refused:",
+    },
+    "The server said nothing.": {
+        "fr": "Le serveur n'a rien dit.",
+        "en": "The server said nothing.",
+    },
+    "No model name given.": {
+        "fr": "Aucun nom de modèle donné.",
+        "en": "No model name given.",
+    },
+    "This server does not offer model management.": {
+        "fr": "Ce serveur n'offre pas la gestion des modèles.",
+        "en": "This server does not offer model management.",
+    },
+    "This server needs a key — set it on the server card.": {
+        "fr": "Ce serveur exige une clé — pose-la sur la fiche du serveur.",
+        "en": "This server needs a key — set it on the server card.",
+    },
+    "Jan installs its models from its own desktop application.": {
+        "fr": "Jan installe ses modèles depuis sa propre application de bureau.",
+        "en": "Jan installs its models from its own desktop application.",
+    },
+    "GPT4All serves what its desktop application already loaded.": {
+        "fr": "GPT4All sert ce que son application de bureau a déjà chargé.",
+        "en": "GPT4All serves what its desktop application already loaded.",
+    },
+    "KoboldCpp serves one model chosen when its process started.": {
+        "fr": "KoboldCpp sert un modèle choisi au lancement de son processus.",
+        "en": "KoboldCpp serves one model chosen when its process started.",
+    },
+    "Text generation web UI downloads its models from its own host.": {
+        "fr": "Text generation web UI télécharge ses modèles depuis son propre hôte.",
+        "en": "Text generation web UI downloads its models from its own host.",
+    },
+    "vLLM serves one model chosen when its process started.": {
+        "fr": "vLLM sert un modèle choisi au lancement de son processus.",
+        "en": "vLLM serves one model chosen when its process started.",
+    },
+    "A remote provider serves its own models.": {
+        "fr": "Un fournisseur distant sert ses propres modèles.",
+        "en": "A remote provider serves its own models.",
+    },
+    "The stream stopped before the end.": {
+        "fr": "Le flux s'est arrêté avant la fin.",
+        "en": "The stream stopped before the end.",
+    },
+    "LM Studio has no endpoint that deletes weights.": {
+        "fr": "LM Studio n'a aucun point de terminaison qui supprime des poids.",
+        "en": "LM Studio has no endpoint that deletes weights.",
+    },
+    "TabbyAPI has no endpoint that deletes weights.": {
+        "fr": "TabbyAPI n'a aucun point de terminaison qui supprime des poids.",
+        "en": "TabbyAPI has no endpoint that deletes weights.",
+    },
+    "EXO removes the model card, never the weights it downloaded.": {
+        "fr": "EXO retire la fiche du modèle, jamais les poids téléchargés.",
+        "en": "EXO removes the model card, never the weights it downloaded.",
+    },
+    "Save the conversation": {
+        "fr": "Sauver la conversation",
+        "en": "Save the conversation",
     },
     # Mobile : adb
     "Mobile - Android devices over adb": {

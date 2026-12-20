@@ -18,6 +18,14 @@ le paquet, lui, doit rester importable seul — est vérifiée dans
 
 `_menu_header()` enregistre une télémétrie dans `~/.erplibre` : tout test qui
 appelle une méthode de menu la neutralise, sinon il écrit pour de vrai.
+
+DEUX autres écrivains ont le même piège, et ils sont plus discrets : un tour
+de conversation ajoute une ligne au journal des mesures ET une paire de lignes
+à la séance gardée, sous `~/.erplibre`. Un test qui fait tourner la boucle y
+laisse des tours qui n'ont jamais eu lieu — durée nulle, comptes absents — au
+milieu de vrais, et rien ne les distingue à la relecture. Les deux sont donc
+détournés vers un dossier temporaire pour TOUT le fichier, par `setUpModule` :
+un correctif posé dans chaque aide ne protège que les tests déjà écrits.
 """
 
 from __future__ import annotations
@@ -28,7 +36,39 @@ import os
 import unittest
 from unittest.mock import patch
 
+from script.todo import todo as todo_module
+from script.todo.assistant import mesure as _mesure
+from script.todo.assistant import sessions as _sessions
 from script.todo.todo_i18n import t
+
+# Les DEUX écrivains que la boucle de conversation nourrit, détournés pour
+# tout le fichier. Chacun vise le dossier personnel de qui lance la suite —
+# le journal des mesures et les séances gardées — et un test qui les
+# oublierait y laisserait des tours qui n'ont jamais eu lieu, au milieu de
+# vrais. Les détourner ICI couvre aussi les tests qu'on écrira demain, là où
+# un correctif par aide ne couvre que ceux d'aujourd'hui.
+_ECRIVAINS = []
+
+
+def setUpModule():
+    import tempfile
+
+    _ECRIVAINS.append(tempfile.TemporaryDirectory())
+    racine = _ECRIVAINS[0].name
+    _ECRIVAINS.append(_sessions.BASE)
+    _sessions.BASE = (racine, "sessions")
+    _ECRIVAINS.append(_mesure.ecrire)
+    _mesure.ecrire = lambda mesure, **kw: _mesure.__dict__["_vrai_ecrire"](
+        mesure, racine=racine
+    )
+    _mesure.__dict__["_vrai_ecrire"] = _ECRIVAINS[2]
+
+
+def tearDownModule():
+    _mesure.ecrire = _ECRIVAINS[2]
+    _sessions.BASE = _ECRIVAINS[1]
+    _ECRIVAINS[0].cleanup()
+
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -121,6 +161,48 @@ class Cablage(unittest.TestCase):
             todo.prompt_assistant()
         mock_mail.assert_called_once()
         mock_llm.assert_not_called()
+
+    def test_six_dispatche_vers_les_modeles_seulement(self):
+        """La section « Déploiement » ne consomme aucun numéro : `[6]` suit
+        la fiche du serveur, et les cinq entrées d'avant gardent les leurs."""
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        with (
+            patch.object(TODO, "_llm_models") as mock_models,
+            patch("script.todo.assistant.fingerprint.collect", return_value={}),
+            patch("script.todo.assistant.servers.load", return_value=[]),
+            patch("click.prompt", side_effect=["6", "0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            todo.prompt_assistant_llm()
+        mock_models.assert_called_once_with()
+
+    def test_les_deux_ecrans_neufs_se_situent_dans_le_fil(self):
+        from script.todo.todo import TODO
+
+        for methode, miette in (
+            ("_llm_models", "Models"),
+        ):
+            with self.subTest(methode):
+                self.assertEqual(TODO._MENU_LABELS.get(methode), miette)
+
+    def test_les_modeles_tombent_dans_les_serveurs_quand_il_n_y_en_a_pas(
+        self,
+    ):
+        """Une entrée de menu n'a jamais de raison d'être une impasse : sans
+        serveur, l'écran des modèles mène à celui des serveurs."""
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        with (
+            patch.object(TODO, "_llm_servers") as mock_servers,
+            patch("script.todo.assistant.fingerprint.collect", return_value={}),
+            patch("script.todo.assistant.servers.load", return_value=[]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            todo._llm_models()
+        mock_servers.assert_called_once_with()
 
     def test_le_sous_menu_s_ouvre_sans_aucun_serveur_configure(self):
         """Une machine sans serveur est le cas de la PREMIÈRE utilisation.
@@ -365,7 +447,14 @@ class Balayage(unittest.TestCase):
             patch.object(llm_disc, "sweep", return_value=touches),
             patch.object(llm_fp, "collect", side_effect=collect),
             patch.object(llm_fp, "identify", side_effect=identifier),
-            patch.object(todo, "_llm_keep", side_effect=gardes.append),
+            # `tunnels` reste hors de la capture : ces touches n'en montent aucun.
+            patch.object(
+                todo,
+                "_llm_keep",
+                side_effect=lambda trouves, tunnels=(), declares=(): gardes.append(
+                    trouves
+                ),
+            ),
             redirect_stdout(sortie),
         ):
             todo._llm_probe_and_keep(["198.51.100.1"])
@@ -1415,6 +1504,685 @@ class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
         self.assertIn("198.51.100.1:8080", rendu)
 
 
+class LaCleOpenAINeVaQuAOpenAI(unittest.TestCase):
+    """Un `kdbx` nu ne vaut la clé OpenAI que pour api.openai.com.
+
+    Une fiche éditée ou copiée qui le porte pour un autre hôte recevait la
+    clé du coffre, en conversation comme dans l'environnement d'Aider.
+    """
+
+    def _cle(self, host):
+        from script.todo.assistant import servers as llm
+        from script.todo.todo import TODO
+
+        serveur = llm.Server(
+            handle="server-1",
+            label="fiche",
+            host=host,
+            port=443,
+            software="openai",
+            model="m",
+            hosting="global",
+            secret_ref="kdbx",
+        )
+        todo = TODO()
+        with patch.object(todo_module.TODO, "_llm_openai_key", lambda s: "cle-coffre"):
+            return todo._llm_server_key(serveur)
+
+    def test_un_autre_hote_ne_recoit_rien(self):
+        for host in ("198.51.100.9", "cinabre.invalid", "api.openai.com.invalid"):
+            with self.subTest(host):
+                self.assertEqual("", self._cle(host))
+
+    def test_api_openai_com_recoit_la_cle_sans_casse_ni_point_final(self):
+        for host in ("api.openai.com", "API.OpenAI.com."):
+            with self.subTest(host):
+                self.assertEqual("cle-coffre", self._cle(host))
+
+    def test_le_repli_distant_recoit_la_cle(self):
+        from script.todo.assistant_menu import REPLI_OPENAI
+        from script.todo.todo import TODO
+
+        with patch.object(todo_module.TODO, "_llm_openai_key", lambda s: "cle-coffre"):
+            self.assertEqual("cle-coffre", TODO()._llm_server_key(REPLI_OPENAI))
+
+
+class LaPoigneeDuServeurEnUsageSuitSaFiche(unittest.TestCase):
+    """Les poignées se rattribuent par le rang ; le serveur en usage suit sa
+    FICHE, pas son ancien rang.
+
+    Après le retrait d'une fiche d'avant, la poignée du serveur en usage
+    désignait une autre fiche : la marque « en usage » tombait sur la
+    mauvaise ligne, et `/model` réécrivait la mauvaise entrée.
+    """
+
+    def _registre(self):
+        return [
+            {
+                "label": f"fiche-{rang}",
+                "host": "198.51.100.5",
+                "port": 11434,
+                "software": "ollama",
+                "model": f"modele-{rang}",
+                "hosting": "lan",
+                "secret_ref": "",
+            }
+            for rang in (1, 2, 3)
+        ]
+
+    def _todo(self):
+        from script.todo.assistant import servers as llm
+        from script.todo.todo import TODO
+
+        self.registre = self._registre()
+        todo = TODO()
+        todo._llm_session = None
+        todo._llm_get_config = lambda keys: [dict(e) for e in self.registre]
+
+        def ecrire(keys, valeur):
+            self.registre = [dict(e) for e in valeur]
+
+        todo._llm_set_config = ecrire
+        connus = llm.load(get_config=todo._llm_get_config)
+        todo._llm_state()["serveur"] = connus[2]
+        return todo, connus
+
+    def test_retirer_une_fiche_d_avant_recale_la_poignee(self):
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual("modele-3", courant.model)
+        self.assertEqual("server-2", courant.handle)
+
+    def test_model_reecrit_la_fiche_en_usage_et_pas_sa_voisine(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        todo._llm_remember_model(replace(courant, model="modele-neuf"))
+        self.assertEqual(
+            ["modele-2", "modele-neuf"], [e["model"] for e in self.registre]
+        )
+
+    def test_la_marque_en_usage_tombe_sur_la_bonne_ligne(self):
+        todo, connus = self._todo()
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        # Le recalage est neutralisé : la marque seule doit tenir.
+        todo._llm_state()["serveur"] = connus[2]
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch.object(todo_module.TODO, "_llm_loaded", lambda self, c: {}),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print"),
+        ):
+            todo._llm_servers()
+        marquees = [ligne for ligne in vu[0].splitlines() if t("in use") in ligne]
+        self.assertEqual(1, len(marquees), vu[0])
+        self.assertIn("fiche-3", marquees[0])
+
+    def _marquees(self, todo):
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch.object(todo_module.TODO, "_llm_loaded", lambda self, c: {}),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print"),
+        ):
+            todo._llm_servers()
+        return [ligne for ligne in vu[0].splitlines() if t("in use") in ligne]
+
+    def test_un_autre_modele_en_usage_garde_la_marque_de_sa_fiche(self):
+        """Une séance reprise sur son propre modèle tient un serveur dont le
+        modèle n'est pas celui de sa fiche : la fiche reste marquée."""
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        marquees = self._marquees(todo)
+        self.assertEqual(1, len(marquees), marquees)
+        self.assertIn("fiche-3", marquees[0])
+
+    def test_un_autre_modele_en_usage_suit_sa_fiche_au_retrait(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        with (
+            patch("click.prompt", side_effect=["1", "fiche-1"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual(("server-2", "modele-ancien"), (courant.handle, courant.model))
+
+    def test_retirer_sa_fiche_retire_un_autre_modele_en_usage(self):
+        from dataclasses import replace
+
+        todo, connus = self._todo()
+        todo._llm_state()["serveur"] = replace(connus[2], model="modele-ancien")
+        with (
+            patch("click.prompt", side_effect=["3", "fiche-3"]),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(connus)
+        self.assertIsNone(todo._llm_state()["serveur"])
+
+
+class LaPurgeDesServeursMuets(unittest.TestCase):
+    """Assistant › IA › LLM › Serveurs › Purger les serveurs injoignables.
+
+    La sonde et l'écriture du registre sont remplacées : rien ne part sur le
+    réseau, et seul ce que reçoit `save` est lu.
+    """
+
+    def _serveurs(self):
+        from dataclasses import replace
+
+        from script.todo.assistant import servers as llm_servers
+
+        def serveur(handle, host, port, software="ollama"):
+            return llm_servers.Server(
+                handle=handle,
+                label=f"{software} {host}",
+                host=host,
+                port=port,
+                software=software,
+                model="",
+                hosting="local",
+                secret_ref="",
+            )
+
+        return [
+            serveur("server-1", "198.51.100.1", 11434),
+            serveur("server-2", "198.51.100.2", 8080, "vllm"),
+            # Même hôte:port que le deuxième, un autre modèle : deux usages
+            # d'une même adresse, et non un doublon.
+            replace(serveur("server-3", "198.51.100.2", 8080, "vllm"), model="autre"),
+            serveur("server-4", "198.51.100.3", 52415, "exo"),
+        ]
+
+    def _purger(
+        self, vivants, reponses=("o",), courant=None, connus=None, catalogues=None
+    ):
+        """Rend (restants sauvés ou None, couples sondés, réglages, sortie).
+
+        `catalogues` donne, par couple hôte:port, les modèles annoncés ; un
+        couple absent ne laisse rien lire.
+        """
+        from types import SimpleNamespace
+
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        catalogues = catalogues or {}
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = courant
+        reponses = list(reponses)
+        gardes, sondes = {}, {}
+
+        def sweep(jobs, **kw):
+            sondes["jobs"], sondes["reglages"] = list(jobs), kw
+            return [job for job in jobs if job in vivants]
+
+        self.invites = []
+
+        def repondre(invite, *a, **kw):
+            self.invites.append(invite)
+            return reponses.pop(0)
+
+        sorti = []
+        with (
+            patch.object(llm_disc, "sweep", side_effect=sweep),
+            patch.object(
+                llm_fp,
+                "collect",
+                side_effect=lambda host, port, **kw: (
+                    {"couple": (host, port)} if (host, port) in catalogues else {}
+                ),
+            ),
+            patch.object(
+                llm_fp,
+                "identify",
+                side_effect=lambda corps, **kw: SimpleNamespace(
+                    models=tuple(catalogues[corps["couple"]])
+                ),
+            ),
+            patch("click.prompt", side_effect=repondre),
+            patch(
+                "script.todo.assistant.servers.save",
+                side_effect=lambda restants, **kw: gardes.setdefault(
+                    "restants", list(restants)
+                ),
+            ),
+            # Le registre relu après la purge est celui que le test a sauvé,
+            # jamais celui du checkout qui lance la suite.
+            patch(
+                "script.todo.assistant.servers.load",
+                side_effect=lambda **kw: list(gardes.get("restants", [])),
+            ),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_purge_servers(connus or self._serveurs())
+        self.assertEqual([], reponses)
+        self.todo = todo
+        return gardes.get("restants"), sondes, "\n".join(sorti)
+
+    def test_seuls_les_muets_partent_et_les_poignees_se_renumerotent(self):
+        restants, _, sortie = self._purger({("198.51.100.2", 8080)})
+        self.assertEqual(
+            [("server-1", "198.51.100.2"), ("server-2", "198.51.100.2")],
+            [(s.handle, s.host) for s in restants],
+        )
+        self.assertIn("198.51.100.1:11434", sortie)
+        self.assertIn("198.51.100.3:52415", sortie)
+        self.assertIn(t("Servers removed: %s") % 2, sortie)
+
+    def test_un_couple_partage_n_est_sonde_qu_une_fois(self):
+        _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(3, len(sondes["jobs"]))
+
+    def test_le_delai_ne_descend_pas_sous_celui_de_la_purge(self):
+        """Le délai du balayage, 0,3 s, ferait passer un serveur lent pour
+        mort ; une préférence plus longue est gardée."""
+        from script.todo import assistant_menu as menu
+        from script.todo.todo import TODO
+
+        _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(menu.PURGE_DELAI, sondes["reglages"]["timeout"])
+        with patch.object(TODO, "_llm_sweep_tuning", return_value={"timeout": 9.0}):
+            _, sondes, _ = self._purger(set(), reponses=("n",))
+        self.assertEqual(9.0, sondes["reglages"]["timeout"])
+
+    def test_refuser_ne_retire_rien(self):
+        restants, _, sortie = self._purger(set(), reponses=("n",))
+        self.assertIsNone(restants)
+        self.assertIn(t("Cancelled."), sortie)
+
+    def test_tous_repondent_rien_a_confirmer(self):
+        tous = {
+            ("198.51.100.1", 11434),
+            ("198.51.100.2", 8080),
+            ("198.51.100.3", 52415),
+        }
+        restants, _, sortie = self._purger(tous, reponses=())
+        self.assertIsNone(restants)
+        self.assertIn(t("Every server answers, as listed."), sortie)
+
+    def test_un_doublon_qui_repond_part_et_le_premier_reste(self):
+        from dataclasses import replace
+
+        premier, autre, _, _ = self._serveurs()
+        double = replace(premier, handle="server-3", label="seconde fiche")
+        tous = {("198.51.100.1", 11434), ("198.51.100.2", 8080)}
+        restants, sondes, sortie = self._purger(tous, connus=[premier, autre, double])
+        self.assertEqual([premier.label, autre.label], [s.label for s in restants])
+        self.assertIn(t("Duplicates of an entry kept:"), sortie)
+        self.assertIn("seconde fiche", sortie)
+        self.assertNotIn(t("Not answering:"), sortie)
+        self.assertIn(t("Servers removed: %s") % 1, sortie)
+
+    def test_muets_et_doublons_partent_sous_une_seule_confirmation(self):
+        from dataclasses import replace
+
+        connus = self._serveurs()
+        connus.append(replace(connus[1], handle="server-5", label="bis"))
+        restants, _, sortie = self._purger({("198.51.100.2", 8080)}, connus=connus)
+        self.assertEqual(2, len(restants))
+        self.assertIn(
+            t("Remove the listed servers (%s)?") % 3, sortie + str(self.invites)
+        )
+
+    def test_un_modele_que_le_serveur_n_annonce_plus_part(self):
+        """Un vLLM ne sert qu'un modèle : la fiche de l'ancien est périmée."""
+        from dataclasses import replace
+
+        premier, autre, _, _ = self._serveurs()
+        ancien = replace(autre, handle="server-3", model="ancien:1b")
+        neuf = replace(autre, model="neuf:2b")
+        couple = ("198.51.100.2", 8080)
+        restants, _, sortie = self._purger(
+            {couple}, connus=[neuf, ancien], catalogues={couple: ["neuf:2b"]}
+        )
+        self.assertEqual(["neuf:2b"], [s.model for s in restants])
+        self.assertIn(t("Model no longer announced:"), sortie)
+        self.assertIn(f"({t('announces')} neuf:2b)", sortie)
+
+    def test_latest_et_la_casse_ne_rendent_pas_une_fiche_perimee(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        fiche = replace(autre, model="Llama3")
+        restants, _, sortie = self._purger(
+            {couple},
+            reponses=(),
+            connus=[fiche],
+            catalogues={couple: ["llama3:latest"]},
+        )
+        self.assertIsNone(restants)
+        self.assertIn(t("Every server answers, as listed."), sortie)
+
+    def test_un_catalogue_illisible_ou_une_fiche_sans_modele_restent(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        lisible = ("198.51.100.2", 8080)
+        illisible = ("198.51.100.9", 8080)
+        connus = [
+            replace(autre, model=""),
+            replace(autre, host="198.51.100.9", model="quelconque"),
+        ]
+        restants, _, _ = self._purger(
+            {lisible, illisible},
+            reponses=(),
+            connus=connus,
+            catalogues={lisible: ["autre-chose"]},
+        )
+        self.assertIsNone(restants)
+
+    def test_un_catalogue_large_garde_un_modele_qui_ne_tourne_pas(self):
+        """exo annonce ce qu'il sait charger : sans instance, la fiche reste."""
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        fiche = replace(autre, software="exo", model="famille/modele-dormant")
+        restants, _, _ = self._purger(
+            {couple},
+            reponses=(),
+            connus=[fiche],
+            catalogues={couple: ["famille/autre", "famille/modele-dormant"]},
+        )
+        self.assertIsNone(restants)
+
+    def test_le_serveur_en_usage_perime_retombe(self):
+        from dataclasses import replace
+
+        _, autre, _, _ = self._serveurs()
+        couple = ("198.51.100.2", 8080)
+        ancien = replace(autre, model="ancien:1b")
+        self._purger(
+            {couple}, courant=ancien, connus=[ancien], catalogues={couple: ["neuf"]}
+        )
+        self.assertIsNone(self.todo._llm_state()["serveur"])
+
+    def test_le_serveur_en_usage_muet_retombe(self):
+        courant = self._serveurs()[0]
+        self._purger({("198.51.100.2", 8080)}, courant=courant)
+        self.assertIsNone(self.todo._llm_state()["serveur"])
+
+    def test_un_serveur_de_session_hors_registre_reste_en_usage(self):
+        """Il n'a pas été sondé : rien ne dit qu'il est muet."""
+        from dataclasses import replace
+
+        from script.todo.assistant import servers as llm_servers
+
+        courant = replace(self._serveurs()[0], host="127.0.0.1", port=11434)
+        restants, _, _ = self._purger({("198.51.100.2", 8080)}, courant=courant)
+        en_usage = self.todo._llm_state()["serveur"]
+        self.assertEqual(replace(courant, handle=en_usage.handle), en_usage)
+        # Sa poignée désignait une fiche du registre qui n'est pas lui : elle
+        # ne lui reste pas, sans quoi /model réécrirait cette autre fiche.
+        self.assertEqual(llm_servers.UNASSIGNED_HANDLE, en_usage.handle)
+        self.assertNotIn(en_usage.handle, [s.handle for s in restants or []])
+
+    def test_l_entree_suit_supprimer_dans_la_liste_des_serveurs(self):
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        connus = self._serveurs()
+        invites = []
+        reponses = [str(len(connus) + 3), "0"]
+
+        def repondre(invite, *a, **kw):
+            invites.append(invite)
+            return reponses.pop(0)
+
+        with (
+            patch.object(llm_servers, "load", return_value=connus),
+            patch.object(TODO, "_llm_loaded", return_value={}),
+            patch.object(TODO, "_llm_purge_servers") as purger,
+            patch("click.prompt", side_effect=repondre),
+            patch("builtins.print"),
+        ):
+            TODO()._llm_servers()
+        purger.assert_called_once_with(connus)
+        self.assertIn(f"[{len(connus) + 3}]", str(invites[0]))
+        self.assertIn(
+            t("Purge unreachable, duplicate or stale servers"), str(invites[0])
+        )
+
+
+class LeRegistreNeSeRemplitPasDeDoublons(unittest.TestCase):
+    """Ni la recherche, ni l'ajout à la main, ni `/model` n'écrivent une
+    entrée que le registre porte déjà (hôte, port, logiciel, modèle).
+
+    Le registre se lit et s'écrit par les deux accesseurs de l'instance,
+    remplacés : rien ne touche un fichier de configuration.
+    """
+
+    ENTREE = {
+        "label": "atelier",
+        "host": "198.51.100.7",
+        "port": 11434,
+        "software": "ollama",
+        "model": "petit-modele:7b",
+        "hosting": "lan",
+        "secret_ref": "",
+    }
+
+    def _todo(self, connus):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        self.ecrits = {}
+        todo._llm_get_config = lambda keys: [dict(c) for c in connus]
+        todo._llm_set_config = lambda keys, val: self.ecrits.update({"v": val})
+        return todo
+
+    def _empreinte(self, modele="petit-modele:7b"):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        return llm_fp.Fingerprint("ollama", "", (modele,), frozenset(), ())
+
+    def _garder(self, todo, trouves):
+        sorti = []
+        with (
+            patch("click.prompt", return_value="o"),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_keep(trouves)
+        return "\n".join(sorti)
+
+    def test_la_recherche_ne_regarde_pas_ce_qui_est_deja_connu(self):
+        todo = self._todo([self.ENTREE])
+        sortie = self._garder(todo, [("198.51.100.7", 11434, self._empreinte())])
+        self.assertEqual({}, self.ecrits)
+        self.assertIn(f"1 {t('already known')}", sortie)
+
+    def test_un_serveur_touche_deux_fois_n_entre_qu_une_fois(self):
+        todo = self._todo([self.ENTREE])
+        neuf = ("198.51.100.8", 8080, self._empreinte("autre:1b"))
+        self._garder(todo, [neuf, neuf])
+        self.assertEqual(
+            [("198.51.100.7", 11434), ("198.51.100.8", 8080)],
+            [(e["host"], e["port"]) for e in self.ecrits["v"]],
+        )
+
+    def test_un_serveur_derriere_un_tunnel_se_classe_par_son_relais(self):
+        """L'adresse locale d'un tunnel est la boucle locale ; ce qui y part
+        ressort chez le relais. Le classer « loopback » retirait la retape
+        d'un tiers et le refus de la porte de contexte."""
+        from script.todo.assistant.discover import Forward
+
+        tunnel = Forward(
+            alias="azurite.invalid",
+            bind="127.0.0.1",
+            local_port=49731,
+            host="127.0.0.1",
+            port=8000,
+            # Ni locale ni privée pour `ipaddress`, contrairement aux plages
+            # de documentation : c'est l'adresse d'un tiers.
+            relais="192.88.99.1",
+        )
+        todo = self._todo([])
+        with (
+            patch("click.prompt", return_value="o"),
+            patch("builtins.print"),
+        ):
+            todo._llm_keep(
+                [
+                    ("127.0.0.1", 49731, self._empreinte()),
+                    ("127.0.0.1", 11434, self._empreinte("x:1b")),
+                ],
+                declares=[tunnel],
+            )
+        self.assertEqual(
+            {49731: "global", 11434: "loopback"},
+            {e["port"]: e["hosting"] for e in self.ecrits["v"]},
+        )
+
+    @staticmethod
+    def _tunnel_vers_un_tiers(local_port=11434):
+        from script.todo.assistant.discover import Forward
+
+        return Forward(
+            alias="azurite.invalid",
+            bind="127.0.0.1",
+            local_port=local_port,
+            host="127.0.0.1",
+            port=11434,
+            relais="192.88.99.1",
+        )
+
+    def _courant_sans_registre(self, tunnels):
+        todo = self._todo([])
+        todo._llm_state()["tunnels"] = tunnels
+        sonde = [(11434, self._empreinte())]
+        with (
+            patch.object(todo_module.TODO, "_llm_probe_loopback", lambda _s: sonde),
+            patch.object(
+                todo_module.TODO,
+                "_llm_tunnels",
+                side_effect=AssertionError("aucun ssh -G pendant un affichage"),
+            ),
+        ):
+            return todo._llm_current()
+
+    def test_sans_registre_la_boucle_d_un_tunnel_lu_se_classe_par_lui(self):
+        """Le serveur offert par la boucle locale, quand le registre est vide,
+        est l'extrémité d'un tunnel déjà lu : il se classe par son relais."""
+        courant = self._courant_sans_registre([self._tunnel_vers_un_tiers()])
+        self.assertEqual("global", courant.hosting)
+
+    def test_sans_registre_ni_tunnels_lus_la_boucle_reste_locale(self):
+        self.assertEqual("loopback", self._courant_sans_registre(None).hosting)
+        autre = self._courant_sans_registre([self._tunnel_vers_un_tiers(49731)])
+        self.assertEqual("loopback", autre.hosting)
+
+    def test_l_ajout_a_la_main_d_une_extremite_de_tunnel(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo([])
+        reponses = ["127.0.0.1", "11434", "par le tunnel"]
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch.object(llm_fp, "collect", return_value={}),
+            patch.object(llm_fp, "identify", return_value=self._empreinte()),
+            patch.object(
+                todo_module.TODO,
+                "_llm_tunnels",
+                lambda _s: [self._tunnel_vers_un_tiers()],
+            ),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual(["global"], [e["hosting"] for e in self.ecrits["v"]])
+
+    def test_un_autre_modele_a_la_meme_adresse_reste_distinct(self):
+        todo = self._todo([self.ENTREE])
+        self._garder(todo, [("198.51.100.7", 11434, self._empreinte("autre:1b"))])
+        self.assertEqual(2, len(self.ecrits["v"]))
+
+    def test_l_ajout_a_la_main_d_un_serveur_connu_n_ecrit_rien(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo([self.ENTREE])
+        reponses = ["198.51.100.7", "11434", "un autre nom"]
+        sorti = []
+        with (
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch.object(llm_fp, "collect", return_value={}),
+            patch.object(llm_fp, "identify", return_value=self._empreinte()),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            todo._llm_add_server()
+        self.assertEqual({}, self.ecrits)
+        self.assertIn(t("Already known: %s") % "atelier", "\n".join(sorti))
+
+    def test_model_ne_duplique_pas_une_entree_qui_porte_deja_le_modele(self):
+        from script.todo.assistant import servers as llm_servers
+
+        autre = dict(self.ENTREE, model="autre:1b")
+        todo = self._todo([self.ENTREE, autre])
+        choisi = llm_servers.load(get_config=todo._llm_get_config)[0]
+        todo._llm_remember_model(replace_model(choisi, "autre:1b"))
+        self.assertEqual({}, self.ecrits)
+
+    def test_model_ne_change_que_l_entree_en_usage(self):
+        from script.todo.assistant import servers as llm_servers
+
+        autre = dict(self.ENTREE, model="autre:1b")
+        todo = self._todo([self.ENTREE, autre])
+        en_usage = llm_servers.load(get_config=todo._llm_get_config)[1]
+        todo._llm_remember_model(replace_model(en_usage, "troisieme:3b"))
+        self.assertEqual(
+            ["petit-modele:7b", "troisieme:3b"],
+            [e["model"] for e in self.ecrits["v"]],
+        )
+
+
+def replace_model(serveur, modele):
+    from dataclasses import replace
+
+    return replace(serveur, model=modele)
+
+
 class LesRangsDuCatalogueGptNeSeVolentPas(unittest.TestCase):
     """Les entrées du catalogue se désignent par une LETTRE.
 
@@ -1536,6 +2304,1092 @@ class LOuvertureDuMenuNeLanceRien(unittest.TestCase):
         ):
             TODO().prompt_assistant_ia()
         self.assertEqual(lances, [])
+
+
+class LesTunnelsDansLeBalayage(unittest.TestCase):
+    """Ce qu'un `LocalForward` déclaré change pour la recherche de serveur.
+
+    Un service derrière un pare-feu qui ne laisse passer que le port de ssh
+    n'ouvre aucun port vu du dehors. Sonder le nom d'hôte de son alias rend
+    « aucun serveur » sur un hôte qui en sert trois, et c'est un faux négatif
+    présenté comme un fait. L'extrémité locale de la redirection répond, elle,
+    et son port ne se devine pas : aucune liste ne contient un numéro que
+    l'utilisateur a choisi.
+
+    Deux régressions silencieuses sont visées ici. Le PRODUIT CARTÉSIEN : un
+    port de tunnel croisé avec les autres adresses frappe des portes que
+    personne n'a déclarées. Et le TUNNEL MORT pris pour une absence : la
+    déclaration prouve que quelqu'un a désigné ce service, seul le processus
+    qui porte la redirection manque.
+    """
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_session = None
+        return todo
+
+    @staticmethod
+    def _tunnels():
+        from script.todo.assistant.discover import Forward
+
+        return [
+            Forward(
+                alias="azurite.invalid",
+                bind="127.0.0.1",
+                local_port=49731,
+                host="192.0.2.31",
+                port=8000,
+            ),
+            Forward(
+                alias="azurite.invalid",
+                bind="127.0.0.1",
+                local_port=49732,
+                host="192.0.2.31",
+                port=8001,
+            ),
+        ]
+
+    def test_un_tunnel_est_un_couple_precis_jamais_un_produit(self):
+        """Le port d'un tunnel appartient à UNE extrémité. Le croiser avec
+        les hôtes distants frapperait des portes que personne n'a nommées, et
+        multiplierait le balayage par le nombre de tunnels."""
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo()
+        vus = []
+        with (
+            patch.object(llm_disc, "sweep", lambda jobs, **kw: vus.extend(jobs) or []),
+            patch("click.prompt", side_effect=["n"]),
+            patch("script.todo.todo_telemetry.record"),
+            patch("builtins.print"),
+        ):
+            todo._llm_probe_and_keep(["192.0.2.21"], tunnels=self._tunnels())
+        self.assertEqual(len(llm_fp.PORTS) + 2, len(vus))
+        self.assertIn(("127.0.0.1", 49731), vus)
+        self.assertIn(("127.0.0.1", 49732), vus)
+        for port in (49731, 49732):
+            self.assertNotIn(("192.0.2.21", port), vus)
+
+    def test_un_tunnel_qui_repond_ne_pose_aucune_question(self):
+        """Le montage ne se propose que devant un port fermé : demander
+        devant un tunnel vivant ferait une question par recherche."""
+        todo = self._todo()
+        with patch("click.prompt", side_effect=AssertionError("question")):
+            repris = todo._llm_mount_tunnels(
+                self._tunnels(),
+                [("127.0.0.1", 49731), ("127.0.0.1", 49732)],
+            )
+        self.assertEqual([], repris)
+
+    def test_un_tunnel_mort_se_dit_et_ne_monte_rien_sans_oui(self):
+        """Rien n'est lancé sans un oui, et les tunnels d'un alias sont
+        groupés : ssh en monte toutes les redirections d'un coup, donc une
+        question par port en poserait trois pour un seul oui."""
+        import io
+        import subprocess
+        from contextlib import redirect_stdout
+
+        lances = []
+
+        def refuser(argv, *a, **kw):
+            lances.append(argv)
+            raise AssertionError(f"sous-processus lancé : {argv}")
+
+        todo = self._todo()
+        sortie = io.StringIO()
+        with (
+            patch("click.prompt", side_effect=["n"]),
+            patch.object(subprocess, "run", refuser),
+            redirect_stdout(sortie),
+        ):
+            repris = todo._llm_mount_tunnels(self._tunnels(), [])
+        self.assertEqual([], lances)
+        self.assertEqual([], repris)
+        self.assertIn("azurite.invalid", sortie.getvalue())
+        self.assertEqual(1, sortie.getvalue().count("azurite.invalid"))
+
+    def test_un_oui_monte_l_alias_avec_le_garde_fou_de_ssh(self):
+        """Sans `ExitOnForwardFailure`, un ssh détaché rend 0 alors qu'aucune
+        redirection n'a pu être liée : le menu annoncerait un tunnel monté
+        devant un port fermé, ce qui est le cas courant du port déjà pris."""
+        import subprocess
+
+        from script.todo.assistant import discover as llm_disc
+
+        lances = []
+
+        def faux_ssh(argv, *a, **kw):
+            lances.append(argv)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        todo = self._todo()
+        with (
+            patch("click.prompt", side_effect=["o"]),
+            patch.object(subprocess, "run", faux_ssh),
+            patch.object(llm_disc, "sweep", lambda jobs, **kw: list(jobs)),
+            patch("builtins.print"),
+        ):
+            repris = todo._llm_mount_tunnels(self._tunnels(), [])
+        self.assertEqual(1, len(lances), "un ssh par alias, pas par tunnel")
+        self.assertIn("-o", lances[0])
+        self.assertIn("ExitOnForwardFailure=yes", lances[0])
+        self.assertIn("-f", lances[0])
+        self.assertIn("-N", lances[0])
+        self.assertEqual("azurite.invalid", lances[0][-1])
+        # Les redirections sont celles de l'entrée, jamais recopiées en
+        # argument : les réécrire les ferait diverger du fichier.
+        self.assertNotIn("-L", lances[0])
+        self.assertEqual([("127.0.0.1", 49731), ("127.0.0.1", 49732)], repris)
+
+    def test_un_ssh_qui_echoue_le_dit_et_ne_reprend_rien(self):
+        import io
+        import subprocess
+        from contextlib import redirect_stdout
+
+        def ssh_rate(argv, *a, **kw):
+            return subprocess.CompletedProcess(argv, 255, "", "Address in use")
+
+        todo = self._todo()
+        sortie = io.StringIO()
+        with (
+            patch("click.prompt", side_effect=["o"]),
+            patch.object(subprocess, "run", ssh_rate),
+            redirect_stdout(sortie),
+        ):
+            repris = todo._llm_mount_tunnels(self._tunnels(), [])
+        self.assertEqual([], repris)
+        self.assertIn("Address in use", sortie.getvalue())
+
+    def test_les_ports_de_la_boucle_locale_portent_ceux_des_tunnels(self):
+        """Sans eux, « Ici » ne frappe que des numéros connus d'avance, et un
+        poste dont les modèles arrivent par tunnel n'y trouve rien."""
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo()
+        with patch.object(todo, "_llm_tunnels", lambda: self._tunnels()):
+            ports = todo._llm_loopback_ports()
+        self.assertEqual(len(ports), len(set(ports)))
+        for port in llm_fp.PORTS:
+            self.assertIn(port, ports)
+        self.assertIn(49731, ports)
+        self.assertIn(49732, ports)
+
+    def test_un_tunnel_sur_un_port_deja_balaye_ne_prete_pas_son_nom(self):
+        """Le cas qui ferait croire à l'utilisateur qu'il parle à distance.
+
+        Un tunnel déclaré sur un port que le balayage frappait DÉJÀ n'ajoute
+        aucune cible, et surtout n'en nomme aucune : ce qui répond là peut
+        tout aussi bien être le service local qui occupe ce port — celui-là
+        même qui empêche le tunnel de se lier. L'étiquette porterait alors
+        le nom d'une machine distante devant un serveur d'ici.
+        """
+        from script.todo.assistant import discover as llm_disc
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant.discover import Forward
+
+        port_connu = llm_fp.PORTS[0]
+        tunnels = [
+            Forward(
+                alias="azurite.invalid",
+                bind="127.0.0.1",
+                local_port=port_connu,
+                host="192.0.2.31",
+                port=port_connu,
+            )
+        ]
+        gardes = {}
+        empreinte = llm_fp.Fingerprint("ollama", "0.0.0", ("modele-local",))
+        with (
+            patch.object(
+                llm_disc, "sweep", lambda jobs, **kw: [("127.0.0.1", port_connu)]
+            ),
+            patch.object(llm_fp, "collect", lambda *a, **kw: {"/": (200, b"x")}),
+            patch.object(llm_fp, "identify", lambda *a, **kw: empreinte),
+            patch.object(
+                todo_module.TODO,
+                "_llm_get_config",
+                lambda self, keys: [],
+            ),
+            patch.object(
+                todo_module.TODO,
+                "_llm_set_config",
+                lambda self, keys, val: gardes.update({"v": val}),
+            ),
+            patch("click.prompt", side_effect=["o"]),
+            patch("builtins.print"),
+        ):
+            self._todo()._llm_probe_and_keep(["127.0.0.1"], tunnels=tunnels)
+        etiquettes = [entree["label"] for entree in gardes["v"]]
+        self.assertEqual(1, len(etiquettes))
+        self.assertNotIn("azurite.invalid", etiquettes[0])
+        self.assertIn("ollama", etiquettes[0])
+
+    def test_l_etiquette_d_une_trouvaille_par_tunnel_porte_l_alias(self):
+        """Derrière un tunnel, tout est sur la boucle locale et seul le port
+        change : trois lignes identiques à un chiffre près ne se choisissent
+        pas. L'alias situe, le modèle départage."""
+        from script.todo.assistant.fingerprint import Fingerprint
+        from script.todo.todo import TODO
+
+        empreinte = Fingerprint("vllm", "0.0.0", ("modele-invente",))
+        self.assertEqual(
+            "azurite.invalid · vllm modele-invente",
+            TODO._llm_found_label("azurite.invalid", "127.0.0.1", 49731, empreinte),
+        )
+        # Sans alias, l'adresse et le port restent la seule chose qui sépare
+        # deux serveurs du même logiciel.
+        self.assertEqual(
+            "vllm (192.0.2.21:8000)",
+            TODO._llm_found_label("", "192.0.2.21", 8000, empreinte),
+        )
+        # Un logiciel sans modèle annoncé ne laisse pas d'espace en fin.
+        muet = Fingerprint("exo", "", ())
+        self.assertEqual(
+            "azurite.invalid · exo",
+            TODO._llm_found_label("azurite.invalid", "127.0.0.1", 49731, muet),
+        )
+
+
+class LeModeleServiEtLeModeleAnnonce(unittest.TestCase):
+    """Un serveur peut ANNONCER plus de modèles qu'il n'en SERT.
+
+    Un moteur qui répartit l'inférence sur plusieurs machines énumère tout ce
+    qu'il SAIT faire tourner — des centaines d'entrées — et n'en tient qu'une
+    poignée chargée. Retenir le premier du catalogue ouvre une conversation
+    dont chaque question rend un refus, et le refus n'arrive qu'APRÈS la
+    première question : rien, avant, ne distingue ce serveur d'un serveur sain.
+
+    Ce que ces tests défendent tient en deux phrases. Ce qui est CHARGÉ change
+    pendant qu'on s'en sert, donc la question se repose à l'ouverture et non
+    une fois pour toutes. Et un serveur qui ne dit rien ne dit PAS que rien
+    n'est servable : prendre son silence pour un refus les rendrait tous
+    inutilisables.
+
+    Ces tests sont les premiers à faire tourner la boucle de conversation
+    elle-même. Elle lit par `input`, jamais par `click.prompt`, et un
+    `EOFError` en fin de scénario la referme comme le ferait Ctrl+D.
+    """
+
+    SERVI = "famille-inventee/modele-charge"
+    AUTRE = "famille-inventee/modele-dormant"
+
+    def _serveur(self, modele):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle="server-1",
+            label="essai",
+            host="127.0.0.1",
+            port=9,
+            software="exo",
+            model=modele,
+            hosting="loopback",
+            secret_ref="",
+        )
+
+    def _todo(self, serveur, connus=None, ecrits=None):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_session = {
+            "serveur": serveur,
+            "sonde": [],
+            "confirmes": set(),
+            "contextes": set(),
+            "gpt": None,
+            "gpts": None,
+            "tunnels": [],
+        }
+        todo._llm_get_config = lambda keys: list(connus or [])
+        todo._llm_set_config = lambda keys, val: (
+            ecrits.update({"v": val}) if ecrits is not None else None
+        )
+        return todo
+
+    def _jouer(self, todo, lignes, servis):
+        """La boucle de conversation, sans réseau ni serveur.
+
+        Rend (sortie, modèles confiés au backend) — le second est ce qui
+        prouve qu'un changement de modèle a bien atteint ce qui parle, et
+        non seulement l'affichage.
+        """
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import mesure as llm_mesure
+
+        modeles = []
+
+        class FauxBackend:
+            keeps_history = False
+
+            def __init__(self, cible, modele, **_kw):
+                modeles.append(modele)
+                self.model = modele
+
+            def send(self, messages, *, on_chunk=None):
+                return "une réponse", {"model": self.model}
+
+        entrees = list(lignes)
+
+        def lire(_invite=""):
+            if not entrees:
+                raise EOFError
+            return entrees.pop(0)
+
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_backends, "HttpBackend", FauxBackend),
+            patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: servis or None),
+            patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
+            patch("builtins.input", lire),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(sortie),
+        ):
+            todo._llm_conversation()
+        return sortie.getvalue(), modeles
+
+    def test_un_modele_qui_n_est_plus_charge_est_remplace_et_dit(self):
+        """Le remplacement est SILENCIEUX s'il ne se dit pas, et l'invite
+        nommerait alors un modèle que personne n'a choisi."""
+        todo = self._todo(self._serveur(self.AUTRE))
+        sortie, modeles = self._jouer(todo, ["bonjour"], (self.SERVI,))
+        self.assertEqual([self.SERVI], modeles)
+        self.assertIn(self.AUTRE, sortie)
+        self.assertIn(self.SERVI, sortie)
+
+    def test_un_serveur_muet_sur_la_question_garde_son_modele(self):
+        """`served` vide se lit « il ne le dit pas ». La plupart des serveurs
+        n'exposent rien qui réponde, et leur imposer un changement les
+        priverait du modèle qu'on avait retenu."""
+        todo = self._todo(self._serveur(self.AUTRE))
+        sortie, modeles = self._jouer(todo, ["bonjour"], ())
+        self.assertEqual([self.AUTRE], modeles)
+        self.assertNotIn(t("It serves: %s") % self.SERVI, sortie)
+
+    def test_un_modele_deja_servi_ne_declenche_aucun_message(self):
+        todo = self._todo(self._serveur(self.SERVI))
+        sortie, modeles = self._jouer(todo, ["bonjour"], (self.SERVI,))
+        self.assertEqual([self.SERVI], modeles)
+        self.assertNotIn("ℹ", sortie)
+
+    def test_slash_model_refait_le_backend_avec_le_modele_choisi(self):
+        """Le backend FIGE son modèle à la construction, et l'invite le nomme
+        à chaque tour : changer l'un sans l'autre laisserait l'utilisateur
+        parler à un modèle que l'écran ne nomme pas."""
+        from script.todo.assistant import fingerprint as llm_fp
+
+        empreinte = llm_fp.Fingerprint(
+            "exo", "", (self.AUTRE, self.SERVI), frozenset(), (self.SERVI,)
+        )
+        todo = self._todo(self._serveur(self.SERVI))
+        with (
+            patch.object(llm_fp, "identify", lambda *a, **kw: empreinte),
+            patch.object(llm_fp, "collect", lambda *a, **kw: {}),
+            patch("click.prompt", side_effect=["2"]),
+        ):
+            sortie, modeles = self._jouer(todo, ["/model", "bonjour"], (self.SERVI,))
+        # Deux constructions : l'ouverture, puis le changement.
+        self.assertEqual([self.SERVI, self.AUTRE], modeles)
+        self.assertIn(self.AUTRE, sortie)
+
+    def test_slash_model_filtre_par_le_texte_qui_suit(self):
+        """Un moteur réparti annonce des centaines de modèles, et le dépôt
+        n'a ni pagination ni défilement piloté : une liste de cette longueur
+        ne se choisit pas."""
+        from script.todo.assistant import fingerprint as llm_fp
+
+        empreinte = llm_fp.Fingerprint(
+            "exo",
+            "",
+            ("famille-inventee/alpha", "famille-inventee/beta"),
+            frozenset(),
+            (),
+        )
+        todo = self._todo(self._serveur("famille-inventee/alpha"))
+        with (
+            patch.object(llm_fp, "identify", lambda *a, **kw: empreinte),
+            patch.object(llm_fp, "collect", lambda *a, **kw: {}),
+            patch("click.prompt", side_effect=["1"]),
+        ):
+            sortie, modeles = self._jouer(todo, ["/model beta"], ())
+        self.assertIn("famille-inventee/beta", sortie)
+        self.assertNotIn("[2]", sortie)
+        self.assertEqual(["famille-inventee/alpha", "famille-inventee/beta"], modeles)
+
+    def test_un_filtre_sans_correspondance_ne_change_rien(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        empreinte = llm_fp.Fingerprint(
+            "exo", "", ("famille-inventee/alpha",), frozenset(), ()
+        )
+        todo = self._todo(self._serveur("famille-inventee/alpha"))
+        with (
+            patch.object(llm_fp, "identify", lambda *a, **kw: empreinte),
+            patch.object(llm_fp, "collect", lambda *a, **kw: {}),
+        ):
+            sortie, modeles = self._jouer(todo, ["/model zeta"], ())
+        self.assertIn(t("No model under that name on this server."), sortie)
+        self.assertEqual(["famille-inventee/alpha"], modeles)
+
+    def test_un_refus_nomme_ce_que_le_serveur_sert_vraiment(self):
+        """Une panne de réseau et un modèle absent se ressemblent dans le
+        texte d'une erreur, dont la forme appartient à chaque logiciel : on
+        repose la question au serveur au lieu de lire son message."""
+        todo = self._todo(self._serveur(self.AUTRE))
+        sortie = self._refus(todo, (self.SERVI,))
+        self.assertIn(t("This server does not serve %s.") % self.AUTRE, sortie)
+        self.assertIn(t("It serves: %s") % self.SERVI, sortie)
+
+    def test_un_refus_sans_contradiction_ne_raconte_rien(self):
+        """Le modèle demandé EST servi : la panne est ailleurs, et prétendre
+        le contraire enverrait chercher au mauvais endroit."""
+        todo = self._todo(self._serveur(self.SERVI))
+        sortie = self._refus(todo, (self.SERVI,))
+        self.assertNotIn(t("It serves: %s") % self.SERVI, sortie)
+
+    def _refus(self, todo, servis):
+        """La boucle, avec un backend qui refuse toute question."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import mesure as llm_mesure
+        from script.todo.assistant.backends import BackendError
+
+        class Refus:
+            keeps_history = False
+
+            def __init__(self, cible, modele, **_kw):
+                self.model = modele
+
+            def send(self, messages, *, on_chunk=None):
+                raise BackendError("404 - no instance found")
+
+        entrees = ["bonjour"]
+
+        def lire(_invite=""):
+            if not entrees:
+                raise EOFError
+            return entrees.pop(0)
+
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_backends, "HttpBackend", Refus),
+            patch.object(llm_fp, "collect_served", lambda *a, **kw: servis),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: servis or None),
+            patch.object(llm_mesure, "ecrire", lambda *a, **kw: None),
+            patch.object(todo_module.TODO, "_llm_resolve_model", lambda self, s: s),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
+            patch("builtins.input", lire),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(sortie),
+        ):
+            todo._llm_conversation()
+        return sortie.getvalue()
+
+    def test_le_modele_retenu_a_la_decouverte_est_un_modele_servi(self):
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        avec = llm_fp.Fingerprint(
+            "exo", "", (self.AUTRE, self.SERVI), frozenset(), (self.SERVI,)
+        )
+        self.assertEqual(self.SERVI, TODO._llm_default_model(avec))
+        # Un serveur qui ne distingue rien retombe sur son catalogue.
+        sans = llm_fp.Fingerprint("vllm", "", (self.AUTRE,), frozenset(), ())
+        self.assertEqual(self.AUTRE, TODO._llm_default_model(sans))
+        self.assertEqual("", TODO._llm_default_model(llm_fp.Fingerprint()))
+
+    def test_un_modele_choisi_est_ecrit_sur_le_serveur_qui_lui_repond(self):
+        """Un choix explicite mérite de survivre au menu ; il ne doit
+        atteindre que l'entrée dont l'hôte ET le port correspondent."""
+        voisin = {
+            "label": "voisin",
+            "host": "127.0.0.1",
+            "port": 10,
+            "software": "vllm",
+            "model": "intact",
+            "hosting": "loopback",
+            "secret_ref": "",
+        }
+        cible = dict(voisin, port=9, label="cible", model="ancien")
+        ecrits = {}
+        todo = self._todo(
+            self._serveur(self.SERVI), connus=[cible, voisin], ecrits=ecrits
+        )
+        todo._llm_remember_model(self._serveur(self.SERVI))
+        garde = {entree["port"]: entree["model"] for entree in ecrits["v"]}
+        self.assertEqual(self.SERVI, garde[9])
+        self.assertEqual("intact", garde[10])
+
+    def test_un_serveur_non_enregistre_n_en_cree_aucun(self):
+        """Le repli distant et celui qu'offre la sonde de la boucle locale ne
+        sont pas des serveurs enregistrés : un choix de modèle ne doit pas
+        les faire naître sur le disque."""
+        ecrits = {}
+        todo = self._todo(self._serveur(self.SERVI), connus=[], ecrits=ecrits)
+        todo._llm_remember_model(self._serveur(self.SERVI))
+        self.assertEqual({}, ecrits)
+
+
+class UneConversationUneSeance(unittest.TestCase):
+    """Le fichier d'une conversation, et ce qui le distingue d'un autre.
+
+    La régression visée porte un nom : L'IDENTIFIANT PARTAGÉ. Il est mis en
+    cache pour toute l'exécution du CLI, parce que le journal des mesures s'en
+    sert pour relier les tours d'une même séance. Le fichier d'une
+    conversation, lui, veut dire autre chose : deux échanges sans rapport,
+    ouverts l'un après l'autre, tombaient dans le MÊME fichier. La liste n'en
+    montrait qu'un, sous la question du premier, et le reprendre rejouait les
+    deux comme s'ils n'en faisaient qu'un.
+    """
+
+    SERVI = "famille-inventee/modele-charge"
+
+    def setUp(self):
+        """Un dossier de séances PAR TEST.
+
+        Celui du module est partagé par tout le fichier, et les autres
+        classes y font tourner la même boucle : compter les fichiers y
+        compterait leurs séances autant que les siennes.
+        """
+        import tempfile
+
+        from script.todo.assistant import sessions as llm_seances
+
+        self._seul = tempfile.TemporaryDirectory()
+        self.addCleanup(self._seul.cleanup)
+        avant = llm_seances.BASE
+        llm_seances.BASE = (self._seul.name, "sessions")
+        self.addCleanup(setattr, llm_seances, "BASE", avant)
+
+    def _serveur(self):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle="server-1",
+            label="essai",
+            host="127.0.0.1",
+            port=9,
+            software="logiciel-invente",
+            model=self.SERVI,
+            hosting="loopback",
+            secret_ref="",
+        )
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_session = {
+            "serveur": self._serveur(),
+            "sonde": [],
+            "confirmes": set(),
+            "contextes": set(),
+            "gpt": None,
+            "gpts": None,
+            "tunnels": [],
+        }
+        todo._llm_get_config = lambda keys: []
+        todo._llm_set_config = lambda keys, val: None
+        return todo
+
+    def _parler(self, todo, question, reprise=None, dossier="", suite=()):
+        """Un échange complet, sans socket ni serveur.
+
+        `suite` sont les lignes tapées APRÈS la question, avant de quitter :
+        c'est par là qu'une commande de conversation s'éprouve.
+        """
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.assistant import fingerprint as llm_fp
+
+        class FauxBackend:
+            keeps_history = False
+
+            def __init__(self, cible, modele, **_kw):
+                self.model = modele
+
+            def send(self, messages, *, on_chunk=None):
+                return f"réponse à {messages[-1]['content']}", {
+                    "usage": {"completion_tokens": 2}
+                }
+
+        entrees = [question, *suite, "/q"]
+
+        def lire(_invite=""):
+            return entrees.pop(0) if entrees else "/q"
+
+        with (
+            patch.object(llm_backends, "HttpBackend", FauxBackend),
+            patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: None),
+            patch.object(todo_module.TODO, "_llm_ask_ui", lambda self: "cli"),
+            patch("builtins.input", lire),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_conversation(reprise=reprise, dossier=dossier)
+
+    def _seances(self):
+        from script.todo.assistant import sessions as llm_seances
+
+        return llm_seances.lister(base=llm_seances.racine())
+
+    def test_deux_conversations_neuves_ne_partagent_pas_leur_fichier(self):
+        """Une seule exécution du CLI, deux conversations sans rapport."""
+        todo = self._todo()
+        self._parler(todo, "première question inventée")
+        self._parler(todo, "seconde question inventée")
+        vues = self._seances()
+        self.assertEqual(2, len(vues), "les deux sont tombées au même endroit")
+        self.assertEqual(
+            {"première question inventée", "seconde question inventée"},
+            {vue.titre for vue in vues},
+        )
+        self.assertEqual(2, len({vue.seance for vue in vues}))
+        self.assertEqual([1, 1], sorted(vue.tours for vue in vues))
+
+    def test_une_reprise_ecrit_dans_le_fichier_qu_elle_rouvre(self):
+        """La suite appartient à la même conversation : l'ouvrir ailleurs la
+        couperait en deux au milieu."""
+        todo = self._todo()
+        self._parler(todo, "la question du début")
+        (avant,) = self._seances()
+        self._parler(todo, "la question d'après", reprise=avant.chemin)
+        vues = self._seances()
+        self.assertEqual(1, len(vues))
+        self.assertEqual(avant.seance, vues[0].seance)
+        self.assertEqual(2, vues[0].tours)
+
+    def test_une_reprise_continue_les_rangs_du_journal(self):
+        """Deux tours de rang 1 dans la même séance ne se distinguent pas à
+        la relecture du journal."""
+        todo = self._todo()
+        self._parler(todo, "la question du début")
+        (avant,) = self._seances()
+        self._parler(todo, "la question d'après", reprise=avant.chemin)
+        self.assertEqual(
+            2, todo._llm_state()["mesures"][-1].rang, "le rang est reparti à 1"
+        )
+
+
+class LesDossiersDeConversation(UneConversationUneSeance):
+    """Ranger des séances, et les retrouver par leur dossier.
+
+    La classe hérite du décor de sa voisine — dossier de séances par test,
+    serveur d'essai, boucle sans socket — parce que ce qui est éprouvé ici
+    est la MÊME boucle, vue par le rangement.
+    """
+
+    def _dossiers(self):
+        from script.todo.assistant import sessions as llm_seances
+
+        return llm_seances.dossiers(base=llm_seances.racine())
+
+    def test_une_conversation_neuve_dans_un_dossier_s_y_range(self):
+        todo = self._todo()
+        self._parler(todo, "une question inventée", dossier="dossier-invente")
+        (vue,) = self._seances()
+        self.assertEqual("dossier-invente", vue.dossier)
+        self.assertEqual(
+            [("dossier-invente", 1)],
+            [(un.nom, un.seances) for un in self._dossiers()],
+        )
+
+    def test_la_commande_range_puis_sort_la_conversation(self):
+        """Une conversation rangée par mégarde doit pouvoir en ressortir
+        sans qu'on aille éditer un fichier."""
+        todo = self._todo()
+        self._parler(
+            todo,
+            "une question inventée",
+            suite=["/dossier dossier-invente"],
+        )
+        self.assertEqual("dossier-invente", self._seances()[0].dossier)
+        self._parler(
+            todo,
+            "une autre question",
+            reprise=self._seances()[0].chemin,
+            suite=["/dossier"],
+        )
+        self.assertEqual("", self._seances()[0].dossier)
+
+    def _offert(self, todo):
+        """Ce que l'écran de reprise PROPOSE, tel qu'il est composé.
+
+        Le menu est interrogé, et non la couche qui range : un écran qui
+        cesserait de filtrer offrirait deux fois la même séance sans qu'une
+        vérification faite plus bas s'en aperçoive.
+        """
+        import io
+        from contextlib import redirect_stdout
+
+        vu = []
+
+        def prompt(texte, *a, **kw):
+            vu.append(texte)
+            return "0"
+
+        with (
+            patch("click.prompt", prompt),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_reprendre()
+        return vu[0] if vu else ""
+
+    def test_une_seance_rangee_ne_parait_pas_dans_les_isolees(self):
+        """Les offrir des deux côtés ferait douter qu'il s'agisse des
+        mêmes."""
+        todo = self._todo()
+        self._parler(todo, "question rangée", dossier="dossier-invente")
+        self._parler(todo, "question isolée")
+        offert = self._offert(todo)
+        self.assertIn("question isolée", offert)
+        self.assertIn("dossier-invente", offert)
+        self.assertNotIn("question rangée", offert)
+
+    def test_un_dossier_parait_avec_son_compte_de_seances(self):
+        todo = self._todo()
+        self._parler(todo, "première question", dossier="dossier-invente")
+        self._parler(todo, "seconde question", dossier="dossier-invente")
+        offert = self._offert(todo)
+        from script.todo.assistant_menu import AssistantMenuMixin
+
+        combien = AssistantMenuMixin._llm_count(2, "session", "sessions")
+        self.assertIn("dossier-invente", offert)
+        self.assertIn(combien, offert)
+
+    def test_un_dossier_sans_serveur_connu_n_empeche_pas_d_ouvrir(self):
+        """Un serveur retiré depuis laisse le dossier sans défaut : refuser
+        d'ouvrir pour une adresse qui n'existe plus coûterait la
+        conversation."""
+        todo = self._todo()
+        self._parler(todo, "une question inventée", dossier="dossier-invente")
+        (vu,) = self._dossiers()
+        # Aucun serveur connu ne porte cette adresse : la recherche rend None.
+        self.assertIsNone(todo._llm_serveur_du_dossier(vu))
+
+
+class ViderLHistoriqueChangeDeSeance(UneConversationUneSeance):
+    """`/new` et `/model` vident l'historique ET ouvrent une séance neuve.
+
+    Vider en mémoire seulement laissait les tours suivants s'ajouter au
+    fichier de ceux qu'on venait d'écarter : une reprise rejouait les deux
+    comme une seule conversation, et l'en-tête nommait l'ancien modèle.
+    """
+
+    def test_new_separe_les_echanges_en_deux_seances(self):
+        from script.todo.assistant import sessions as llm_seances
+
+        todo = self._todo()
+        self._parler(todo, "question avant", suite=["/new", "question après"])
+        vues = self._seances()
+        self.assertEqual(2, len(vues))
+        for vue in vues:
+            textes = [tour.text for tour in llm_seances.charger(vue.chemin)]
+            self.assertEqual(2, len(textes), textes)
+        self.assertEqual({"question avant", "question après"}, {v.titre for v in vues})
+
+    def test_new_garde_le_dossier_de_la_seance(self):
+        todo = self._todo()
+        self._parler(
+            todo,
+            "question avant",
+            dossier="dossier-invente",
+            suite=["/new", "question après"],
+        )
+        self.assertEqual(
+            ["dossier-invente", "dossier-invente"],
+            [vue.dossier for vue in self._seances()],
+        )
+
+    def test_model_ouvre_une_seance_au_nom_du_nouveau_modele(self):
+        from dataclasses import replace
+
+        todo = self._todo()
+        with (
+            patch.object(
+                todo_module.TODO,
+                "_llm_pick_model",
+                lambda self, serveur, filtre: replace(serveur, model="modele-autre"),
+            ),
+            patch.object(todo_module.TODO, "_llm_remember_model", lambda self, s: None),
+        ):
+            self._parler(todo, "question avant", suite=["/model", "question après"])
+        vues = {vue.titre: vue for vue in self._seances()}
+        self.assertEqual(2, len(vues))
+        self.assertEqual(self.SERVI, vues["question avant"].modele)
+        self.assertEqual("modele-autre", vues["question après"].modele)
+        self.assertEqual(1, vues["question après"].tours)
+
+
+class LeServeurDUneSeanceReprise(UneConversationUneSeance):
+    """Une reprise suit le serveur de SA séance, et un dossier ouvert sans
+    rien choisir ne touche pas au serveur du menu."""
+
+    def _connus(self):
+        from dataclasses import replace
+
+        premier = self._serveur()
+        second = replace(
+            premier, handle="server-2", label="autre", port=10, model="modele-b"
+        )
+        return [premier, second]
+
+    def _todo(self):
+        todo = super()._todo()
+        connus = self._connus()
+        todo._llm_get_config = lambda keys: [
+            {
+                "label": s.label,
+                "host": s.host,
+                "port": s.port,
+                "software": s.software,
+                "model": s.model,
+                "hosting": s.hosting,
+                "secret_ref": "",
+            }
+            for s in connus
+        ]
+        return todo
+
+    def test_revenir_par_zero_laisse_le_serveur_du_menu(self):
+        import io
+        from contextlib import redirect_stdout
+
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question", dossier="dossier-invente")
+        todo._llm_state()["serveur"] = second
+        with (
+            patch("click.prompt", lambda *a, **kw: "0"),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_dossier("dossier-invente")
+        self.assertEqual(10, todo._llm_state()["serveur"].port)
+
+    def test_une_reprise_repart_contre_le_serveur_de_sa_seance(self):
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        self._parler(todo, "la suite", reprise=vue.chemin)
+        courant = todo._llm_state()["serveur"]
+        self.assertEqual((premier.port, premier.model), (courant.port, courant.model))
+
+    def _renoncer(self, todo, reprise, **renoncements):
+        """Rouvre `reprise` en renonçant avant l'ouverture : chaque entrée de
+        `renoncements` remplace une méthode du menu. La saisie rend « /q »,
+        si bien qu'une conversation ouverte quand même se referme aussitôt."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+
+        with (
+            patch.object(llm_fp, "collect_served", lambda *a, **kw: ()),
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: None),
+            patch.multiple(todo_module.TODO, **renoncements),
+            patch("builtins.input", lambda _invite="": "/q"),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(io.StringIO()),
+        ):
+            todo._llm_conversation(reprise=reprise)
+
+    def test_renoncer_a_la_porte_du_contexte_garde_le_serveur_du_menu(self):
+        """Le serveur de la séance reprise ne remplace celui du menu qu'à
+        l'ouverture : un refus de la porte du contexte n'y touche pas."""
+        from types import SimpleNamespace
+
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        todo._llm_state()["gpt"] = SimpleNamespace(system="", params={}, stem="x")
+        self._renoncer(
+            todo,
+            vue.chemin,
+            _llm_context_gate=lambda self, outil, serveur: None,
+            _llm_ask_ui=lambda self: "cli",
+        )
+        self.assertIs(second, todo._llm_state()["serveur"])
+
+    def test_renoncer_au_choix_de_l_interface_garde_le_serveur_du_menu(self):
+        todo = self._todo()
+        premier, second = self._connus()
+        todo._llm_state()["serveur"] = premier
+        self._parler(todo, "une question")
+        (vue,) = self._seances()
+        todo._llm_state()["serveur"] = second
+        self._renoncer(todo, vue.chemin, _llm_ask_ui=lambda self: None)
+        self.assertIs(second, todo._llm_state()["serveur"])
+
+
+class CtrlCRendLaMainAuMenu(unittest.TestCase):
+    """Ctrl+C à une invite de l'assistant rend la main au menu.
+
+    Une interruption qui n'est pas attrapée remonte jusqu'à `__main__`, qui
+    termine le CLI entier : le nom d'un serveur ajouté à la main et le choix
+    de l'interface y échappaient.
+    """
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_session = None
+        self.ecrits = []
+        todo._llm_get_config = lambda keys: []
+        todo._llm_set_config = lambda keys, val: self.ecrits.append(val)
+        return todo
+
+    def test_ctrl_c_au_nom_du_serveur_n_enregistre_rien(self):
+        import click
+
+        from script.todo.assistant import fingerprint as llm_fp
+
+        todo = self._todo()
+        with (
+            patch(
+                "click.prompt",
+                side_effect=["198.51.100.4", "11434", click.exceptions.Abort()],
+            ),
+            patch.object(llm_fp, "collect", lambda *a, **kw: {}),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual([], self.ecrits)
+
+    def test_ctrl_c_pendant_la_reconnaissance_n_enregistre_rien(self):
+        from script.todo.assistant import fingerprint as llm_fp
+
+        def couper(*_a, **_kw):
+            raise KeyboardInterrupt
+
+        todo = self._todo()
+        with (
+            patch("click.prompt", side_effect=["198.51.100.4", "11434"]),
+            patch.object(llm_fp, "collect", couper),
+            patch("builtins.print"),
+        ):
+            todo._llm_add_server()
+        self.assertEqual([], self.ecrits)
+
+    def test_ctrl_c_au_choix_de_l_interface_rend_none(self):
+        from script.todo import todo_prefs
+
+        todo = self._todo()
+        for coupure in (KeyboardInterrupt, EOFError):
+            with self.subTest(coupure.__name__):
+                with (
+                    patch.object(todo_prefs, "get", lambda *a, **kw: None),
+                    patch("builtins.input", side_effect=coupure),
+                    patch("builtins.print"),
+                ):
+                    self.assertIsNone(todo._llm_ask_ui())
+
+
+class LesAgentsSpecialises(unittest.TestCase):
+    """Ce qu'un agent peut, dit AVANT qu'on le lance.
+
+    La régression visée : un agent déclare `Write`, `Edit` ou `Bash`, et
+    l'appel écrit dans l'arbre de travail. Le menu impose la lecture seule
+    partout ailleurs ; ici les outils de l'agent la remplacent, donc le
+    droit d'écrire se dit — dans l'étiquette du menu, puis sur la fiche.
+    """
+
+    class Faux:
+        def __init__(self, cle, outils):
+            self.cle = cle
+            self.nom = cle
+            self.description = "Use this invented agent. Invoke when."
+            self.modele = "modele-invente"
+            self.outils = outils
+            self.origine = "dépôt"
+            self.chemin = f"/chemin-invente/{cle}.md"
+
+    def test_les_outils_qui_ecrivent_sont_nommes_et_les_autres_non(self):
+        from script.todo.assistant_menu import AssistantMenuMixin as M
+
+        self.assertEqual(
+            ("Write", "Edit", "Bash"),
+            M._llm_outils_qui_ecrivent(
+                ("Read", "Write", "Glob", "Edit", "Grep", "Bash")
+            ),
+        )
+        self.assertEqual((), M._llm_outils_qui_ecrivent(("Read", "Glob", "Grep")))
+
+    def test_un_outil_inconnu_n_est_pas_repute_inoffensif(self):
+        """Il n'est pas compté comme écrivain, mais la ligne des outils le
+        montre en entier : c'est elle qui rattrape ce que la liste fermée
+        ne sait pas."""
+        from script.todo.assistant_menu import AssistantMenuMixin as M
+
+        self.assertEqual((), M._llm_outils_qui_ecrivent(("OutilInvente",)))
+        ligne = M._llm_ligne_specialiste(
+            self.Faux("agent-invente", ("Read", "OutilInvente"))
+        )
+        self.assertIn("OutilInvente", ligne)
+
+    def test_l_etiquette_du_menu_compte_ceux_qui_ecrivent(self):
+        """Ce qui écrit se dit avant qu'on entre, pas seulement dedans."""
+        from script.todo.assistant.agents import specialistes as llm_specs
+        from script.todo.todo import TODO
+
+        faux = [
+            self.Faux("lecteur-invente", ("Read", "Grep")),
+            self.Faux("ecrivain-invente", ("Read", "Write")),
+        ]
+        with patch.object(llm_specs, "catalogue", lambda **kw: faux):
+            etiquette = TODO()._llm_specialistes_label()
+        self.assertIn(t("%s can write") % 1, etiquette)
+
+    def test_sans_agent_qui_ecrit_l_etiquette_n_en_parle_pas(self):
+        from script.todo.assistant.agents import specialistes as llm_specs
+        from script.todo.todo import TODO
+
+        faux = [self.Faux("lecteur-invente", ("Read", "Grep"))]
+        with patch.object(llm_specs, "catalogue", lambda **kw: faux):
+            etiquette = TODO()._llm_specialistes_label()
+        self.assertNotIn(t("%s can write") % 1, etiquette)
+
+    def test_la_fiche_avertit_avant_de_demander_la_question(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        un = self.Faux("agent-invente", ("Read", "Write", "Edit"))
+        with (
+            patch("click.prompt", side_effect=KeyboardInterrupt),
+            patch("script.todo.todo_telemetry.record"),
+            redirect_stdout(sortie),
+        ):
+            TODO()._llm_specialiste_agir(un)
+        vu = sortie.getvalue()
+        self.assertIn("Write", vu)
+        self.assertIn("Edit", vu)
+        self.assertIn(t("May write here: %s") % "Write, Edit", vu)
 
 
 class LaSuiteNOuvrePasLeVraiClaude(unittest.TestCase):
@@ -1783,6 +3637,37 @@ class UneFormeAnterieureDesHooksSeSignale(unittest.TestCase):
         self.assertIn(t("Assistant › IA › Telemetry hooks.").split()[0], rendu)
 
 
+class LeDefautAnnonceEstCeluiQueDonneEntree(unittest.TestCase):
+    """L'étoile, l'invite et Entrée désignent la même interface.
+
+    Les deux questions mettent l'étoile sur les tours en ligne : l'invite le
+    dit, et Entrée seule y mène.
+    """
+
+    def _demander(self, methode):
+        todo = todo_module.TODO.__new__(todo_module.TODO)
+        invites = []
+
+        def repondre(invite):
+            invites.append(invite)
+            return ""
+
+        with (
+            patch("script.todo.todo_prefs.get", return_value="ask"),
+            patch("builtins.input", side_effect=repondre),
+            patch("builtins.print"),
+        ):
+            choix = getattr(todo, methode)()
+        return choix, invites[0]
+
+    def test_enter_picks_the_starred_line_by_line_prompts(self):
+        for methode in ("_llm_ask_ui",):
+            with self.subTest(methode=methode):
+                choix, invite = self._demander(methode)
+                self.assertEqual(choix, "cli")
+                self.assertEqual(invite, t("Choice (1-2, default 2): "))
+
+
 class InstallerUnHarnaisDepuisIA(unittest.TestCase):
     """Assistant › IA › Installation › Installer un harnais : tous les harnais.
 
@@ -1961,6 +3846,236 @@ class InstallerUnHarnaisDepuisIA(unittest.TestCase):
         self.assertEqual([], poses)
 
 
+class LaListeDesServeursDitCeQuiTourne(unittest.TestCase):
+    """Serveurs connus : chaque ligne dit, quand son serveur le sait, que
+    rien n'y tourne ou que son modèle n'y est pas chargé.
+
+    `collect_serving` est remplacé, par couple hôte:port : rien ne part sur
+    le réseau, et ce qu'il reçoit dit qui a été interrogé.
+    """
+
+    def _serveur(self, port, software, model, handle="server-1"):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle=handle,
+            label=f"{software}-{port}",
+            host="198.51.100.4",
+            port=port,
+            software=software,
+            model=model,
+            hosting="lan",
+            secret_ref="",
+        )
+
+    def _lignes(self, connus, sert_par_port):
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import servers as llm_servers
+        from script.todo.todo import TODO
+
+        frappes, capture = [], []
+
+        def serving(software, host, port, **kw):
+            frappes.append((software, port))
+            return sert_par_port.get(port)
+
+        with (
+            patch.object(llm_servers, "load", return_value=connus),
+            patch.object(llm_fp, "collect_serving", side_effect=serving),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.append(list(choices)) or "",
+            ),
+            patch("click.prompt", return_value="0"),
+            patch("builtins.print"),
+        ):
+            TODO()._llm_servers()
+        lignes = [c["prompt_description"] for c in capture[0] if "section" not in c]
+        return lignes[: len(connus)], frappes
+
+    def test_un_exo_sans_instance_le_dit_sur_sa_ligne(self):
+        connus = [
+            self._serveur(52415, "exo", "famille/a"),
+            self._serveur(18001, "vllm", "qwen", handle="server-2"),
+        ]
+        lignes, frappes = self._lignes(connus, {52415: ()})
+        self.assertIn(t("no model loaded"), lignes[0])
+        self.assertNotIn(t("no model loaded"), lignes[1])
+        # Seul le logiciel qui distingue annoncer et servir est interrogé.
+        self.assertEqual([("exo", 52415)], frappes)
+
+    def test_un_autre_modele_charge_marque_la_fiche_qui_ne_l_est_pas(self):
+        connus = [
+            self._serveur(52415, "exo", "famille/a"),
+            self._serveur(52415, "exo", "famille/b", handle="server-2"),
+        ]
+        lignes, frappes = self._lignes(connus, {52415: ("famille/b",)})
+        self.assertIn(t("model not loaded"), lignes[0])
+        self.assertNotIn(t("model not loaded"), lignes[1])
+        self.assertEqual(1, len(frappes))
+
+    def test_un_silence_ne_marque_rien(self):
+        connus = [self._serveur(52415, "exo", "famille/a")]
+        lignes, _ = self._lignes(connus, {})
+        self.assertNotIn(t("no model loaded"), lignes[0])
+        self.assertNotIn(t("model not loaded"), lignes[0])
+
+
+class LaConversationEnvoieLaCleDuServeur(unittest.TestCase):
+    """Un serveur protégé reçoit la clé de SON entrée du coffre, jamais la
+    clé OpenAI ; le repli d'api.openai.com garde la sienne.
+
+    Le backend est remplacé par un témoin qui note la clé reçue puis coupe
+    la conversation : rien ne part sur le réseau.
+    """
+
+    class Coupe(Exception):
+        pass
+
+    def _cle_envoyee(self, serveur):
+        from script.todo.assistant import backends as llm_backends
+        from script.todo.todo import TODO
+
+        recues = []
+
+        def backend(cible, modele, api_key=None, **kw):
+            recues.append(api_key)
+            raise self.Coupe
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = serveur
+        with (
+            patch.object(TODO, "_llm_current", lambda self: serveur),
+            patch.object(TODO, "_llm_runs_nothing", lambda self, s: False),
+            patch.object(TODO, "_llm_confirm_third_party", lambda self, s: True),
+            patch.object(TODO, "_llm_openai_key", lambda self: "cle-openai"),
+            patch.object(
+                TODO,
+                "_llm_server_token",
+                lambda self, s: f"cle-de-{s.secret_ref[len('kdbx:') :]}",
+            ),
+            patch.object(llm_backends, "HttpBackend", side_effect=backend),
+            patch("builtins.print"),
+            patch("click.prompt", return_value="/q"),
+        ):
+            try:
+                todo._llm_conversation()
+            except self.Coupe:
+                pass
+        return recues
+
+    def _serveur(self, secret_ref, **champs):
+        from script.todo.assistant import servers as llm_servers
+
+        base = dict(
+            handle="server-1",
+            label="essai",
+            host="198.51.100.6",
+            port=8000,
+            software="vllm",
+            model="qwen",
+            hosting="lan",
+            secret_ref=secret_ref,
+        )
+        base.update(champs)
+        return llm_servers.Server(**base)
+
+    def test_un_serveur_protege_recoit_la_cle_de_son_entree(self):
+        self.assertEqual(
+            ["cle-de-jeton-du-lan"],
+            self._cle_envoyee(self._serveur("kdbx:jeton-du-lan")),
+        )
+
+    def test_un_serveur_ouvert_ne_recoit_aucune_cle(self):
+        self.assertEqual([None], self._cle_envoyee(self._serveur("")))
+
+    def test_le_repli_openai_garde_la_cle_openai(self):
+        self.assertEqual(
+            ["cle-openai"],
+            self._cle_envoyee(
+                self._serveur("kdbx", host="api.openai.com", hosting="global")
+            ),
+        )
+
+
+class UnServeurQuiNeFaitRienTourner(unittest.TestCase):
+    """Un serveur qui dit ne faire tourner aucun modèle ne reçoit rien.
+
+    `collect_serving` est remplacé : `()` affirme que rien ne tourne, `None`
+    ne dit rien. Aucune séance ne s'ouvre quand le serveur l'affirme.
+    """
+
+    def _serveur(self):
+        from script.todo.assistant import servers as llm_servers
+
+        return llm_servers.Server(
+            handle="server-1",
+            label="essai",
+            host="127.0.0.1",
+            port=9,
+            software="exo",
+            model="famille/modele-dormant",
+            hosting="loopback",
+            secret_ref="",
+        )
+
+    def _ouvrir(self, sert):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.assistant import sessions as llm_seances
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = self._serveur()
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: sert),
+            patch.object(TODO, "_llm_confirm_third_party", return_value=False) as tiers,
+            patch.object(llm_seances, "ouvrir") as ouvrir,
+            redirect_stdout(sortie),
+        ):
+            todo._llm_conversation()
+        return sortie.getvalue(), tiers, ouvrir
+
+    def test_rien_ne_tourne_la_conversation_ne_s_ouvre_pas(self):
+        sortie, tiers, ouvrir = self._ouvrir(())
+        self.assertIn(t("%s runs no model right now.") % "exo", sortie)
+        tiers.assert_not_called()
+        ouvrir.assert_not_called()
+
+    def test_un_silence_n_empeche_rien(self):
+        """`None` : le serveur ne le dit pas, et on va plus loin."""
+        sortie, tiers, _ = self._ouvrir(None)
+        self.assertNotIn(t("%s runs no model right now.") % "exo", sortie)
+        tiers.assert_called_once()
+
+    def test_un_modele_qui_tourne_n_empeche_rien(self):
+        _, tiers, _ = self._ouvrir(("famille/modele-charge",))
+        tiers.assert_called_once()
+
+    def test_apres_un_refus_le_meme_constat_se_dit(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant import fingerprint as llm_fp
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        with (
+            patch.object(llm_fp, "collect_serving", lambda *a, **kw: ()),
+            redirect_stdout(sortie),
+        ):
+            TODO()._llm_say_served(self._serveur())
+        self.assertIn(t("%s runs no model right now.") % "exo", sortie.getvalue())
+        self.assertNotIn(
+            t("This server does not serve %s.") % "famille/modele-dormant",
+            sortie.getvalue(),
+        )
+
+
 class AiderSousAgents(unittest.TestCase):
     """Aider : son menu, le serveur vers lequel il part, et ce qui se lance.
 
@@ -1999,7 +4114,11 @@ class AiderSousAgents(unittest.TestCase):
         lances = []
         reponses = list(reponses)
         sortie = io.StringIO()
-        gardes = {"_llm_openai_key": "cle-openai"}
+        gardes = {
+            "_llm_runs_nothing": False,
+            "_llm_openai_key": "cle-openai",
+            "_llm_server_token": "cle-du-serveur",
+        }
         gardes.update(remplacements)
         with (
             patch.object(
@@ -2009,7 +4128,15 @@ class AiderSousAgents(unittest.TestCase):
             ),
             patch.object(TODO, "_llm_current", lambda self: serveur),
             patch.object(
+                TODO, "_llm_runs_nothing", lambda self, s: gardes["_llm_runs_nothing"]
+            ),
+            patch.object(
                 TODO, "_llm_openai_key", lambda self: gardes["_llm_openai_key"]
+            ),
+            patch.object(
+                TODO,
+                "_llm_server_token",
+                lambda self, s: gardes["_llm_server_token"],
             ),
             patch("click.prompt", side_effect=lambda *a, **k: reponses.pop(0)),
             redirect_stdout(sortie),
@@ -2043,14 +4170,18 @@ class AiderSousAgents(unittest.TestCase):
         self.assertEqual([], lances)
 
     def test_chaque_serveur_recoit_sa_propre_cle_et_jamais_une_autre(self):
-        for reference, attendue in (
-            ("kdbx", "cle-openai"),
-            ("", "sans-cle"),
+        # Le `kdbx` nu ne vaut la clé OpenAI que pour api.openai.com.
+        for reference, hote, attendue in (
+            ("kdbx:jeton-du-lan", None, "cle-du-serveur"),
+            ("kdbx", None, "sans-cle"),
+            ("kdbx", "api.openai.com", "cle-openai"),
+            ("", None, "sans-cle"),
         ):
-            with self.subTest(reference=reference):
-                lances, _ = self._lancer(
-                    "_aider_lancer", self._serveur(secret_ref=reference)
-                )
+            with self.subTest(reference=reference, hote=hote):
+                changes = {"secret_ref": reference}
+                if hote:
+                    changes["host"] = hote
+                lances, _ = self._lancer("_aider_lancer", self._serveur(**changes))
                 self.assertEqual(attendue, lances[0][1]["OPENAI_API_KEY"])
 
     def test_un_tiers_se_retape_a_chaque_lancement(self):
@@ -2078,6 +4209,10 @@ class AiderSousAgents(unittest.TestCase):
         self.assertNotIn(t("its own configuration"), todo._aider_destination())
 
     def test_rien_ne_part_quand_une_garde_refuse(self):
+        lances, _ = self._lancer(
+            "_aider_lancer", self._serveur(), _llm_runs_nothing=True
+        )
+        self.assertEqual([], lances)
         lances, sortie = self._lancer("_aider_lancer", self._serveur(model=""))
         self.assertEqual([], lances)
         self.assertIn(t("This server has no model chosen yet."), sortie)
