@@ -196,6 +196,16 @@ jamais pour installer ou désinstaller. Il ne lit la base que par SELECT
 et n'écrit que dans le fichier de `--report`, en ajout, et, pour m1 et
 m3, les relevés bruts en JSON à côté (voir `chemin_brut`).
 
+Le banc doit tourner, son Odoo comme son pair web, sans quoi le script
+refuse : l'écran du banc, ouvert par TODO › Exécution › Mobile › « Banc
+d'essai mobile (TUI) » ou par `ECRAN_DU_BANC` depuis la racine
+d'ERPLibre, les démarre tous deux par la touche s de son onglet 1
+Serveur. Sur un banc qui tourne sans pair web, s arrête le banc, et un
+second s le redémarre. Une base sans conversation directe entre le
+téléphone et le pair se remet à zéro par la touche r du même onglet :
+elle se recopie du gabarit, qui crée cette conversation, et perd ce qui
+y a été écrit depuis.
+
 ```
 .venv.erplibre/bin/python long_test/mobile_bench_calls_spike.py \\
   --root <checkout du banc> --serial <série> --measure m1 \\
@@ -270,6 +280,9 @@ CONNEXION_APP = "SpikeConnectionService"
 PAIR = "gate"
 TELEPHONE = mb.USERS[0]
 PAIR_LOGIN = mb.USERS[1]
+#: L'écran du banc lancé seul, depuis la racine d'ERPLibre : la commande
+#: que lance l'entrée « Mobile test bench (TUI) » du menu Mobile de TODO.
+ECRAN_DU_BANC = ".venv.erplibre/bin/python script/todo/mobile_bench_tui.py"
 
 FENETRE = 10
 M1_MINIMUM_FENETRE = 400
@@ -463,6 +476,19 @@ class Echec(Exception):
 
 class Refus(Exception):
     """L'essai ne peut pas commencer : banc, pair ou téléphone absent."""
+
+
+def ouvrir_le_banc():
+    """Les deux lignes, en retrait, qui suivent le refus d'un banc arrêté,
+    sans pair web ou sans conversation téléphone–pair : l'entrée de TODO
+    qui ouvre l'écran du banc, puis la commande qui l'ouvre seul. Le refus
+    lui-même nomme l'onglet et la touche."""
+    return (
+        "\n  "
+        + t("bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)")
+        + "\n  "
+        + t("or, from the ERPLibre root: {command}").format(command=ECRAN_DU_BANC)
+    )
 
 
 # ─── Lecture pure ─────────────────────────────────────────────────────────
@@ -3210,7 +3236,11 @@ def ouvrir(args, run=subprocess.run):
     base = f"http://127.0.0.1:{etat['ports']['odoo']}"
     if not srv.health_odoo(base):
         raise Refus(
-            t("the bench Odoo does not answer on {url}: s starts it").format(url=base)
+            t(
+                "the bench Odoo does not answer on {url}: start the bench"
+                " (tab 1 Server, key s), then run the measure again"
+            ).format(url=base)
+            + ouvrir_le_banc()
         )
     secrets, probleme = mb.load_env(p.env)
     if probleme:
@@ -3218,7 +3248,14 @@ def ouvrir(args, run=subprocess.run):
     jeton = secrets.get("BENCH_CALLPEER_TOKEN")
     url = srv.callpeer_url(p)
     if not jeton or not url or not srv.health_callpeer(url):
-        raise Refus(t("the bench web peer is not running: s starts it"))
+        raise Refus(
+            t(
+                "the bench web peer is not running: restart the bench (tab 1"
+                " Server, s stops it, s again starts it), then run the measure"
+                " again"
+            )
+            + ouvrir_le_banc()
+        )
     if not adb_connecte(args.serial, run):
         raise Refus(
             t("adb does not list {serial} as a device").format(serial=args.serial)
@@ -3226,9 +3263,12 @@ def ouvrir(args, run=subprocess.run):
     canal = args.channel or conversation_directe(run)
     if not canal:
         raise Refus(
-            t("{database} has no {phone}–{peer} chat: r resets it").format(
-                database=mb.DB, phone=TELEPHONE, peer=PAIR_LOGIN
-            )
+            t(
+                "{database} has no {phone}–{peer} chat: reset the database (tab 1"
+                " Server, key r; it is copied again from the template, and what"
+                " was written in it since is lost), then run the measure again"
+            ).format(database=mb.DB, phone=TELEPHONE, peer=PAIR_LOGIN)
+            + ouvrir_le_banc()
         )
     return Pair(url, jeton), canal
 

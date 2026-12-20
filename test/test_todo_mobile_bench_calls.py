@@ -644,6 +644,66 @@ class TestCallsSmoke(unittest.TestCase):
             _fumee().shorten_sdp(sdp),
         )
 
+    def test_refusal_says_how_to_start_the_bench(self):
+        fumee = _fumee()
+        sortie = io.StringIO()
+        with (
+            mock.patch.object(
+                fumee.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+            ),
+            mock.patch.object(fumee.srv, "health_odoo", return_value=False),
+            contextlib.redirect_stdout(sortie),
+        ):
+            self.assertEqual(2, fumee.main(["--root", "/nonexistent/erplibre"]))
+        self.assertEqual(
+            [
+                "refused: the bench Odoo does not answer on http://127.0.0.1:18069:"
+                " start the bench (tab 1 Server, key s), then run this again",
+                "  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)",
+                "  or, from the ERPLibre root: .venv.erplibre/bin/python"
+                " script/todo/mobile_bench_tui.py",
+            ],
+            sortie.getvalue().splitlines(),
+        )
+
+    def test_missing_passwords_refusal_says_where_c_is(self):
+        fumee = _fumee()
+        sortie = io.StringIO()
+        with (
+            mock.patch.object(
+                fumee.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+            ),
+            mock.patch.object(fumee.srv, "health_odoo", return_value=True),
+            mock.patch.object(fumee.mb, "load_env", return_value=({}, None)),
+            contextlib.redirect_stdout(sortie),
+        ):
+            self.assertEqual(2, fumee.main(["--root", "/nonexistent/erplibre"]))
+        self.assertEqual(
+            [
+                "refused: bench.env has no password for bench_emu, bench_peer:"
+                " create them (tab 1 Server, key c), then run this again",
+                "  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)",
+                "  or, from the ERPLibre root: .venv.erplibre/bin/python"
+                " script/todo/mobile_bench_tui.py",
+            ],
+            sortie.getvalue().splitlines(),
+        )
+
+    def test_missing_chat_refusal_of_the_smoke_says_where_r_is(self):
+        fumee = _fumee()
+        with (
+            mock.patch.object(fumee.srv, "psql", return_value=""),
+            self.assertRaises(fumee.mb.BenchError) as e,
+        ):
+            fumee.identifiants(lambda *a, **k: None)
+        lignes = str(e.exception).splitlines()
+        self.assertIn("tab 1 Server, key r;", lignes[0])
+        self.assertIn("what was written in it since is lost", lignes[0])
+        self.assertEqual(
+            "  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)",
+            lignes[1],
+        )
+
     def test_fixtures_lose_tokens_and_keep_call_session_ids(self):
         fumee = _fumee()
         brut = {
@@ -894,6 +954,49 @@ def _sonde():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _refus_du_banc(test, module, odoo=False):
+    """Le texte du Refus d'`ouvrir` de `module` quand l'Odoo du banc ne
+    répond pas (odoo False) ou qu'il répond sans pair web (odoo True)."""
+    args = mock.Mock(root=Path("/nonexistent/erplibre"), serial="X", channel=4)
+    with (
+        mock.patch.object(
+            module.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+        ),
+        mock.patch.object(module.mb, "load_env", return_value=({}, None)),
+        mock.patch.object(module.srv, "health_odoo", return_value=odoo),
+        mock.patch.object(module.srv, "callpeer_url", return_value=None),
+        test.assertRaises(module.Refus) as e,
+    ):
+        module.ouvrir(args, run=mock.Mock())
+    return str(e.exception)
+
+
+def _refus_sans_conversation(test, module):
+    """Le texte du Refus d'`ouvrir` de `module` quand le banc tourne, pair
+    web compris, et que la base n'a pas de conversation téléphone–pair."""
+    args = mock.Mock(root=Path("/nonexistent/erplibre"), serial="X", channel=None)
+    with (
+        mock.patch.object(
+            module.mb, "load_state", return_value=({"ports": {"odoo": 18069}}, None)
+        ),
+        mock.patch.object(
+            module.mb,
+            "load_env",
+            return_value=({"BENCH_CALLPEER_TOKEN": "jeton"}, None),
+        ),
+        mock.patch.object(module.srv, "health_odoo", return_value=True),
+        mock.patch.object(
+            module.srv, "callpeer_url", return_value="http://127.0.0.1:18090"
+        ),
+        mock.patch.object(module.srv, "health_callpeer", return_value=True),
+        mock.patch.object(module, "adb_connecte", return_value=True),
+        mock.patch.object(module, "conversation_directe", return_value=None),
+        test.assertRaises(module.Refus) as e,
+    ):
+        module.ouvrir(args, run=mock.Mock())
+    return str(e.exception)
 
 
 def _langue(test, langue):
@@ -3779,6 +3882,48 @@ class TestCallsSpikeGate(unittest.TestCase):
             self.s.main(["--help"])
         self.assertEqual(0, fin.exception.code)
 
+    def test_refusals_say_how_to_start_the_bench(self):
+        """Lancé d'un shell, le refus nomme l'onglet, la touche, l'entrée de
+        TODO et la commande qui ouvre l'écran du banc."""
+        _langue(self, "en")
+        ecran = (
+            "\n  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)"
+            "\n  or, from the ERPLibre root: .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py"
+        )
+        self.assertEqual(
+            "the bench Odoo does not answer on http://127.0.0.1:18069: start the"
+            " bench (tab 1 Server, key s), then run the measure again" + ecran,
+            _refus_du_banc(self, self.s),
+        )
+        self.assertEqual(
+            "the bench web peer is not running: restart the bench (tab 1 Server,"
+            " s stops it, s again starts it), then run the measure again" + ecran,
+            _refus_du_banc(self, self.s, odoo=True),
+        )
+
+    def test_missing_chat_refusal_says_where_r_is(self):
+        """Le refus nomme l'onglet et la touche qui remettent la base à
+        zéro, dit ce que la remise à zéro perd, puis comment ouvrir
+        l'écran."""
+        _langue(self, "en")
+        self.assertEqual(
+            "mobile_bench has no bench_phone–bench_peer chat: reset the database"
+            " (tab 1 Server, key r; it is copied again from the template, and"
+            " what was written in it since is lost), then run the measure again"
+            "\n  bench screen: TODO › Execute › Mobile › Mobile test bench (TUI)"
+            "\n  or, from the ERPLibre root: .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py",
+            _refus_sans_conversation(self, self.s),
+        )
+
+    def test_bench_screen_command_names_a_script_that_exists(self):
+        """La commande qu'affiche le refus lance un fichier du dépôt."""
+        for module in (self.s, _fumee()):
+            with self.subTest(module=module.__name__):
+                script = module.ECRAN_DU_BANC.split()[-1]
+                self.assertTrue((RACINE / script).is_file(), script)
+
 
 class TestCallsSpikeLangue(unittest.TestCase):
     @classmethod
@@ -3890,6 +4035,36 @@ class TestCallsSpikeLangue(unittest.TestCase):
         self.assertEqual("aucune ligne stats", conditions[1][2])
         m2 = self.s.verdict_m2([], [], 600)
         self.assertEqual("0 pings, écart maximal s.o.", m2[0][2])
+
+    def test_french_refusals_say_how_to_start_the_bench(self):
+        ecran = (
+            "\n  écran du banc : TODO › Exécution › Mobile › Banc d'essai mobile"
+            " (TUI)\n  ou, depuis la racine d'ERPLibre : .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py"
+        )
+        self.assertEqual(
+            "l'Odoo du banc ne répond pas sur http://127.0.0.1:18069 : démarrez"
+            " le banc (onglet 1 Serveur, touche s), puis relancez la mesure" + ecran,
+            _refus_du_banc(self, self.s),
+        )
+        self.assertEqual(
+            "le pair web du banc ne tourne pas : redémarrez le banc (onglet 1"
+            " Serveur, s l'arrête, s de nouveau le démarre), puis relancez la"
+            " mesure" + ecran,
+            _refus_du_banc(self, self.s, odoo=True),
+        )
+
+    def test_french_missing_chat_refusal_says_where_r_is(self):
+        self.assertEqual(
+            "mobile_bench n'a pas de conversation bench_phone–bench_peer :"
+            " remettez la base à zéro (onglet 1 Serveur, touche r ; elle est"
+            " recopiée du gabarit, et ce qui y a été écrit depuis est perdu),"
+            " puis relancez la mesure"
+            "\n  écran du banc : TODO › Exécution › Mobile › Banc d'essai mobile"
+            " (TUI)\n  ou, depuis la racine d'ERPLibre : .venv.erplibre/bin/python"
+            " script/todo/mobile_bench_tui.py",
+            _refus_sans_conversation(self, self.s),
+        )
 
     def test_french_m1_refusal(self):
         self.assertEqual(
