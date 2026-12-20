@@ -4953,7 +4953,13 @@ class AssistantMenuMixin:
         return apt.MOTEURS[state["moteur"]].port
 
     def _apertus_choisir_port(self, moteur_cle, modele_cle, cible):
-        """Le port où servir ce modèle sur la cible, sondé sur la cible.
+        """Le port où servir ce modèle sur la cible : le premier élément de
+        `_apertus_sonder_port`."""
+        return self._apertus_sonder_port(moteur_cle, modele_cle, cible)[0]
+
+    def _apertus_sonder_port(self, moteur_cle, modele_cle, cible):
+        """(port, repris) : le port où servir ce modèle sur la cible, sondé
+        sur la cible, et si c'est celui de notre serveur qui y tourne déjà.
 
         Seul un moteur qui reçoit son port en argument se sonde ; les autres
         gardent le leur. La sonde reprend notre serveur là où il tourne, et
@@ -4973,7 +4979,7 @@ class AssistantMenuMixin:
 
         moteur = apt.MOTEURS[moteur_cle]
         if not moteur.port_au_lancement:
-            return moteur.port
+            return moteur.port, False
         code, sortie = self.execute.exec_command_live(
             apt.enrobe(cible, apt.sonde_port(moteur_cle, modele_cle)),
             source_erplibre=False,
@@ -4983,7 +4989,8 @@ class AssistantMenuMixin:
         texte = "\n".join(sortie or [])
         port = apt.port_lu(moteur_cle, texte) if code == 0 else None
         if port is not None:
-            if apt.MARQUE_REPRIS in texte:
+            repris = apt.MARQUE_REPRIS in texte
+            if repris:
                 print(
                     "ℹ️  "
                     + t("%s already serves this model on port %s; it is reused.")
@@ -4995,21 +5002,21 @@ class AssistantMenuMixin:
                     + t("Port %s is taken on this target; %s will listen on %s.")
                     % (moteur.port, moteur.nom, port)
                 )
-            return port
+            return port, repris
         if apt.MARQUE_AUCUN_PORT in texte:
             print(
                 "⛔ "
                 + t("No free port from %s to %s on this target.")
                 % (moteur.port, moteur.port + apt.PORTS_ESSAYES - 1)
             )
-            return None
+            return None, False
         outil = re.search(re.escape(apt.MARQUE_OUTIL) + r": (\S+)", texte)
         if outil:
             phrase = t(
                 "%s is missing on this target; the port is not probed, %s keeps %s."
             )
             print("⚠️  " + phrase % (outil.group(1), moteur.nom, moteur.port))
-        return moteur.port
+        return moteur.port, False
 
     def _apertus_note(self):
         """L'écoute et le titre de clé que le journal note pour la cible.
@@ -5082,6 +5089,22 @@ class AssistantMenuMixin:
         if not moteur.variable_cle:
             print("⚠️  " + t("%s takes no API key.") % moteur.nom)
             return apt.ECOUTE_RESEAU, ""
+        if moteur.cle_partielle:
+            # La clé de ce moteur ne garde qu'une partie de ses routes : les
+            # autres répondent sans elle à toute machine qui joint la cible.
+            # Seule la boucle locale, jointe par un tunnel ssh, ferme tout.
+            print(
+                "⚠️  "
+                + t(
+                    "%s checks the API key only on its /v1 routes; its other"
+                    " routes answer without it. Local only, reached through an"
+                    " SSH tunnel, closes them all."
+                )
+                % moteur.nom
+            )
+            question = t("Listen on the whole network anyway?")
+            if not self._aider_oui(f"{question} (o/N)"):
+                return apt.ECOUTE_LOCALE, ""
         question = t("Protect it with a generated API key, kept in the vault?")
         if not self._aider_oui(f"{question} (o/N)"):
             return apt.ECOUTE_RESEAU, ""
@@ -5248,25 +5271,57 @@ class AssistantMenuMixin:
         pare-feu sur la cible, une cible joignable seulement par rebond —
         se joint aussi par le tunnel : il écoute sur toutes les interfaces,
         donc sur la boucle locale de sa machine.
+
+        Un alias qui passe par un rebond (`ProxyJump`, `ProxyCommand`) se
+        joint TOUJOURS par le tunnel : son `HostName` est une adresse vue
+        du rebond, et la même adresse, d'ici, peut être une autre machine,
+        qui recevrait la clé d'API et les questions.
         """
         from script.todo.assistant import apertus as apt
 
         if cible.get("kind") == "local":
             return "127.0.0.1", port, None
-        injoignable = False
+        injoignable = rebond = False
         if ecoute == apt.ECOUTE_RESEAU:
-            if self._apertus_repond_ici(cible["host"], port):
-                return cible["host"], port, None
-            injoignable = True
-        tunnel = self._apertus_tunnel(cible, port, injoignable=injoignable)
+            rebond = self._apertus_par_rebond(cible)
+            if not rebond:
+                if self._apertus_repond_ici(cible["host"], port):
+                    return cible["host"], port, None
+                injoignable = True
+        tunnel = self._apertus_tunnel(
+            cible, port, injoignable=injoignable, rebond=rebond
+        )
         if tunnel is None:
             return None
         return tunnel.bind, tunnel.local_port, tunnel
 
-    def _apertus_tunnel(self, cible, port, injoignable=False):
+    def _apertus_par_rebond(self, cible):
+        """Vrai quand ssh joint la cible par une autre machine. Un alias
+        comme une adresse tapée ou une VM : un motif `Host` de
+        `~/.ssh/config` peut poser un rebond sur une adresse. Une cible que
+        ssh ne résout pas compte comme un rebond : l'adresse directe n'est
+        prise que lorsque ssh dit qu'il y va lui-même."""
+        from script.todo.assistant import discover as llm_disc
+
+        if cible.get("kind") == "local":
+            return False
+        try:
+            config = self._ssh_resolve(cible["destination"]) or {}
+        except Exception:
+            return True
+        if not config:
+            return True
+        for cle in (llm_disc.SSH_PROXYJUMP_KEY, llm_disc.SSH_PROXYCOMMAND_KEY):
+            valeur = str(config.get(cle) or "").strip().lower()
+            if valeur and valeur != llm_disc.SSH_PROXY_NONE:
+                return True
+        return False
+
+    def _apertus_tunnel(self, cible, port, injoignable=False, rebond=False):
         """Le tunnel qui mène à la boucle locale de la cible sur `port`, en
         état de servir, ou None. `injoignable` dit que le moteur écoute sur
-        le réseau sans répondre d'ici : l'annonce du tunnel le dit au lieu
+        le réseau sans répondre d'ici, `rebond` qu'il écoute sur le réseau
+        d'une cible jointe par rebond : l'annonce du tunnel le dit au lieu
         de prétendre qu'il n'écoute que sur sa boucle locale.
 
         Trois sources, dans cet ordre. Un `LocalForward` que
@@ -5314,7 +5369,16 @@ class AssistantMenuMixin:
                 % (port, port + apt.PORTS_ESSAYES - 1)
             )
             return None
-        if injoignable:
+        if rebond:
+            print(
+                t(
+                    "The engine listens on the network of %s, which ssh reaches"
+                    " through a jump host; an SSH tunnel reaches it from"
+                    " 127.0.0.1:%s here."
+                )
+                % (cible["destination"], local)
+            )
+        elif injoignable:
             print(
                 t(
                     "%s does not answer from this machine (a firewall?); an"
@@ -5360,9 +5424,10 @@ class AssistantMenuMixin:
         Vrai quand elle y est.
 
         L'écriture passe par `_ssh_config_replace`, qui remplace le fichier
-        d'un seul geste. Un alias qu'aucun bloc du fichier ne nomme en
-        toutes lettres — déclaré par un motif ou dans un fichier inclus —
-        n'est pas modifié : le dire vaut mieux qu'un bloc créé à côté.
+        d'un seul geste. Un alias qu'aucun bloc du fichier ne nomme seul —
+        déclaré par un motif, dans un fichier inclus, ou avec d'autres hôtes
+        qui hériteraient du tunnel — n'est pas modifié : le dire vaut mieux
+        qu'un bloc créé à côté.
         """
         chemin = os.path.expanduser("~/.ssh/config")
         try:
@@ -5375,7 +5440,7 @@ class AssistantMenuMixin:
         if neuf is None:
             print(
                 "⚠️  "
-                + t("No Host block of ~/.ssh/config names %s; it is left as is.")
+                + t("No Host block of ~/.ssh/config names %s alone; it is left as is.")
                 % alias
             )
             return False
@@ -6120,7 +6185,8 @@ class AssistantMenuMixin:
 
         Une installation neuve demande où le moteur écoutera
         (`_apertus_ecoute`) ; une reprise garde l'écoute et la clé que note
-        le journal. La clé d'une installation protégée se range dans le
+        le journal, comme une installation qui retrouve notre serveur en
+        marche : il a été lancé avec elles. La clé d'une installation protégée se range dans le
         coffre et se pose sur la cible après le oui, avant la première
         étape.
         """
@@ -6135,6 +6201,7 @@ class AssistantMenuMixin:
 
         depart = 1
         port = None
+        repris = False
         etat = apt_state.lire(cle)
         a_reprendre = apt_state.a_reprendre(cle)
         pose = (etat.get("moteur"), etat.get("modele"))
@@ -6207,13 +6274,42 @@ class AssistantMenuMixin:
             else:
                 apt_state.reprendre(cle)
         if port is None:
-            port = self._apertus_choisir_port(state["moteur"], state["modele"], cible)
+            port, repris = self._apertus_sonder_port(
+                state["moteur"], state["modele"], cible
+            )
             if port is None:
                 return
-            choix = self._apertus_ecoute(state["moteur"], cible)
-            if choix is None:
+            meme = pose == (state["moteur"], state["modele"])
+            if repris and not meme:
+                # Seule l'installation que le journal décrit sait comment le
+                # serveur qui tourne a été lancé : un serveur qu'il ne décrit
+                # pas se défait d'abord.
+                phrase = t(
+                    "%s already runs this model on port %s, launched outside"
+                    " this install record; stop it before installing here."
+                )
+                print("⛔ " + phrase % (moteur.nom, port))
                 return
-            ecoute, titre_cle = choix
+            if repris or (meme and apt.a_pose(etat)):
+                # Un serveur lancé par cette installation garde SON écoute et
+                # SA clé : l'étape de service le trouve et se saute, si bien
+                # qu'une autre réponse ne serait notée qu'au journal, et le
+                # moteur resterait ouvert là où le journal le dit fermé. La
+                # sonde ne le voit pas toujours — LocalAI ne reçoit pas de
+                # port, une cible sans pgrep ne se sonde pas —, d'où le
+                # journal, qui dit qu'il a pu être lancé.
+                print(
+                    "ℹ️  "
+                    + t(
+                        "This install keeps where the engine listens and its key;"
+                        " uninstall it to change them."
+                    )
+                )
+            else:
+                choix = self._apertus_ecoute(state["moteur"], cible)
+                if choix is None:
+                    return
+                ecoute, titre_cle = choix
         liste = apt.etapes(
             state["moteur"],
             state["modele"],
@@ -6266,7 +6362,11 @@ class AssistantMenuMixin:
             return
 
         if depart == 1:
-            if titre_cle and not self._apertus_poser_cle(cible, titre_cle):
+            if (
+                titre_cle
+                and not repris
+                and not self._apertus_poser_cle(cible, titre_cle)
+            ):
                 return
             apt_state.commencer(
                 cle,

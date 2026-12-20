@@ -24580,10 +24580,29 @@ TRANSLATIONS = {
         "fr": "L'ouvrir pour cette session seulement ?",
         "en": "Open it for this session only?",
     },
-    "No Host block of ~/.ssh/config names %s; it is left as is.": {
-        "fr": "Aucun bloc Host de ~/.ssh/config ne nomme %s ; le fichier"
-        " reste tel quel.",
-        "en": "No Host block of ~/.ssh/config names %s; it is left as is.",
+    "No Host block of ~/.ssh/config names %s alone; it is left as is.": {
+        "fr": "Aucun bloc Host de ~/.ssh/config ne nomme %s seul ; il reste tel quel.",
+        "en": "No Host block of ~/.ssh/config names %s alone; it is left as is.",
+    },
+    "%s already runs this model on port %s, launched outside this install record; stop it before installing here.": {
+        "fr": "%s fait déjà tourner ce modèle sur le port %s, lancé hors de ce journal d'installation ; arrêtez-le avant d'installer ici.",
+        "en": "%s already runs this model on port %s, launched outside this install record; stop it before installing here.",
+    },
+    "This install keeps where the engine listens and its key; uninstall it to change them.": {
+        "fr": "Cette installation garde l'écoute du moteur et sa clé ; désinstallez-la pour les changer.",
+        "en": "This install keeps where the engine listens and its key; uninstall it to change them.",
+    },
+    "The engine listens on the network of %s, which ssh reaches through a jump host; an SSH tunnel reaches it from 127.0.0.1:%s here.": {
+        "fr": "Le moteur écoute sur le réseau de %s, que ssh joint par un rebond ; un tunnel SSH l'atteint d'ici depuis 127.0.0.1:%s.",
+        "en": "The engine listens on the network of %s, which ssh reaches through a jump host; an SSH tunnel reaches it from 127.0.0.1:%s here.",
+    },
+    "%s checks the API key only on its /v1 routes; its other routes answer without it. Local only, reached through an SSH tunnel, closes them all.": {
+        "fr": "%s ne vérifie la clé d'API que sur ses routes /v1 ; ses autres routes répondent sans elle. La boucle locale seule, jointe par un tunnel SSH, les ferme toutes.",
+        "en": "%s checks the API key only on its /v1 routes; its other routes answer without it. Local only, reached through an SSH tunnel, closes them all.",
+    },
+    "Listen on the whole network anyway?": {
+        "fr": "Écouter quand même sur tout le réseau ?",
+        "en": "Listen on the whole network anyway?",
     },
     "Nothing answers on port %s of this target.": {
         "fr": "Rien ne répond sur le port %s de cette cible.",

@@ -2504,12 +2504,16 @@ class TODO(
     def _ssh_config_add_line(content, name, line):
         """`content` avec `line` ajoutée au bloc « Host » qui nomme `name`.
 
-        Rend None quand aucun bloc ne nomme `name` en toutes lettres : un
-        alias déclaré par un motif, ou dans un fichier inclus, n'a pas de
-        bloc ici où écrire, et en créer un changerait la façon dont ssh le
-        résout. Le premier bloc qui le nomme reçoit la ligne, comme ssh lit
-        la première valeur d'un mot-clé. Une ligne déjà présente, à la casse
-        et aux espaces près, rend `content` tel quel.
+        Rend None quand aucun bloc ne nomme `name` SEUL : un alias déclaré
+        par un motif, ou dans un fichier inclus, n'a pas de bloc ici où
+        écrire, et en créer un changerait la façon dont ssh le résout. Un
+        bloc qui nomme plusieurs hôtes ne convient pas non plus : ssh y
+        applique chaque réglage à chacun d'eux, et un tunnel déclaré pour
+        l'un s'ouvrirait aussi vers les autres. Un commentaire en fin de
+        ligne `Host` ne compte pas pour un nom. Le premier bloc qui le nomme
+        seul reçoit la ligne, comme ssh lit la première valeur d'un
+        mot-clé. Une ligne déjà présente, à la casse et aux espaces près,
+        rend `content` tel quel.
 
         La ligne se place après le dernier réglage du bloc, avec son
         indentation, et avant sa queue de lignes vides et de commentaires,
@@ -2522,7 +2526,12 @@ class TODO(
                 if debut is not None:
                     fin = rang
                     break
-                if name in texte.split()[1:]:
+                noms = []
+                for mot in texte.split()[1:]:
+                    if mot.startswith("#"):
+                        break
+                    noms.append(mot)
+                if noms == [name]:
                     debut = rang
             elif re.match(r"^[ \t]*Match[ \t]+", texte, re.I) and debut is not None:
                 fin = rang

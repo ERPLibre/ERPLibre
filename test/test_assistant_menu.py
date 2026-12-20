@@ -4597,6 +4597,112 @@ class LaMemoireGpuDeVllm(unittest.TestCase):
         self.assertIn("--gpu-memory-utilization 0.7", service)
 
 
+class LesGardesDuJournal(unittest.TestCase):
+    """Ce que le journal garde d'une installation coupée, refusée ou
+    reprise. Rien ne part vers une cible : les commandes sont simulées."""
+
+    def setUp(self):
+        _apertus_state._path().unlink(missing_ok=True)
+        self.addCleanup(_apertus_state._path().unlink, missing_ok=True)
+
+    def _todo(self):
+        from script.todo.todo import TODO
+
+        return TODO()
+
+    def test_une_installation_posee_garde_son_ecoute_sans_la_sonde(self):
+        """LocalAI ne reçoit pas de port, une cible sans pgrep ne se sonde
+        pas : la sonde ne voit pas toujours notre serveur. Le journal, qui
+        dit qu'il a pu être lancé, suffit à garder son écoute."""
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer(
+            "local",
+            "localai",
+            "8b-q4",
+            8,
+            port=8080,
+            reference=apt.MODELES["8b-q4"].reference["localai"],
+            ecoute="0.0.0.0",
+            cle="",
+        )
+        _apertus_state.terminer("local")
+        ecoute, sortie = self._installer_sur_serveur_repris(
+            moteur="localai", sonde=(8080, False)
+        )
+        ecoute.assert_not_called()
+        self.assertIn("0.0.0.0:8080", sortie)
+
+    def test_une_installation_coupee_avant_le_service_redemande_l_ecoute(self):
+        _apertus_state.commencer("local", "localai", "8b-q4", 8, ecoute="0.0.0.0")
+        ecoute, _ = self._installer_sur_serveur_repris(
+            moteur="localai", sonde=(8080, False)
+        )
+        ecoute.assert_called_once()
+
+    def _installer_sur_serveur_repris(self, moteur="vllm", sonde=(8003, True)):
+        """Installe pendant que la sonde rend `sonde` — par défaut, notre
+        serveur repris sur 8003 ; rend (questions d'écoute posées, sortie)."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = moteur, "8b-q4"
+        with (
+            patch.object(TODO, "_apertus_sonder_port", return_value=sonde),
+            patch.object(TODO, "_apertus_ecoute", return_value=None) as ecoute,
+            patch("click.prompt", return_value="n"),
+            redirect_stdout(sortie),
+        ):
+            todo._apertus_installer()
+        return ecoute, sortie.getvalue()
+
+    def test_un_serveur_repris_garde_l_ecoute_que_note_le_journal(self):
+        """Notre serveur tourne déjà : l'étape de service se sautera, et
+        une autre écoute ne serait notée qu'au journal. La question n'est
+        pas posée ; le plan montre l'écoute et la clé notées."""
+        from script.todo.assistant import apertus as apt
+
+        _apertus_state.commencer(
+            "local",
+            "vllm",
+            "8b-q4",
+            8,
+            port=8003,
+            reference=apt.MODELES["8b-q4"].reference["vllm"],
+            ecoute="0.0.0.0",
+            cle="",
+        )
+        _apertus_state.terminer("local")
+        ecoute, sortie = self._installer_sur_serveur_repris()
+        ecoute.assert_not_called()
+        self.assertIn("0.0.0.0:8003", sortie)
+        self.assertIn(
+            t(
+                "This install keeps where the engine listens and its key;"
+                " uninstall it to change them."
+            ),
+            sortie,
+        )
+
+    def test_un_serveur_repris_sans_journal_est_refuse(self):
+        """Un serveur de ce modèle tourne sans que le journal décrive son
+        lancement : rien ne dit où il écoute ni quelle clé il lit. Rien ne
+        s'installe par-dessus."""
+        ecoute, sortie = self._installer_sur_serveur_repris()
+        ecoute.assert_not_called()
+        phrase = t(
+            "%s already runs this model on port %s, launched outside"
+            " this install record; stop it before installing here."
+        )
+        self.assertIn(phrase % ("vLLM", 8003), sortie)
+        self.assertEqual({}, _apertus_state.lire("local"))
+
+
 class LeDiagnosticApertus(unittest.TestCase):
     """Les marques fixes qu'impriment le service et l'attente du modèle sur
     la cible deviennent une phrase traduite dans le rendu texte."""
@@ -5587,20 +5693,63 @@ class LAccesAApertusADistance(unittest.TestCase):
         "alias": True,
     }
 
-    def _acces(self, ecoute, repond):
+    def _acces(self, ecoute, repond, config=None):
         from script.todo.assistant import discover as llm_disc
         from script.todo.todo import TODO
 
         tunnel = llm_disc.Forward(
             "atelier.invalid", "127.0.0.1", 8001, "127.0.0.1", 8000
         )
+        config = config or {"hostname": "192.0.2.10", "proxyjump": "none"}
         with (
-            patch.object(TODO, "_apertus_repond_ici", return_value=repond),
+            patch.object(TODO, "_ssh_resolve", return_value=config),
+            patch.object(TODO, "_apertus_repond_ici", return_value=repond) as sonder,
             patch.object(TODO, "_apertus_tunnel", return_value=tunnel) as creuser,
         ):
             rendu = TODO()._apertus_acces(dict(self.CIBLE), 8000, ecoute)
         self.creuser = creuser
+        self.sonder = sonder
         return rendu, tunnel
+
+    def test_un_alias_par_rebond_ne_se_joint_jamais_en_direct(self):
+        """Derrière un rebond, le HostName est une adresse vue du rebond :
+        d'ici, la même adresse peut être une autre machine, qui recevrait
+        la clé. Le moteur se joint par le tunnel, sans sonder l'adresse."""
+        for config in (
+            {"hostname": "192.0.2.10", "proxyjump": "rebond.invalid"},
+            {"hostname": "192.0.2.10", "proxycommand": "nc %h %p"},
+        ):
+            with self.subTest(config=config):
+                rendu, tunnel = self._acces("0.0.0.0", True, config=config)
+                self.assertEqual(("127.0.0.1", 8001, tunnel), rendu)
+                self.sonder.assert_not_called()
+
+    def test_une_adresse_tapee_derriere_un_motif_host_passe_par_le_tunnel(self):
+        """Un motif `Host` peut poser un rebond sur une adresse : une cible
+        tapée ou une VM se résout comme un alias."""
+        from script.todo.todo import TODO
+
+        adresse = {"kind": "ssh", "destination": "192.0.2.10", "host": "192.0.2.10"}
+        for config, attendu in (
+            ({"hostname": "192.0.2.10", "proxyjump": "rebond.invalid"}, True),
+            ({"hostname": "192.0.2.10", "proxyjump": "none"}, False),
+        ):
+            with self.subTest(config=config):
+                with patch.object(TODO, "_ssh_resolve", return_value=config):
+                    self.assertEqual(attendu, TODO()._apertus_par_rebond(adresse))
+
+    def test_le_tunnel_d_un_rebond_dit_que_le_moteur_est_ouvert(self):
+        config = {"hostname": "192.0.2.10", "proxyjump": "rebond.invalid"}
+        self._acces("0.0.0.0", True, config=config)
+        self.assertTrue(self.creuser.call_args.kwargs["rebond"])
+        self._acces("127.0.0.1", True, config=config)
+        self.assertFalse(self.creuser.call_args.kwargs["rebond"])
+
+    def test_un_alias_que_ssh_ne_resout_pas_compte_comme_un_rebond(self):
+        from script.todo.todo import TODO
+
+        with patch.object(TODO, "_ssh_resolve", return_value={}):
+            self.assertTrue(TODO()._apertus_par_rebond(dict(self.CIBLE)))
 
     def test_ouvert_au_reseau_et_joignable_se_joint_en_direct(self):
         rendu, _ = self._acces("0.0.0.0", True)
@@ -5776,10 +5925,31 @@ class LaLigneAjouteeAUnBlocHost(unittest.TestCase):
             self._ajoute(contenu),
         )
 
-    def test_un_bloc_a_plusieurs_noms_et_sans_fin_de_ligne(self):
+    def test_un_bloc_sans_fin_de_ligne(self):
         self.assertEqual(
-            "Host a atelier.invalid\n    User x\n    LocalForward 1 h:2\n",
-            self._ajoute("Host a atelier.invalid\n    User x"),
+            "Host atelier.invalid\n    User x\n    LocalForward 1 h:2\n",
+            self._ajoute("Host atelier.invalid\n    User x"),
+        )
+
+    def test_un_commentaire_en_fin_de_ligne_host_n_est_pas_un_nom(self):
+        self.assertEqual(
+            "Host atelier.invalid  # poste invente\n    User x\n"
+            "    LocalForward 1 h:2\n",
+            self._ajoute("Host atelier.invalid  # poste invente\n    User x\n"),
+        )
+
+    def test_un_bloc_a_plusieurs_noms_ne_recoit_rien(self):
+        # Ses réglages valent pour chacun de ses hôtes : le tunnel de l'un
+        # s'ouvrirait aussi vers l'autre.
+        self.assertIsNone(self._ajoute("Host a atelier.invalid\n    User x\n"))
+
+    def test_le_bloc_qui_le_nomme_seul_passe_avant_le_bloc_partage(self):
+        self.assertEqual(
+            "Host a atelier.invalid\n    User x\nHost atelier.invalid\n"
+            "    Port 2\n    LocalForward 1 h:2\n",
+            self._ajoute(
+                "Host a atelier.invalid\n    User x\nHost atelier.invalid\n    Port 2\n"
+            ),
         )
 
     def test_un_match_ferme_le_bloc(self):
@@ -5839,7 +6009,7 @@ class LEcouteDApertus(unittest.TestCase):
     def test_le_defaut_vient_de_la_preference_et_la_reponse_la_remplace(self):
         self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", [None]))
         self.assertEqual("1", self.defauts[0])
-        self.assertEqual(("0.0.0.0", ""), self._ecoute("vllm", ["2", "n"]))
+        self.assertEqual(("0.0.0.0", ""), self._ecoute("vllm", ["2", "o", "n"]))
         self.assertEqual("network", _todo_prefs.get("apertus_listen"))
         self.assertEqual(("0.0.0.0", ""), self._ecoute("llamacpp", [None, "n"]))
         self.assertEqual("2", self.defauts[0])
@@ -5847,8 +6017,24 @@ class LEcouteDApertus(unittest.TestCase):
     def test_ollama_ne_pose_pas_la_question(self):
         self.assertEqual(("127.0.0.1", ""), self._ecoute("ollama", []))
 
+    def test_vllm_dit_que_sa_cle_ne_garde_que_v1_et_redemande(self):
+        """La clé de vLLM ne garde que ses routes /v1 : ouvert au réseau, il
+        sert les autres sans elle. Le menu le dit, et un non ramène le
+        moteur sur la boucle locale avant toute question de clé."""
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", ["2", "n"]))
+        phrase = t(
+            "%s checks the API key only on its /v1 routes; its other"
+            " routes answer without it. Local only, reached through an"
+            " SSH tunnel, closes them all."
+        )
+        self.assertIn(phrase % "vLLM", self.sortie)
+
+    def test_les_autres_moteurs_n_ont_pas_l_avertissement_de_vllm(self):
+        self._ecoute("llamacpp", ["2", "n"])
+        self.assertNotIn("/v1", self.sortie)
+
     def test_sans_coffre_la_cle_retombe_sur_la_boucle_locale(self):
-        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", ["2", "o"]))
+        self.assertEqual(("127.0.0.1", ""), self._ecoute("vllm", ["2", "o", "o"]))
         self.assertIn(
             t("No vault to keep the key in; %s listens on 127.0.0.1 instead.") % "vLLM",
             self.sortie,

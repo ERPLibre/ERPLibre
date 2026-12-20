@@ -772,14 +772,22 @@ too old is caught before the gigabytes, not after.
 
 Each step carries a completion test, so a second run skips what is already
 done. An engine already installed does not get reinstalled; weights already
-pulled do not get pulled again.
+pulled do not get pulled again. A step counts a server as done only when a
+process of your account carries it: the same model served on the port by
+another account is not taken for yours.
 
 **The port.** vLLM, llama.cpp and MLX take their port on their command line,
 so before printing the plan the menu probes the target over the same
 connection. Our own server of this model is reused on the port where it
-runs. Otherwise the first free port from the engine's default is taken —
-8000 to 8009 for vLLM, 8080 to 8089 for llama.cpp and MLX — and a port that
-answers with another model is skipped; with none free, nothing is run. A
+runs. An install that may have launched its server — finished, or past its
+service step — keeps where the engine listens and its key, even when the
+probe cannot see that server: changing them goes through **[8]** first. A
+server of this model that the install journal does not
+describe is refused, since nothing says how it was launched. Otherwise the
+first free port from the engine's default is taken — 8000 to 8009 for vLLM,
+8080 to 8089 for llama.cpp and MLX — and a port that answers is skipped, even
+with this model: a server that no process of your account carries is not
+yours, nor are its key and its address; with none free, nothing is run. A
 target without `curl` or `pgrep` cannot be probed: the menu says which tool
 is missing and keeps the default port. The
 port is recorded with the target in `~/.erplibre/apertus_install.json`, and
@@ -820,6 +828,9 @@ that both files are there before the service starts, and the service refuses
 to start without them rather than serve unprotected. With no vault configured,
 or one that does not open, the key cannot be kept for the chat: the engine
 stays on `127.0.0.1`. MLX has no API key: on the network, nothing protects it.
+vLLM checks its key only on its `/v1` routes; its other routes answer without
+it, so the menu says so and asks again before opening vLLM to the network.
+Local only, reached through the SSH tunnel below, closes them all.
 
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
@@ -867,15 +878,20 @@ To keep it, and to chat with it through **[7]**, the menu has to reach it from
 here. An engine on the network is reached at its target's address; when that
 address does not answer from here — a firewall on the target, a target reached
 only through a jump host — it goes through the tunnel below, since an engine
-on every interface also listens on its own loopback. One on the
+on every interface also listens on its own loopback. A target that ssh
+reaches through a jump host (`ProxyJump`, `ProxyCommand`) always goes through
+the tunnel, an alias as well as a typed address or a VM that a `Host` pattern
+sends through one: its address is seen from the jump host, and from here the
+same address may be another machine, which would be sent the key. One on the
 target's loopback is reached through an **SSH tunnel**: a `LocalForward` that
 `~/.ssh/config` already declares for that alias towards the engine's port is
 used, and mounted after a yes if it does not answer. Otherwise the menu picks a
 free local port, starting from the engine's own and skipping one a local
 engine already holds, and asks before adding
 `LocalForward 127.0.0.1:<local> 127.0.0.1:<port>` to the alias's `Host`
-block — the file is replaced in one go, and an alias declared by a pattern or
-in an included file is left alone. A declared tunnel outlives the session and
+block — the file is replaced in one go, and an alias declared by a pattern, in
+an included file, or in a `Host` block shared with other hosts, which would
+all inherit the tunnel, is left alone. A declared tunnel outlives the session and
 the server search of `Assistant › IA › LLM` finds it again; a target that is
 not an alias, or a declaration you decline, gets a tunnel for this session
 only, after a yes. A session tunnel serves Chat but the server is not kept:
@@ -1001,14 +1017,22 @@ est attrapé avant les gigaoctets, pas après.
 
 Chaque étape porte un test de complétion : un deuxième passage saute ce qui
 est déjà fait. Un moteur déjà installé n'est pas réinstallé, des poids déjà
-tirés ne sont pas retirés.
+tirés ne sont pas retirés. Une étape ne tient un serveur pour fait que si un
+processus de votre compte le porte : le même modèle servi sur le port par un
+autre compte n'est pas pris pour le vôtre.
 
 **Le port.** vLLM, llama.cpp et MLX reçoivent leur port sur leur ligne de
 commande : avant d'imprimer le plan, le menu sonde donc la cible par la même
 connexion. Notre propre serveur de ce modèle est repris sur le port où il
-tourne. Sinon, le premier port libre à partir de celui du moteur est pris —
-8000 à 8009 pour vLLM, 8080 à 8089 pour llama.cpp et MLX — et un port qui
-répond avec un autre modèle est passé ; si aucun n'est libre, rien n'est
+tourne. Une installation qui a pu lancer son serveur — terminée, ou passée
+par son étape de service — garde l'écoute du moteur et sa clé, même quand la
+sonde ne voit pas ce serveur : les changer passe d'abord par **[8]**. Un
+serveur de ce modèle que le journal d'installation ne décrit pas
+est refusé, puisque rien ne dit comment il a été lancé. Sinon, le premier
+port libre à partir de celui du moteur est pris — 8000 à 8009 pour vLLM,
+8080 à 8089 pour llama.cpp et MLX — et un port qui répond est passé, même
+avec ce modèle : un serveur qu'aucun processus de votre compte ne porte n'est
+pas le vôtre, ni sa clé, ni son adresse ; si aucun n'est libre, rien n'est
 lancé. Une cible sans `curl` ou sans `pgrep` ne se sonde pas : le menu nomme
 l'outil qui manque et garde le port par défaut. Le port est noté avec la cible dans `~/.erplibre/apertus_install.json`,
 et **[6]**, **[7]** et **[8]** s'en servent. Ollama et LocalAI gardent leur
@@ -1050,7 +1074,10 @@ lire. Une étape `cle` vérifie que les deux fichiers sont là avant le service,
 et le service refuse de démarrer sans eux plutôt que de servir sans
 protection. Sans coffre configuré, ou s'il ne s'ouvre pas, la clé ne pourrait
 pas être gardée pour la conversation : le moteur reste sur `127.0.0.1`. MLX
-n'a pas de clé d'API : sur le réseau, rien ne le protège.
+n'a pas de clé d'API : sur le réseau, rien ne le protège. vLLM ne vérifie sa
+clé que sur ses routes `/v1` ; ses autres routes répondent sans elle, si bien
+que le menu le dit et redemande avant d'ouvrir vLLM au réseau. La boucle
+locale seule, jointe par le tunnel SSH ci-dessous, les ferme toutes.
 
 **Si une étape échoue**, la séquence s'arrête là, imprime l'étape, son code de
 retour et la fin de sa sortie, puis enregistre la progression. Revenir dans
@@ -1099,15 +1126,20 @@ Pour le retenir, et pour discuter avec lui par **[7]**, le menu doit le
 joindre d'ici. Un moteur ouvert au réseau se joint à l'adresse de sa cible ;
 quand cette adresse ne répond pas d'ici — un pare-feu sur la cible, une cible
 joignable seulement par rebond —, il passe par le tunnel ci-dessous, puisqu'un
-moteur sur toutes les interfaces écoute aussi sur sa propre boucle locale.
+moteur sur toutes les interfaces écoute aussi sur sa propre boucle locale. Une
+cible que ssh joint par rebond (`ProxyJump`, `ProxyCommand`) passe toujours
+par le tunnel, un alias comme une adresse tapée ou une VM qu'un motif `Host`
+y envoie : son adresse est vue du rebond, et d'ici la même adresse peut être
+une autre machine, qui recevrait la clé.
 Un moteur sur la boucle locale de sa cible se joint par un **tunnel SSH** :
 un `LocalForward` que `~/.ssh/config` déclare déjà pour cet alias vers le port
 du moteur sert, monté après un oui s'il ne répond pas. Sinon, le menu prend
 un port local libre, à partir de celui du moteur et en sautant celui qu'un
 moteur local tient déjà, et demande avant d'ajouter
 `LocalForward 127.0.0.1:<local> 127.0.0.1:<port>` au bloc `Host` de l'alias
-— le fichier est remplacé d'un seul geste, et un alias déclaré par un motif
-ou dans un fichier inclus reste intact. Un tunnel déclaré survit à la session,
+— le fichier est remplacé d'un seul geste, et un alias déclaré par un motif,
+dans un fichier inclus, ou dans un bloc `Host` partagé avec d'autres hôtes,
+qui hériteraient tous du tunnel, reste intact. Un tunnel déclaré survit à la session,
 et la recherche de serveurs d'`Assistant › IA › LLM` le retrouve ; une cible
 qui n'est pas un alias, ou une déclaration refusée, reçoit un tunnel pour la
 session seulement, après un oui. Un tunnel de session sert à Discuter, mais le

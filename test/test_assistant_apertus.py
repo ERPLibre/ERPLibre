@@ -1371,12 +1371,16 @@ class LeMoteurVllm(unittest.TestCase):
         self.assertEqual(8003, apertus.port_lu("vllm", sortie))
         self.assertIn(f"{apertus.MARQUE_REPRIS}: 8003", sortie)
 
-    def test_la_sonde_reprend_le_meme_modele_deja_servi(self):
+    def test_un_serveur_qu_aucun_processus_du_compte_ne_porte_n_est_pas_repris(self):
+        """Le même modèle servi sur 8001 sans qu'un processus du compte le
+        porte — un autre utilisateur, un serveur lancé autrement — n'est
+        pas le nôtre : sa clé et son écoute ne le sont pas, et la
+        désinstallation ne l'atteindrait pas. Le port compte pour tenu."""
         self._servir("modele-invente/autre", port=8000)
         self._servir(self.ref, port=8001)
         code, sortie = self._lance(apertus.sonde_port("vllm", "8b-q4"))
-        self.assertEqual(8001, apertus.port_lu("vllm", sortie))
-        self.assertIn(f"{apertus.MARQUE_REPRIS}: 8001", sortie)
+        self.assertEqual(8002, apertus.port_lu("vllm", sortie))
+        self.assertNotIn(apertus.MARQUE_REPRIS, sortie)
 
     def test_un_port_libre_ne_porte_pas_la_marque_de_reprise(self):
         self._servir("modele-invente/autre", port=8000)
@@ -1612,10 +1616,26 @@ class LeMoteurVllm(unittest.TestCase):
             fait = self._etape("tirer", cle).deja_fait
             with self.subTest(modele=cle):
                 autres = [r for r in refs if r != ref] + [f"{ref}-suffixe"]
+                self.vivant.touch()
                 self._servir(*autres)
                 self.assertNotEqual(0, self._lance(fait)[0])
                 self._servir("modele-invente/autre", ref)
                 self.assertEqual(0, self._lance(fait)[0])
+                self.vivant.unlink()
+
+    def test_le_serveur_d_un_autre_compte_ne_fait_rien_sauter(self):
+        """La référence exacte servie sur le port, sans processus du compte
+        qui la porte : un autre compte la sert. Ni le service ni l'attente ne
+        passent pour faits."""
+        self._servir(self.ref)
+        for etape in ("service", "tirer"):
+            with self.subTest(etape=etape):
+                fait = self._etape(etape).deja_fait
+                self.assertNotEqual(0, self._lance(fait)[0])
+        self.vivant.touch()
+        for etape in ("service", "tirer"):
+            with self.subTest(etape=etape, vivant=True):
+                self.assertEqual(0, self._lance(self._etape(etape).deja_fait)[0])
 
     def test_l_attente_s_arrete_tot_sur_un_autre_modele(self):
         self._servir("modele-invente/autre")

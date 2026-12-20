@@ -134,6 +134,9 @@ class Moteur:
     # La variable d'environnement où le moteur lit sa clé d'API. Vide : il
     # n'en connaît aucune, et rien ne le protège une fois ouvert au réseau.
     variable_cle: str = ""
+    # Vrai quand la clé ne garde qu'une partie des routes du moteur : ouvert
+    # au réseau, il sert les autres à qui le joint, clé ou non.
+    cle_partielle: bool = False
 
     @property
     def binaires(self) -> tuple[str, ...]:
@@ -296,6 +299,9 @@ MOTEURS: dict[str, Moteur] = {
         # Sans « --host », vLLM écoute sur toutes les interfaces.
         option_ecoute="--host",
         variable_cle="VLLM_API_KEY",
+        # Le serveur de vLLM ne vérifie la clé que sous « /v1 » ; ses autres
+        # routes, de génération comprise, répondent sans elle.
+        cle_partielle=True,
     ),
 }
 
@@ -909,11 +915,13 @@ def sonde_port(moteur_cle: str, modele_cle: str) -> str:
     Elle ne vaut que pour un moteur qui reçoit son port en argument. Deux
     passes sur les `PORTS_ESSAYES` ports qui suivent le port par défaut. La
     première cherche NOTRE serveur de ce modèle, par le motif borné de
-    `motif_service` : il est repris là où il tourne, jamais doublé. La
-    seconde prend le premier port qui refuse la connexion — curl sort alors
-    7 — ou, sous vLLM, qui sert déjà exactement ce modèle. Un port qui
-    répond autre chose est tenu par un autre serveur, et passé. Sans port
-    retenu, la commande imprime `MARQUE_AUCUN_PORT` et sort 1.
+    `motif_service` et le compte courant : il est repris là où il tourne,
+    jamais doublé. La seconde prend le premier port qui refuse la
+    connexion — curl sort alors 7. Un port qui répond est tenu, même s'il
+    sert ce modèle : un serveur qu'aucun processus du compte ne porte n'est
+    pas le nôtre, sa clé et son écoute ne sont pas les nôtres, et la
+    désinstallation ne pourrait pas l'arrêter. Sans port retenu, la
+    commande imprime `MARQUE_AUCUN_PORT` et sort 1.
 
     Un port repris porte `MARQUE_REPRIS` sur la ligne qui le précède ; un
     port libre est imprimé seul. Sans curl ou sans pgrep, la commande
@@ -925,13 +933,6 @@ def sonde_port(moteur_cle: str, modele_cle: str) -> str:
     reference = MODELES[modele_cle].reference[moteur_cle]
     premier, dernier = moteur.port, moteur.port + PORTS_ESSAYES - 1
     plage = f"$(seq {premier} {dernier})"
-    meme = ""
-    if moteur_cle == "vllm":
-        cite = shlex.quote(f'"{reference}"')
-        meme = (
-            f'[ "$e" -eq 0 ] && printf "%s" "$c" | grep -qF {cite}'
-            f' && {{ echo "{MARQUE_REPRIS}: $p"; echo "$p"; exit 0; }}; '
-        )
     script = (
         "for o in curl pgrep; do command -v $o >/dev/null 2>&1"
         f' || {{ echo "{MARQUE_OUTIL}: $o"; exit 2; }}; done; '
@@ -940,11 +941,10 @@ def sonde_port(moteur_cle: str, modele_cle: str) -> str:
         f'pgrep {DU_COMPTE} -f -- "$m.*--port $p( |\\$)" >/dev/null 2>&1'
         f' && {{ echo "{MARQUE_REPRIS}: $p"; echo "$p"; exit 0; }}; done; '
         f"for p in {plage}; do "
-        f'c=$(curl -sS --max-time 3 "http://127.0.0.1:$p{moteur.chemin}/models"'
-        " 2>/dev/null); e=$?; "
-        '[ "$e" -eq 7 ] && { echo "$p"; exit 0; }; '
-        + meme
-        + f'done; echo "{MARQUE_AUCUN_PORT}: {premier}-{dernier}"; exit 1'
+        f'curl -sS --max-time 3 "http://127.0.0.1:$p{moteur.chemin}/models"'
+        " >/dev/null 2>&1; "
+        '[ "$?" -eq 7 ] && { echo "$p"; exit 0; }; '
+        f'done; echo "{MARQUE_AUCUN_PORT}: {premier}-{dernier}"; exit 1'
     )
     return "sh -c " + shlex.quote(script)
 
@@ -982,6 +982,25 @@ def _sert_exactement(
     """
     cite = shlex.quote(f'"{reference}"')
     return f"{_catalogue(moteur, port, cle)} | grep -qF {cite}"
+
+
+def _le_notre(moteur: Moteur, reference: str, port: int, test: str) -> str:
+    """`test`, réservé à NOTRE serveur de `reference` sur `port`.
+
+    Un test de complétion qui ne regarde que le port reconnaît aussi le
+    serveur d'un autre compte qui sert la même chose : l'étape se sauterait,
+    et l'installation tiendrait ce serveur pour le sien, lui présenterait
+    sa clé et l'inscrirait au registre. Le script sort donc 1 tant qu'aucun
+    processus du compte ne porte le motif borné de `motif_service`. Sans
+    `pgrep` sur la cible, la garde se tait, comme l'attente de vLLM, plutôt
+    que de refuser un serveur qui est peut-être le nôtre.
+    """
+    motif = motif_service(moteur.cle, reference, port)
+    return (
+        f"m={shlex.quote(motif)}; "
+        "if command -v pgrep >/dev/null 2>&1; then "
+        f'pgrep {DU_COMPTE} -f -- "$m" >/dev/null 2>&1 || exit 1; fi; ' + test
+    )
 
 
 def fraction_gpu(texte) -> float | None:
@@ -1051,7 +1070,12 @@ def _service_vllm(
     )
     return (
         "sh -c " + shlex.quote(script),
-        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port, cle)),
+        "sh -c "
+        + shlex.quote(
+            _le_notre(
+                moteur, reference, port, _sert_exactement(moteur, reference, port, cle)
+            )
+        ),
     )
 
 
@@ -1106,7 +1130,12 @@ def _service(
             ),
             "sh -c "
             + shlex.quote(
-                f"{_curl(cle)} -fsS http://127.0.0.1:{port}/health >/dev/null"
+                _le_notre(
+                    moteur,
+                    reference,
+                    port,
+                    f"{_curl(cle)} -fsS http://127.0.0.1:{port}/health >/dev/null",
+                )
             ),
         )
     if moteur.cle == "mlx":
@@ -1147,7 +1176,10 @@ def _service(
                 + _ecoute(moteur, ecoute, moteur.port)
                 + ' >"$HOME/.apertus-localai.log" 2>&1 & sleep 3'
             ),
-            "sh -c " + shlex.quote(_pret_localai(moteur, cle)),
+            "sh -c "
+            + shlex.quote(
+                _le_notre(moteur, reference, moteur.port, _pret_localai(moteur, cle))
+            ),
         )
     return _service_vllm(moteur, modele, port, gpu, ecoute, cle)
 
@@ -1234,7 +1266,10 @@ def _tirer(
         f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
         f"{atteste} && exit 0; sleep {ATTENTE_DELAI}; done; exit 1"
     )
-    return ("sh -c " + shlex.quote(attente), "sh -c " + shlex.quote(atteste))
+    return (
+        "sh -c " + shlex.quote(attente),
+        "sh -c " + shlex.quote(_le_notre(moteur, reference, port, atteste)),
+    )
 
 
 def _tirer_localai(
@@ -1261,7 +1296,10 @@ def _tirer_localai(
     )
     return (
         "sh -c " + shlex.quote(attente),
-        "sh -c " + shlex.quote(f"{pret} && {annonce}"),
+        "sh -c "
+        + shlex.quote(
+            _le_notre(moteur, reference, moteur.port, f"{pret} && {annonce}")
+        ),
     )
 
 
@@ -1296,7 +1334,12 @@ def _tirer_vllm(
     )
     return (
         "sh -c " + shlex.quote(attente),
-        "sh -c " + shlex.quote(_sert_exactement(moteur, reference, port, cle)),
+        "sh -c "
+        + shlex.quote(
+            _le_notre(
+                moteur, reference, port, _sert_exactement(moteur, reference, port, cle)
+            )
+        ),
     )
 
 

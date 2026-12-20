@@ -407,14 +407,22 @@ too old is caught before the gigabytes, not after.
 
 Each step carries a completion test, so a second run skips what is already
 done. An engine already installed does not get reinstalled; weights already
-pulled do not get pulled again.
+pulled do not get pulled again. A step counts a server as done only when a
+process of your account carries it: the same model served on the port by
+another account is not taken for yours.
 
 **The port.** vLLM, llama.cpp and MLX take their port on their command line,
 so before printing the plan the menu probes the target over the same
 connection. Our own server of this model is reused on the port where it
-runs. Otherwise the first free port from the engine's default is taken —
-8000 to 8009 for vLLM, 8080 to 8089 for llama.cpp and MLX — and a port that
-answers with another model is skipped; with none free, nothing is run. A
+runs. An install that may have launched its server — finished, or past its
+service step — keeps where the engine listens and its key, even when the
+probe cannot see that server: changing them goes through **[8]** first. A
+server of this model that the install journal does not
+describe is refused, since nothing says how it was launched. Otherwise the
+first free port from the engine's default is taken — 8000 to 8009 for vLLM,
+8080 to 8089 for llama.cpp and MLX — and a port that answers is skipped, even
+with this model: a server that no process of your account carries is not
+yours, nor are its key and its address; with none free, nothing is run. A
 target without `curl` or `pgrep` cannot be probed: the menu says which tool
 is missing and keeps the default port. The
 port is recorded with the target in `~/.erplibre/apertus_install.json`, and
@@ -455,6 +463,9 @@ that both files are there before the service starts, and the service refuses
 to start without them rather than serve unprotected. With no vault configured,
 or one that does not open, the key cannot be kept for the chat: the engine
 stays on `127.0.0.1`. MLX has no API key: on the network, nothing protects it.
+vLLM checks its key only on its `/v1` routes; its other routes answer without
+it, so the menu says so and asks again before opening vLLM to the network.
+Local only, reached through the SSH tunnel below, closes them all.
 
 **If a step fails**, the run stops there, prints the step, its exit code and
 the tail of its output, and records the progress. Coming back into **[5]**
@@ -502,15 +513,20 @@ To keep it, and to chat with it through **[7]**, the menu has to reach it from
 here. An engine on the network is reached at its target's address; when that
 address does not answer from here — a firewall on the target, a target reached
 only through a jump host — it goes through the tunnel below, since an engine
-on every interface also listens on its own loopback. One on the
+on every interface also listens on its own loopback. A target that ssh
+reaches through a jump host (`ProxyJump`, `ProxyCommand`) always goes through
+the tunnel, an alias as well as a typed address or a VM that a `Host` pattern
+sends through one: its address is seen from the jump host, and from here the
+same address may be another machine, which would be sent the key. One on the
 target's loopback is reached through an **SSH tunnel**: a `LocalForward` that
 `~/.ssh/config` already declares for that alias towards the engine's port is
 used, and mounted after a yes if it does not answer. Otherwise the menu picks a
 free local port, starting from the engine's own and skipping one a local
 engine already holds, and asks before adding
 `LocalForward 127.0.0.1:<local> 127.0.0.1:<port>` to the alias's `Host`
-block — the file is replaced in one go, and an alias declared by a pattern or
-in an included file is left alone. A declared tunnel outlives the session and
+block — the file is replaced in one go, and an alias declared by a pattern, in
+an included file, or in a `Host` block shared with other hosts, which would
+all inherit the tunnel, is left alone. A declared tunnel outlives the session and
 the server search of `Assistant › IA › LLM` finds it again; a target that is
 not an alias, or a declaration you decline, gets a tunnel for this session
 only, after a yes. A session tunnel serves Chat but the server is not kept:
