@@ -24596,6 +24596,10 @@ TRANSLATIONS = {
         "fr": "Le moteur écoute sur le réseau de %s, que ssh joint par un rebond ; un tunnel SSH l'atteint d'ici depuis 127.0.0.1:%s.",
         "en": "The engine listens on the network of %s, which ssh reaches through a jump host; an SSH tunnel reaches it from 127.0.0.1:%s here.",
     },
+    "%s stays: this install record does not say it pulled it; ollama rm %s removes it.": {
+        "fr": "%s reste : le journal de cette installation ne dit pas l'avoir tiré ; ollama rm %s le retire.",
+        "en": "%s stays: this install record does not say it pulled it; ollama rm %s removes it.",
+    },
     "%s checks the API key only on its /v1 routes; its other routes answer without it. Local only, reached through an SSH tunnel, closes them all.": {
         "fr": "%s ne vérifie la clé d'API que sur ses routes /v1 ; ses autres routes répondent sans elle. La boucle locale seule, jointe par un tunnel SSH, les ferme toutes.",
         "en": "%s checks the API key only on its /v1 routes; its other routes answer without it. Local only, reached through an SSH tunnel, closes them all.",
@@ -24603,6 +24607,10 @@ TRANSLATIONS = {
     "Listen on the whole network anyway?": {
         "fr": "Écouter quand même sur tout le réseau ?",
         "en": "Listen on the whole network anyway?",
+    },
+    "The install record of this target names %s and %s, which this version does not know; uninstall from the version that installed it.": {
+        "fr": "Le journal d'installation de cette cible nomme %s et %s, que cette version ne connaît pas ; désinstallez depuis la version qui l'a installé.",
+        "en": "The install record of this target names %s and %s, which this version does not know; uninstall from the version that installed it.",
     },
     "Nothing answers on port %s of this target.": {
         "fr": "Rien ne répond sur le port %s de cette cible.",

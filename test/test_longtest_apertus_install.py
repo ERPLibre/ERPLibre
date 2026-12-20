@@ -360,6 +360,36 @@ class LeDefaire(AvecMaison):
         self.assertIn("aucun rapport", sortie)
         self.assertEqual([], self.lances)
 
+    def test_l_arret_d_ollama_ne_vise_que_le_demon_du_compte(self):
+        """Sans sudo, l'arrêt retombe sur « pkill » : borné au démon du
+        compte courant, il ne touche ni les clients « ollama run » ni le
+        démon d'un autre utilisateur, et la vérification du reste lit de
+        même."""
+        self.rapport(
+            etapes={"paquet": "fait", "service": "deja_fait", "tirer": "fait"},
+            avant={"demarrage": False},
+        )
+        self.detruire()
+        arrets = [c for c in self.lances if "systemctl stop ollama" in c]
+        self.assertEqual(1, len(arrets), self.lances)
+        self.assertNotIn("pkill -x", arrets[0])
+        self.assertIn('pkill -u "$(id -u)" -f -- ', arrets[0])
+        self.assertFalse([c for c in self.lances if "pgrep -x" in c], self.lances)
+
+    def test_un_serveur_deja_en_marche_n_est_pas_arrete_hors_ollama(self):
+        """Seul l'installateur d'Ollama démarre son service : sous un autre
+        moteur posé par la course, un serveur que l'étape de service a
+        trouvé en marche n'est pas de ce test, et reste."""
+        ref = apt.MODELES["mini-0.5b"].reference["llamacpp"]
+        self.rapport(
+            moteur="llamacpp",
+            reference=ref,
+            etapes={"paquet": "fait", "service": "deja_fait", "tirer": "deja_fait"},
+        )
+        _code, sortie = self.detruire()
+        self.assertFalse([c for c in self.lances if "pkill" in c], self.lances)
+        self.assertIn("déjà actif avant le test", sortie)
+
     def test_un_moteur_detache_ne_tue_que_le_sien(self):
         """Le motif de llama.cpp ne reconnaît ni Ollama ni la ligne du
         shell qui porte « pkill » lui-même."""

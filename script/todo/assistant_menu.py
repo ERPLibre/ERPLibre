@@ -4929,12 +4929,15 @@ class AssistantMenuMixin:
     def _apertus_cle(cible):
         """La clé durable d'une cible dans le fichier de progression.
 
-        La destination elle-même, parce qu'elle ne bouge pas. La poignée
-        « server-N » du registre ne peut pas servir : elle se rattribue par
-        rang à chaque chargement, et supprimer un voisin ferait hériter une
-        machine de la progression d'une autre.
+        La destination elle-même, parce qu'elle ne bouge pas, sauf pour une
+        VM : son adresse est un bail que le réseau virtuel rattribue, et la
+        VM qui en hérite recevrait la désinstallation d'une autre. Elle porte
+        donc sa propre clé, « qemu:<nom> ». La poignée « server-N » du
+        registre ne peut pas servir non plus : elle se rattribue par rang à
+        chaque chargement, et supprimer un voisin ferait hériter une machine
+        de la progression d'une autre.
         """
-        return cible.get("destination") or "local"
+        return cible.get("journal") or cible.get("destination") or "local"
 
     def _apertus_port(self):
         """Le port où Apertus écoute sur la cible choisie.
@@ -5730,6 +5733,9 @@ class AssistantMenuMixin:
                     "destination": adresse,
                     "host": adresse,
                     "label": nom,
+                    # L'adresse d'une VM est un bail DHCP, rattribuable à une
+                    # autre VM : le journal la retrouve par son nom.
+                    "journal": f"qemu:{nom}",
                 }
             )
         for alias, hote, _port in hotes:
@@ -5971,10 +5977,7 @@ class AssistantMenuMixin:
                 if fait == 0:
                     apt_state.avancer(cle, rang, int(time.time() - debut))
                     continue
-            if apt.lance_le_service(moteur_cle, etape.cle):
-                # Noté AVANT de lancer : une commande interrompue a pu
-                # démarrer le service.
-                apt_state.noter_service(cle)
+            avant = self._apertus_noter_marques(cle, moteur_cle, etape.cle)
             code, sortie = self.execute.exec_command_live(
                 etape.commande,
                 source_erplibre=False,
@@ -5982,6 +5985,7 @@ class AssistantMenuMixin:
             )
             texte = "\n".join(sortie or [])
             if code != 0:
+                self._apertus_rendre_marques(cle, liste, moteur_cle, etape.cle, avant)
                 pourquoi = self._apertus_diagnostic(etape, moteur_cle, texte)
                 if not etape.critique:
                     print(f"  ⚠️  {t(etape.label)} — {code}")
@@ -6001,6 +6005,51 @@ class AssistantMenuMixin:
             apt_state.avancer(cle, rang, int(time.time() - debut))
         apt_state.terminer(cle, int(time.time() - debut))
         return 0
+
+    def _apertus_noter_marques(self, cle, moteur_cle, etape_cle):
+        """Note au journal ce que l'étape `etape_cle`, sur le point de
+        tourner, peut poser : le service lancé, le modèle tiré. Rend le
+        journal d'avant, que `_apertus_rendre_marques` relit sur un échec.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        avant = apt_state.lire(cle)
+        if apt.lance_le_service(moteur_cle, etape_cle):
+            apt_state.noter_service(cle)
+        if apt.tire_le_modele(moteur_cle, etape_cle):
+            apt_state.noter_tire(cle)
+        return avant
+
+    def _apertus_rendre_marques(self, cle, liste, moteur_cle, etape_cle, avant):
+        """Après l'échec de l'étape `etape_cle`, rend au journal les marques
+        d'`avant` : un installateur qui échoue n'a, le plus souvent, rien
+        posé qu'une désinstallation doive défaire.
+
+        Le service fait exception quand il répond MAINTENANT alors que la
+        marque d'avant était fausse : l'installateur d'Ollama démarre son
+        unité en sortant, même en erreur, et une étape qui lance le service
+        ne tourne que si aucun service ne répondait. Le test de complétion
+        de l'étape de service tranche.
+        """
+        from script.todo.assistant import apertus as apt
+        from script.todo.assistant import apertus_state as apt_state
+
+        if apt.lance_le_service(moteur_cle, etape_cle):
+            lance = bool(avant.get("service_lance"))
+            if not lance:
+                service = next((e for e in liste if e.cle == "service"), None)
+                if service is not None and service.deja_fait:
+                    code, _ = self.execute.exec_command_live(
+                        service.deja_fait,
+                        source_erplibre=False,
+                        quiet=True,
+                        return_status_and_output=True,
+                    )
+                    lance = code == 0
+            apt_state.noter_service(cle, lance)
+        if apt.tire_le_modele(moteur_cle, etape_cle):
+            apt_state.noter_tire(cle, bool(avant.get("modele_tire")))
 
     def _apertus_diagnostic(self, etape, moteur_cle, texte):
         """Ce qu'une étape en échec apprend à l'utilisateur.
@@ -6082,8 +6131,9 @@ class AssistantMenuMixin:
         n'a pas de prérequis.
 
         Le journal suit le rendu texte : une étape non critique en échec
-        compte comme franchie, et l'étape qui lance le service, quand elle
-        tourne, est notée.
+        compte comme franchie, et l'étape qui lance le service ou tire le
+        modèle est notée quand elle aboutit, ou quand l'écran se ferme
+        pendant qu'elle tourne.
         Un écran fermé avant la fin rend le rang de la première étape qui
         n'a pas abouti, notée interrompue : l'installation se reprend là,
         au lieu de passer pour terminée.
@@ -6104,8 +6154,11 @@ class AssistantMenuMixin:
         def note(rang, etape_cle, code, texte, secondes, sautee=False):
             vu["rang"] = rang
             etape = liste[rang - 1]
-            if apt.lance_le_service(moteur_cle, etape_cle) and not sautee:
-                apt_state.noter_service(cle)
+            if code == 0 and not sautee:
+                if apt.lance_le_service(moteur_cle, etape_cle):
+                    apt_state.noter_service(cle)
+                if apt.tire_le_modele(moteur_cle, etape_cle):
+                    apt_state.noter_tire(cle)
             if code == 0 or not etape.critique:
                 apt_state.avancer(cle, rang, secondes)
             else:
@@ -6114,7 +6167,15 @@ class AssistantMenuMixin:
         echec = run_apertus_progress(liste, depart, on_step=note)
         if echec is None:
             rang = min(vu["rang"] + 1, len(liste))
-            apt_state.interrompre(cle, liste[rang - 1].cle)
+            # L'étape coupée en route a pu démarrer le service ou tirer le
+            # modèle : notée comme si elle avait tourné, la désinstallation
+            # garde de quoi les défaire.
+            interrompue = liste[rang - 1].cle
+            if apt.lance_le_service(moteur_cle, interrompue):
+                apt_state.noter_service(cle)
+            if apt.tire_le_modele(moteur_cle, interrompue):
+                apt_state.noter_tire(cle)
+            apt_state.interrompre(cle, interrompue)
             print(
                 "⏸  "
                 + t("Interrupted before step %s/%s; Install or resume picks up there.")
@@ -6687,6 +6748,19 @@ class AssistantMenuMixin:
         if not etat:
             print(t("Apertus is not installed on this target."))
             return
+        if (
+            etat.get("moteur") not in apt.MOTEURS
+            or etat.get("modele") not in apt.MODELES
+        ):
+            # Un journal écrit par une autre version nomme ce que celle-ci ne
+            # sait pas défaire ; se rabattre sur les choix de la session
+            # retirerait ce que le journal n'a jamais dit posé.
+            phrase = t(
+                "The install record of this target names %s and %s, which this"
+                " version does not know; uninstall from the version that installed it."
+            )
+            print("⛔ " + phrase % (etat.get("moteur"), etat.get("modele")))
+            return
         # Ce que le journal dit posé, et non ce que la session propose.
         moteur, modele, port, reference = self._apertus_pose()
         liste = apt.desinstaller(
@@ -6697,9 +6771,21 @@ class AssistantMenuMixin:
             reference=reference,
             service_lance=bool(etat.get("service_lance")),
             cle=bool(etat.get("cle")),
+            modele_tire=bool(etat.get("modele_tire")),
         )
         print(t("Will execute:"))
         print(apt.plan_lisible(liste))
+        if moteur == "ollama" and not etat.get("modele_tire"):
+            # Le plan sans retrait ne dit pas pourquoi : le modèle était là
+            # avant, ou un journal plus ancien n'a pas noté qui l'a tiré.
+            print(
+                "ℹ️  "
+                + t(
+                    "%s stays: this install record does not say it pulled it;"
+                    " ollama rm %s removes it."
+                )
+                % (reference, reference)
+            )
         print()
         try:
             saisie = click.prompt(t("Retype the target in full to remove it")).strip()

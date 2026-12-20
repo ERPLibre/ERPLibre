@@ -359,7 +359,9 @@ reached with `BatchMode` — the connection must already work without typing a
 password, or the menu would appear frozen while `ssh` waits for one.
 Choosing a target — and opening the menu, for the default one — adopts the
 engine and model the install journal records for it, so Install, its resume
-screen and Uninstall aim at what is really installed there.
+screen and Uninstall aim at what is really installed there. A virtual machine
+is recorded under its name, not its address: the address is a lease the
+virtual network can hand to another VM.
 
 **[3] Engine** and **[4] Model** are the two choices of sections 3 and 4. Both
 suffixes show the current value in parentheses, so the screen always says what
@@ -542,7 +544,8 @@ serving other models. Because it is irreversible, it asks you to **retype the
 target's name in full** — a "yes" is given by reflex, retyping makes you look
 at which machine you are emptying.
 
-- **Ollama**: the model is unloaded and removed (`ollama rm`). The daemon
+- **Ollama**: the model is unloaded and removed (`ollama rm`) when this install
+  pulled it; a model that was already there stays, and the plan says so. The daemon
   serves every model of the machine, so it is stopped, and its start at boot
   removed, only when this install started it — by its service step, or by
   installing Ollama, whose upstream installer enables and starts its systemd

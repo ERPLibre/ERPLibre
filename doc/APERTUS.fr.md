@@ -381,7 +381,9 @@ mot de passe à taper, sinon le menu paraîtrait figé pendant que `ssh` en
 attend un. Choisir une cible — et ouvrir le menu, pour celle par défaut —
 adopte le moteur et le modèle que le journal d'installation note pour elle :
 Installer, son écran de reprise et Désinstaller visent ce qui y est
-vraiment posé.
+vraiment posé. Une machine virtuelle est notée sous son nom, pas sous son
+adresse : l'adresse est un bail que le réseau virtuel peut donner à une autre
+VM.
 
 **[3] Moteur** et **[4] Modèle** sont les deux choix des sections 3 et 4. Les
 deux suffixes montrent la valeur courante entre parenthèses : l'écran dit
@@ -569,7 +571,8 @@ d'autres modèles. Parce que c'est irréversible, il demande de **retaper le
 nom de la cible en entier** — un « oui » se donne par réflexe, le retaper
 oblige à regarder quelle machine on vide.
 
-- **Ollama** : le modèle est déchargé puis retiré (`ollama rm`). Le démon
+- **Ollama** : le modèle est déchargé puis retiré (`ollama rm`) quand cette
+  installation l'a tiré ; un modèle déjà présent reste, et le plan le dit. Le démon
   sert tous les modèles de la machine : il n'est arrêté, et son démarrage
   automatique retiré, que si cette installation l'a lancé — par son étape de
   service, ou en installant Ollama, dont l'installateur amont active et

@@ -724,7 +724,9 @@ reached with `BatchMode` — the connection must already work without typing a
 password, or the menu would appear frozen while `ssh` waits for one.
 Choosing a target — and opening the menu, for the default one — adopts the
 engine and model the install journal records for it, so Install, its resume
-screen and Uninstall aim at what is really installed there.
+screen and Uninstall aim at what is really installed there. A virtual machine
+is recorded under its name, not its address: the address is a lease the
+virtual network can hand to another VM.
 
 **[3] Engine** and **[4] Model** are the two choices of sections 3 and 4. Both
 suffixes show the current value in parentheses, so the screen always says what
@@ -907,7 +909,8 @@ serving other models. Because it is irreversible, it asks you to **retype the
 target's name in full** — a "yes" is given by reflex, retyping makes you look
 at which machine you are emptying.
 
-- **Ollama**: the model is unloaded and removed (`ollama rm`). The daemon
+- **Ollama**: the model is unloaded and removed (`ollama rm`) when this install
+  pulled it; a model that was already there stays, and the plan says so. The daemon
   serves every model of the machine, so it is stopped, and its start at boot
   removed, only when this install started it — by its service step, or by
   installing Ollama, whose upstream installer enables and starts its systemd
@@ -968,7 +971,9 @@ mot de passe à taper, sinon le menu paraîtrait figé pendant que `ssh` en
 attend un. Choisir une cible — et ouvrir le menu, pour celle par défaut —
 adopte le moteur et le modèle que le journal d'installation note pour elle :
 Installer, son écran de reprise et Désinstaller visent ce qui y est
-vraiment posé.
+vraiment posé. Une machine virtuelle est notée sous son nom, pas sous son
+adresse : l'adresse est un bail que le réseau virtuel peut donner à une autre
+VM.
 
 **[3] Moteur** et **[4] Modèle** sont les deux choix des sections 3 et 4. Les
 deux suffixes montrent la valeur courante entre parenthèses : l'écran dit
@@ -1156,7 +1161,8 @@ d'autres modèles. Parce que c'est irréversible, il demande de **retaper le
 nom de la cible en entier** — un « oui » se donne par réflexe, le retaper
 oblige à regarder quelle machine on vide.
 
-- **Ollama** : le modèle est déchargé puis retiré (`ollama rm`). Le démon
+- **Ollama** : le modèle est déchargé puis retiré (`ollama rm`) quand cette
+  installation l'a tiré ; un modèle déjà présent reste, et le plan le dit. Le démon
   sert tous les modèles de la machine : il n'est arrêté, et son démarrage
   automatique retiré, que si cette installation l'a lancé — par son étape de
   service, ou en installant Ollama, dont l'installateur amont active et

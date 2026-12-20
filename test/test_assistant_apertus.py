@@ -230,11 +230,11 @@ class LOrdreDesEtapes(unittest.TestCase):
                 self.assertEqual(["service"], souples)
 
     def test_la_desinstallation_ne_fait_que_ce_qu_elle_peut_defaire(self):
-        """Sous Ollama, le modèle part, et le démon ne s'arrête que si
-        l'installation l'a lancé ; « ollama rm » parlant au démon, le
-        retrait passe avant. Ailleurs, seul notre serveur s'arrête : aucune
-        étape « true » ne prétend retirer des poids qui restent dans le
-        cache du moteur. Aucune étape n'est critique."""
+        """Sous Ollama, le modèle ne part que si l'installation l'a tiré, et
+        le démon ne s'arrête que si elle l'a lancé ; « ollama rm » parlant
+        au démon, le retrait passe avant. Ailleurs, seul notre serveur
+        s'arrête : aucune étape « true » ne prétend retirer des poids qui
+        restent dans le cache du moteur. Aucune étape n'est critique."""
         cas = [("ollama", False, ["retrait"]), ("ollama", True, ["retrait", "arret"])]
         cas += [
             (m, lance, ["arret"])
@@ -245,7 +245,11 @@ class LOrdreDesEtapes(unittest.TestCase):
         for moteur, lance, attendu in cas:
             with self.subTest(moteur=moteur, service_lance=lance):
                 liste = apertus.desinstaller(
-                    moteur, apertus.MODELE_DEFAUT, CIBLE_LOCALE, service_lance=lance
+                    moteur,
+                    apertus.MODELE_DEFAUT,
+                    CIBLE_LOCALE,
+                    service_lance=lance,
+                    modele_tire=True,
                 )
                 self.assertEqual(attendu, [e.cle for e in liste])
                 self.assertTrue(all(not e.critique for e in liste))
@@ -334,13 +338,37 @@ class LOrdreDesEtapes(unittest.TestCase):
             for e in liste
         ]
 
+    def test_un_modele_ollama_que_l_installation_n_a_pas_tire_reste(self):
+        """Un modèle déjà là, dont l'étape de téléchargement s'est sautée,
+        appartient à qui l'a posé avant : la désinstallation n'y touche pas,
+        et sans démon lancé elle n'a plus rien à faire."""
+        for lance, attendu in ((False, []), (True, ["arret"])):
+            with self.subTest(service_lance=lance):
+                liste = apertus.desinstaller(
+                    "ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE, service_lance=lance
+                )
+                self.assertEqual(attendu, [e.cle for e in liste])
+
+    def test_seul_le_telechargement_d_ollama_pose_ce_qu_on_retire(self):
+        liste = apertus.etapes("ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+        etapes = {e.cle for e in liste}
+        for moteur in apertus.MOTEURS:
+            for etape in etapes:
+                with self.subTest(moteur=moteur, etape=etape):
+                    self.assertEqual(
+                        (moteur, etape) == ("ollama", "tirer"),
+                        apertus.tire_le_modele(moteur, etape),
+                    )
+
     def test_le_plan_ollama_retire_le_modele_et_laisse_le_demon(self):
         """Le démon sert tous les modèles de la machine : sans note d'un
         lancement par l'installation, seul notre modèle part, déchargé puis
         retiré, et le démon continue de tourner."""
         reference = apertus.MODELES[apertus.MODELE_DEFAUT].reference["ollama"]
         racine, env = self._faux_ollama(f"{reference}  5.1 GB\n")
-        liste = apertus.desinstaller("ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+        liste = apertus.desinstaller(
+            "ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE, modele_tire=True
+        )
         self.assertEqual([0], self._joue(liste, env))
         appels = (racine / "journal").read_text(encoding="utf-8").split("\n")
         self.assertEqual([f"stop {reference}", f"rm {reference}"], appels[:2])
@@ -352,7 +380,11 @@ class LOrdreDesEtapes(unittest.TestCase):
         reference = apertus.MODELES[apertus.MODELE_DEFAUT].reference["ollama"]
         racine, env = self._faux_ollama(f"{reference}  5.1 GB\n")
         liste = apertus.desinstaller(
-            "ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE, service_lance=True
+            "ollama",
+            apertus.MODELE_DEFAUT,
+            CIBLE_LOCALE,
+            service_lance=True,
+            modele_tire=True,
         )
         self.assertEqual([0, 0], self._joue(liste, env))
         self.assertIn(f"rm {reference}", (racine / "journal").read_text())
@@ -363,7 +395,9 @@ class LOrdreDesEtapes(unittest.TestCase):
         sans le lister dit qu'il n'y a plus rien à retirer. Un démon muet ne
         prouve rien, et l'étape échoue."""
         racine, env = self._faux_ollama("modele-invente:latest  1 GB\n")
-        liste = apertus.desinstaller("ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE)
+        liste = apertus.desinstaller(
+            "ollama", apertus.MODELE_DEFAUT, CIBLE_LOCALE, modele_tire=True
+        )
         self.assertEqual([0], self._joue(liste, env))
         (racine / "demon").unlink()
         self.assertNotEqual([0], self._joue(liste, env))
@@ -967,6 +1001,23 @@ class UnEtatHorsDuDepot(unittest.TestCase):
         self.assertTrue(etat["fin"])
         self.assertEqual(30, etat["secondes"])
         self.assertFalse(apertus_state.a_reprendre(HOTE))
+
+    def test_le_modele_tire_ne_survit_qu_au_meme_moteur_et_au_meme_modele(self):
+        """Les poids tirés restent sur le disque : une nouvelle tentative du
+        même moteur et du même modèle les retrouve et saute le
+        téléchargement, la note doit donc rester. Sous un autre modèle,
+        elle repart à faux."""
+        for moteur, modele, attendu in (
+            ("ollama", "8b-q4", True),
+            ("ollama", "8b-q8", False),
+            ("llamacpp", "8b-q4", False),
+        ):
+            with self.subTest(moteur=moteur, modele=modele):
+                apertus_state.oublier(HOTE)
+                apertus_state.commencer(HOTE, "ollama", "8b-q4", 9)
+                apertus_state.noter_tire(HOTE)
+                apertus_state.commencer(HOTE, moteur, modele, 9)
+                self.assertEqual(attendu, apertus_state.lire(HOTE)["modele_tire"])
 
     def test_une_tentative_qui_recommence_s_ajoute_a_la_precedente(self):
         """Une reprise qui échoue encore doit se distinguer d'une première

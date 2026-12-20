@@ -132,9 +132,12 @@ def commencer(
     service qu'une tentative précédente a lancé tourne encore, et la
     suivante saute l'étape qui l'aurait noté. Sous un autre moteur, il
     repart à faux, et `noter_service` le lève quand l'étape de service
-    tourne.
+    tourne. `modele_tire` survit de même à une tentative du même moteur ET
+    du même modèle : les poids qu'une tentative a tirés restent sur le
+    disque, et la suivante saute le téléchargement.
     """
     ancien = lire(cible)
+    meme_moteur = ancien.get("moteur") == moteur
     ecrire(
         cible,
         moteur=moteur,
@@ -153,8 +156,10 @@ def commencer(
         fin="",
         secondes=0,
         tentatives=int(ancien.get("tentatives") or 0) + 1,
-        service_lance=bool(ancien.get("service_lance"))
-        and ancien.get("moteur") == moteur,
+        service_lance=bool(ancien.get("service_lance")) and meme_moteur,
+        modele_tire=bool(ancien.get("modele_tire"))
+        and meme_moteur
+        and ancien.get("modele") == modele,
     )
 
 
@@ -181,16 +186,28 @@ def avancer(cible: str, rang: int, secondes: int = 0) -> None:
     ecrire(cible, etape_faite=rang, secondes=secondes, etape_echouee="")
 
 
-def noter_service(cible: str) -> None:
+def noter_service(cible: str, lance: bool = True) -> None:
     """Note que l'étape de service a TOURNÉ sur la cible, au lieu d'être
     sautée parce que le service répondait déjà.
 
     La désinstallation s'en sert sous Ollama : elle n'arrête le démon que
     si cette installation l'a lancé, car un démon trouvé en marche sert
     peut-être d'autres modèles. Le champ survit aux reprises et ne retombe
-    qu'à `commencer`.
+    qu'à `commencer`, ou par `lance=False` : le lanceur note le service
+    AVANT l'étape, qu'une interruption peut laisser à mi-chemin, et rend la
+    valeur d'avant quand l'étape sort en erreur sans avoir rien démarré.
     """
-    ecrire(cible, service_lance=True)
+    ecrire(cible, service_lance=lance)
+
+
+def noter_tire(cible: str, tire: bool = True) -> None:
+    """Note que l'étape qui tire les poids a TOURNÉ sur la cible.
+
+    La désinstallation s'en sert sous Ollama : elle ne retire le modèle que
+    si cette installation l'a tiré. Un modèle déjà présent, que l'étape a
+    sauté, appartient à qui l'a posé avant. Même vie que `service_lance`.
+    """
+    ecrire(cible, modele_tire=tire)
 
 
 def interrompre(cible: str, etape_cle: str) -> None:

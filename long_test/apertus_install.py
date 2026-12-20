@@ -546,10 +546,30 @@ def plan_defaire(rapport):
         )
 
     service = etapes.get("service")
-    service_pose = moteur_pose or service in (FAIT, ECHEC)
+    # Seul l'installateur d'Ollama démarre son service : sous les autres
+    # moteurs, un serveur que l'étape de service a trouvé en marche n'est
+    # pas de ce test, même quand le moteur l'est.
+    service_pose = (moteur_pose and moteur_cle == "ollama") or service in (FAIT, ECHEC)
+    reste = service_de["service"].deja_fait if "service" in service_de else ""
     if service_pose and "service" in service_de:
         if moteur_cle == "ollama":
-            arret = "sudo -n systemctl stop ollama 2>/dev/null || pkill -x ollama"
+            # Le démon du compte seulement, comme la désinstallation du
+            # menu : « pkill -x ollama » arrêterait aussi les clients et le
+            # démon d'un autre utilisateur. Le reste se lit de même, sans
+            # quoi un processus étranger garderait le rapport ouvert.
+            motif = shlex.quote(apt.MOTIF_OLLAMA)
+            arret = (
+                "sudo -n systemctl stop ollama 2>/dev/null"
+                f" || pkill {apt.DU_COMPTE} -f -- {motif}"
+            )
+            reste = apt.enrobe(
+                cible,
+                "sh -c "
+                + shlex.quote(
+                    "systemctl is-active --quiet ollama 2>/dev/null"
+                    f" || pgrep {apt.DU_COMPTE} -f -- {motif} >/dev/null"
+                ),
+            )
         else:
             motif = apt.motif_service(
                 moteur_cle, reference, apt.port_effectif(moteur_cle, port)
@@ -562,7 +582,7 @@ def plan_defaire(rapport):
                 sorte="service",
                 quoi=f"service {moteur.nom}",
                 commande=apt.enrobe(cible, arret),
-                reste=service_de["service"].deja_fait,
+                reste=reste,
             )
         )
     elif service == DEJA_FAIT:

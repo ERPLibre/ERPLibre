@@ -867,6 +867,11 @@ def _ere(texte: str) -> str:
 # l'identifiant, d'où le « $( ) » laissé hors de toute citation simple.
 DU_COMPTE = '-u "$(id -u)"'
 
+# Le motif « pgrep -f » / « pkill -f » du démon Ollama : « ollama serve »
+# ancré en tête de la ligne, chemin admis devant. Un client « ollama run »
+# du même compte n'est pas le démon.
+MOTIF_OLLAMA = "^([^ ]*/)?ollama serve( |$)"
+
 
 def motif_service(moteur_cle: str, reference: str, port: int | None = None) -> str:
     """Le motif « pgrep -f » / « pkill -f » du service détaché d'un moteur
@@ -1542,6 +1547,7 @@ def desinstaller(
     reference: str | None = None,
     service_lance: bool = False,
     cle: bool = False,
+    modele_tire: bool = False,
 ) -> list[Etape]:
     """Les étapes qui défont l'installation, chacune sortant 0 quand ce
     qu'elle retire n'est plus là.
@@ -1554,7 +1560,10 @@ def desinstaller(
     à portée.
 
     Sous Ollama, le démon sert tous les modèles de la machine : seul le
-    nôtre est déchargé puis retiré. « ollama rm » d'un modèle déjà absent
+    nôtre est déchargé puis retiré, et seulement si `modele_tire` dit que
+    l'installation l'a tiré elle-même. Un modèle déjà présent, dont l'étape
+    de téléchargement a été sautée, appartient à qui l'a posé avant, et
+    reste. « ollama rm » d'un modèle déjà absent
     échoue ; l'étape sort alors 0 si le démon répond et ne le liste plus.
     Le démon n'est arrêté, et son démarrage automatique retiré, que si
     `service_lance` dit que l'installation l'a lancé elle-même — le
@@ -1581,24 +1590,23 @@ def desinstaller(
     gestes = []
     if moteur.cle == "ollama":
         ref = shlex.quote(reference)
-        gestes.append(
-            (
-                "retrait",
-                "Remove the model",
-                f"ollama stop {ref} >/dev/null 2>&1; ollama rm {ref}"
-                f" || {{ l=$(ollama list) && ! printf '%s\\n' \"$l\""
-                f" | grep -qF {ref}; }}",
+        if modele_tire:
+            gestes.append(
+                (
+                    "retrait",
+                    "Remove the model",
+                    f"ollama stop {ref} >/dev/null 2>&1; ollama rm {ref}"
+                    f" || {{ l=$(ollama list) && ! printf '%s\\n' \"$l\""
+                    f" | grep -qF {ref}; }}",
+                )
             )
-        )
         if service_lance:
-            # « ollama serve » ancré en tête de la ligne, chemin admis devant :
-            # un client « ollama run » du même compte n'est pas le démon.
             gestes.append(
                 (
                     "arret",
                     "Stop the service",
                     "sudo systemctl disable --now ollama 2>/dev/null"
-                    f" || pkill {DU_COMPTE} -f -- '^([^ ]*/)?ollama serve( |$)'",
+                    f" || pkill {DU_COMPTE} -f -- {shlex.quote(MOTIF_OLLAMA)}",
                 )
             )
     else:
@@ -1677,6 +1685,14 @@ def contexte_reprise(etat: dict, liste: list[Etape]) -> dict:
         "erreur": etat.get("erreur") or "",
         "code": etat.get("code"),
     }
+
+
+def tire_le_modele(moteur_cle: str, etape_cle: str) -> bool:
+    """Vrai quand l'étape `etape_cle`, si elle TOURNE au lieu d'être sautée,
+    pose les poids que la désinstallation retire : le téléchargement
+    d'Ollama, seul moteur dont la désinstallation retire le modèle. Les
+    autres gardent leurs poids dans le cache du moteur."""
+    return moteur_cle == "ollama" and etape_cle == "tirer"
 
 
 def lance_le_service(moteur_cle: str, etape_cle: str) -> bool:
