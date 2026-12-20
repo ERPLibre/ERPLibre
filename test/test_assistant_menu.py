@@ -12,8 +12,9 @@ faute de frappe s'affiche en clair à l'utilisateur sans que rien ne lève.
 
 Ce fichier est le SEUL de la famille assistant à importer `TODO` : cet import
 coûte près d'une seconde et imprime sur la sortie, et le faire payer aux neuf
-autres fichiers rendrait la boucle d'écriture inutilisable. La contrepartie est
-vérifiée ici même — le paquet, lui, doit rester importable seul.
+autres fichiers rendrait la boucle d'écriture inutilisable. La contrepartie —
+le paquet, lui, doit rester importable seul — est vérifiée dans
+`test_assistant_frontiere.py`, sur TOUS ses modules et non sur une liste.
 
 `_menu_header()` enregistre une télémétrie dans `~/.erplibre` : tout test qui
 appelle une méthode de menu la neutralise, sinon il écrit pour de vrai.
@@ -24,8 +25,6 @@ from __future__ import annotations
 import ast
 import collections
 import os
-import subprocess
-import sys
 import unittest
 from unittest.mock import patch
 
@@ -91,21 +90,22 @@ class Cablage(unittest.TestCase):
         from script.todo.todo import TODO
 
         self.assertEqual(TODO._MENU_LABELS.get("prompt_assistant_llm"), "LLM")
+        self.assertEqual(TODO._MENU_LABELS.get("prompt_assistant_ia"), "IA")
 
-    def test_un_dispatche_vers_le_sous_menu_llm_seulement(self):
+    def test_un_dispatche_vers_l_ecran_des_agents_seulement(self):
         """Les deux listes du menu parent sont tenues à la main et rien ne
         les rapproche : `[1]` peut afficher une entrée et appeler l'autre."""
         from script.todo.todo import TODO
 
         todo = TODO()
         with (
-            patch.object(TODO, "prompt_assistant_llm") as mock_llm,
+            patch.object(TODO, "prompt_assistant_ia") as mock_ia,
             patch("script.todo.mail.menu.prompt_execute_mail") as mock_mail,
             patch("click.prompt", side_effect=["1", "0"]),
             patch("script.todo.todo_telemetry.record"),
         ):
             todo.prompt_assistant()
-        mock_llm.assert_called_once_with()
+        mock_ia.assert_called_once_with()
         mock_mail.assert_not_called()
 
     def test_deux_dispatche_toujours_vers_le_courriel_seulement(self):
@@ -113,7 +113,7 @@ class Cablage(unittest.TestCase):
 
         todo = TODO()
         with (
-            patch.object(TODO, "prompt_assistant_llm") as mock_llm,
+            patch.object(TODO, "prompt_assistant_ia") as mock_llm,
             patch("script.todo.mail.menu.prompt_execute_mail") as mock_mail,
             patch("click.prompt", side_effect=["2", "0"]),
             patch("script.todo.todo_telemetry.record"),
@@ -494,7 +494,7 @@ def _source_de_la_decouverte():
 
 
 class SessionsClaudeCode(unittest.TestCase):
-    """Le câblage de la phase 4, sous « GPT code » et non sous le LLM.
+    """Le câblage de la phase 4, sous « Assistant › IA » et non sous le LLM.
 
     Une session est un processus adressé par identifiant ; un serveur est un
     hôte adressé par port. Les mêler dans une liste numérotée ferait partager
@@ -512,21 +512,186 @@ class SessionsClaudeCode(unittest.TestCase):
 
         self.assertEqual(TODO._MENU_LABELS.get("prompt_claude_sessions"), "Claude Code")
 
-    def test_six_dispatche_vers_les_sessions_seulement(self):
-        """Les deux listes de `prompt_execute_gpt_code` sont tenues à la
-        main : l'entrée peut s'afficher et appeler autre chose."""
+    def _entrees(self):
+        """Les entrées affichées par « Assistant › IA », dans l'ordre.
+
+        Le rang d'une entrée n'est PAS écrit dans le test : une section de
+        plus le décale, et trois passes de cette fonctionnalité l'ont décalé
+        trois fois. Il est donc DÉRIVÉ de l'écran, et le test affirme ce qui
+        compte — l'entrée qui montre telle chose appelle telle méthode.
+        """
+        from script.todo.todo import TODO
+
+        capture = []
+
+        def fausse_aide(self, choices):
+            capture.extend(choices)
+            return ""
+
+        todo = TODO()
+        # Les comptes affichés à côté des entrées interrogent la machine :
+        # sans ces coutures, chaque test lance « claude agents --json » et
+        # ouvre la base d'Open Code. Un test qui dépend de ce qui tourne chez
+        # celui qui le lance ne mesure plus le câblage du menu.
+        with (
+            patch.object(TODO, "fill_help_info", fausse_aide),
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=[],
+            ),
+            patch("script.todo.assistant.agents.disque.mesurer", return_value=[]),
+            patch(
+                "script.todo.assistant.agents.pose.etat",
+                return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
+            ),
+            patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
+            patch("click.prompt", side_effect=["0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            todo.prompt_assistant_ia()
+        return [c["prompt_description"] for c in capture if "section" not in c]
+
+    def _rang(self, morceau):
+        """Le numéro de l'entrée qui porte ce morceau de libellé."""
+        for rang, libelle in enumerate(self._entrees(), start=1):
+            if morceau in libelle:
+                return rang
+        raise AssertionError(f"aucune entrée ne porte « {morceau} »")
+
+    def _dispatche(self, morceau, cible, *, temoin=None):
+        """L'entrée qui porte `morceau` appelle-t-elle `cible` ?
+
+        `temoin` nomme une méthode qui ne doit PAS partir, sans quoi un test
+        vert ne dirait rien d'un dispatch qui appelle tout.
+        """
+        from script.todo.todo import TODO
+
+        chiffre = str(self._rang(morceau))
+        todo = TODO()
+        with (
+            patch.object(TODO, cible) as mock_cible,
+            patch.object(TODO, temoin or "prompt_execute_rtk") as mock_temoin,
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=[],
+            ),
+            patch("script.todo.assistant.agents.disque.mesurer", return_value=[]),
+            patch(
+                "script.todo.assistant.agents.pose.etat",
+                return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
+            ),
+            patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
+            patch("click.prompt", side_effect=[chiffre, "0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            todo.prompt_assistant_ia()
+        mock_cible.assert_called_once_with()
+        mock_temoin.assert_not_called()
+
+    def test_le_harnais_claude_ouvre_ses_sessions(self):
+        self._dispatche("Claude Code", "prompt_claude_sessions")
+
+    def test_la_telemetrie_ouvre_la_tui(self):
+        self._dispatche(t("Agent telemetry (TUI)"), "_agents_telemetrie")
+
+    def test_les_hooks_ouvrent_leur_ecran(self):
+        self._dispatche(t("Telemetry hooks"), "_agents_hooks")
+
+    def test_le_disque_ouvre_son_ecran(self):
+        self._dispatche(t("Disk and cleanup"), "_agents_disque")
+
+    def test_les_greffons_au_milieu_de_la_chaine(self):
+        """Le milieu de la chaîne : c'est là qu'un décalage se cache."""
+        self._dispatche(
+            t("Claude Code plugins - marketplaces and ERPLibre list"),
+            "prompt_execute_claude_plugins",
+        )
+
+    def test_la_derniere_de_l_outillage_reste_joignable(self):
+        """Un décalage d'un cran la rendrait injoignable."""
+        self._dispatche(
+            t("Add an automation with Claude in todo.py"),
+            "_claude_add_automation",
+        )
+
+    def test_la_derniere_entree_ouvre_l_installation(self):
+        """La dernière entrée : un décalage d'un cran la rendrait injoignable."""
+        self._dispatche(t("Install a harness…"), "_ia_installation")
+        self.assertEqual(len(self._entrees()), self._rang(t("Install a harness…")))
+
+    def test_l_installation_vient_apres_tout_le_reste(self):
+        """En fin de menu, elle ne décale aucun numéro existant."""
+        self.assertEqual(
+            self._rang(t("Add an automation with Claude in todo.py")) + 1,
+            self._rang(t("Install a harness…")),
+        )
+
+    def test_seuls_les_harnais_mesures_sont_en_tete(self):
+        """Un harnais qu'aucun écran ne sait ouvrir, Hermes le premier, est
+        sous « Autres harnais… », que son compte inclut."""
+        from script.todo.assistant.harness import registre as reg
+
+        entrees = self._entrees()
+        # La section Agents seule : plus bas, une entrée de l'outillage
+        # nomme aussi Claude Code.
+        agents = entrees[: self._rang(t("Other harnesses…")) - 1]
+        for harnais in reg.HARNAIS:
+            with self.subTest(harnais=harnais.cle):
+                en_tete = any(harnais.nom in e for e in agents)
+                self.assertEqual(harnais.verifie, en_tete)
+        autres = sum(1 for h in reg.HARNAIS if not h.verifie)
+        self.assertIn(f"{t('Other harnesses…')}  ({autres})", entrees)
+
+    def test_un_numero_au_dela_de_la_liste_ne_lance_rien(self):
+        """Les deux listes se construisent ensemble ; rien ne doit dépasser."""
         from script.todo.todo import TODO
 
         todo = TODO()
+        au_dela = str(len(self._entrees()) + 1)
         with (
-            patch.object(TODO, "prompt_claude_sessions") as mock_sessions,
-            patch.object(TODO, "prompt_execute_claude_plugins") as mock_plugins,
-            patch("click.prompt", side_effect=["6", "0"]),
+            patch.object(TODO, "_agents_telemetrie") as mock,
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=[],
+            ),
+            patch("script.todo.assistant.agents.disque.mesurer", return_value=[]),
+            patch(
+                "script.todo.assistant.agents.pose.etat",
+                return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
+            ),
+            patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
+            patch("click.prompt", side_effect=[au_dela, "0"]),
             patch("script.todo.todo_telemetry.record"),
         ):
-            todo.prompt_execute_gpt_code()
-        mock_sessions.assert_called_once_with()
-        mock_plugins.assert_not_called()
+            todo.prompt_assistant_ia()
+        mock.assert_not_called()
 
     def test_le_sous_menu_s_ouvre_sans_aucune_session(self):
         """Une machine sans Claude Code n'est pas une panne du menu."""
@@ -570,37 +735,1494 @@ class SessionsClaudeCode(unittest.TestCase):
         self.assertIn(t("No session on this machine."), sortie.getvalue())
 
 
-class Frontiere(unittest.TestCase):
-    """Le paquet doit vivre sans le CLI qui l'appelle."""
+class LesAgentsDetaches(unittest.TestCase):
+    """Ce que « un agent d'arrière-plan » veut dire, et ce que ça exclut.
 
-    def test_le_paquet_assistant_n_importe_pas_todo(self):
-        """Vérifié dans un processus NEUF : ce fichier-ci importe `TODO`, donc
-        `sys.modules` le porte déjà et l'assertion passerait ici pour de
-        mauvaises raisons.
+    La flotte réunit deux sources qui ne disent pas la même chose : le
+    registre annonce ce qui TOURNE, un balayage des transcriptions annonce ce
+    qui se REPREND. Une session dormante n'a donc ni genre ni processus, et
+    la compter comme un agent détaché affichait « 1 agent » sur une machine
+    qui n'en portait aucun — ce que seul le pilotage de l'écran a montré.
+    """
 
-        Ce que la frontière achète est mesurable : importer `todo.py` coûte
-        près d'une seconde et imprime sur la sortie, et neuf fichiers de test
-        le paieraient à chaque exécution.
+    def _detaches(self, *sessions):
+        from script.todo.assistant_menu import AssistantMenuMixin
+
+        return AssistantMenuMixin._claude_detaches(list(sessions))
+
+    def _session(self, cle, kind, live):
+        from script.todo.assistant.claude_sessions import Session
+
+        return Session(session_id=cle, kind=kind, live=live)
+
+    def test_a_live_background_agent_counts(self):
+        detaches = self._detaches(self._session("a", "background", True))
+        self.assertEqual([s.session_id for s in detaches], ["a"])
+
+    def test_a_terminal_never_counts(self):
+        """Proposer « arrêter » sur la fenêtre où l'on travaille serait un
+        piège, et c'est le genre qui l'écarte."""
+        self.assertEqual(self._detaches(self._session("a", "interactive", True)), [])
+
+    def test_a_dormant_session_is_not_an_agent(self):
+        """Ni genre ni processus : c'est un fichier, pas un agent."""
+        self.assertEqual(self._detaches(self._session("a", "", False)), [])
+
+    def test_an_exited_background_agent_is_not_listed_either(self):
+        """Il existe — `rm` sait encore nettoyer son arbre — mais il faut
+        `claude agents --all` pour le voir, et la flotte ne le demande pas."""
+        self.assertEqual(self._detaches(self._session("a", "background", False)), [])
+
+    def test_the_order_of_the_fleet_is_kept(self):
+        detaches = self._detaches(
+            self._session("a", "interactive", True),
+            self._session("b", "background", True),
+            self._session("c", "detached", True),
+        )
+        self.assertEqual([s.session_id for s in detaches], ["b", "c"])
+
+
+class LeCablageDesAgents(unittest.TestCase):
+    """Les trois entrées d'arrière-plan mènent-elles où elles disent ?"""
+
+    def _dispatche(self, chiffre, cible):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        with (
+            patch.object(TODO, cible) as mock_cible,
+            patch.object(TODO, "_claude_questionner") as mock_temoin,
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch("click.prompt", side_effect=[chiffre, "0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            todo.prompt_claude_sessions()
+        mock_cible.assert_called_once_with()
+        mock_temoin.assert_not_called()
+
+    def test_quatre_attache(self):
+        self._dispatche("4", "_claude_attacher")
+
+    def test_cinq_lit_le_journal(self):
+        self._dispatche("5", "_claude_journal")
+
+    def test_six_gere(self):
+        self._dispatche("6", "_claude_gerer")
+
+
+class LActionSurUnAgentCiteSesMots(unittest.TestCase):
+    """La ligne d'une action part dans un shell : l'identifiant y est cité.
+
+    Il vient tel quel du listage de l'outil. Non cité, un caractère du shell
+    qu'il porterait ferait lancer une autre commande que celle demandée.
+    """
+
+    def test_the_handle_reaches_the_shell_as_one_word(self):
+        import shlex
+
+        from script.todo.assistant import claude_sessions as cs
+        from script.todo.todo import TODO
+
+        session = cs.Session(
+            session_id="aaaaaaaa-1111-4111-8111-111111111111",
+            court="ab;cd ef",
+            kind="background",
+            live=True,
+        )
+        todo = TODO()
+        lignes = []
+        todo.execute = unittest.mock.Mock()
+        todo.execute.exec_command_live.side_effect = lambda c, **k: lignes.append(c)
+        todo._claude_lancer_action("stop", session)
+        (ligne,) = lignes
+        self.assertEqual(shlex.split(ligne), ["claude", "stop", "ab;cd ef"])
+
+
+class LaPoseDUnHarnaisAbsent(unittest.TestCase):
+    """Un harnais absent OFFRE sa pose au lieu de constater son absence.
+
+    Le message précédent disait « l'installer le fait apparaître de
+    lui-même » sans donner le moyen de le faire : un cul-de-sac poli.
+    """
+
+    def _ecran(self, harnais, reponse, *, table=None):
+        """Ouvrir l'écran d'un harnais ABSENT et rendre (sortie, poses).
+
+        `poses` recueille les binaires réellement passés à la routine
+        d'installation : c'est elle qui lance un script amont dans un shell,
+        donc le test doit prouver qu'elle n'est PAS appelée sans un oui.
         """
-        code = (
-            "import sys;"
-            "import script.todo.assistant.backends;"
-            "import script.todo.assistant.capabilities;"
-            "import script.todo.assistant.chat;"
-            "import script.todo.assistant.fingerprint;"
-            "import script.todo.assistant.servers;"
-            "print('script.todo.todo' in sys.modules)"
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        etat = reg.Etat(harnais=harnais, chemin="")
+        poses = []
+        self.passees = []
+        sortie = io.StringIO()
+        cibles = patch.object(
+            TODO,
+            "_shell_install_upstream_tool",
+            lambda _s, b, pose=None: poses.append(b) or self.passees.append(pose),
         )
-        res = subprocess.run(
-            [sys.executable, "-c", code],
-            cwd=RACINE,
-            capture_output=True,
-            text=True,
-            env={**os.environ, "PYTHONPATH": RACINE},
-            timeout=60,
+        if table is not None:
+            pose_connue = patch.object(
+                reg, "installation", lambda h, **_: table.get(h.binaire)
+            )
+        else:
+            pose_connue = patch.object(reg, "installation", lambda h, **_: None)
+        with (
+            cibles,
+            pose_connue,
+            redirect_stdout(sortie),
+            patch("click.prompt", return_value=reponse),
+        ):
+            todo._harnais_ouvrir(etat)
+        return sortie.getvalue(), poses
+
+    HARNAIS = __import__(
+        "script.todo.assistant.harness.registre", fromlist=["Harnais"]
+    ).Harnais(cle="essai", nom="Essai", icone="🧪", binaire="essai-bin")
+    TABLE = {"essai-bin": ("poser-essai --oui", "~/.essai/bin")}
+
+    def test_la_commande_est_affichee_avant_la_question(self):
+        """Elle passe un script amont à un shell : un oui donné sans l'avoir
+        lue n'est pas un consentement."""
+        sortie, _ = self._ecran(self.HARNAIS, "n", table=self.TABLE)
+        self.assertIn("poser-essai --oui", sortie)
+        self.assertIn(t("This repository knows how to install it:"), sortie)
+
+    def test_un_refus_ne_pose_rien(self):
+        _, poses = self._ecran(self.HARNAIS, "n", table=self.TABLE)
+        self.assertEqual(poses, [])
+
+    def test_une_reponse_vide_ne_pose_rien(self):
+        """Le défaut est NON : une frappe sur entrée n'installe pas."""
+        _, poses = self._ecran(self.HARNAIS, "", table=self.TABLE)
+        self.assertEqual(poses, [])
+
+    def test_un_oui_pose_ce_binaire_la(self):
+        for frappe in ("o", "oui", "y", "YES"):
+            with self.subTest(frappe=frappe):
+                _, poses = self._ecran(self.HARNAIS, frappe, table=self.TABLE)
+                self.assertEqual(poses, ["essai-bin"])
+
+    def test_une_pose_lue_et_non_lancee_ne_se_dit_pas_eprouvee(self):
+        from script.todo import dev_tools
+
+        autres = {"essai-bin": self.TABLE["essai-bin"]}
+        with patch.dict(dev_tools.AGENTS_AUTRES, autres):
+            sortie, _ = self._ecran(self.HARNAIS, "n", table=self.TABLE)
+        self.assertIn(
+            t("Its official installer, not yet run by this repository:"), sortie
         )
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(res.stdout.strip(), "False", res.stdout)
+        self.assertNotIn(t("This repository knows how to install it:"), sortie)
+
+    def test_la_pose_lue_au_registre_est_celle_qui_part(self):
+        """Un harnais hors de la table des VM se pose par SA commande, lue au
+        registre et passée telle quelle à l'installateur."""
+        self._ecran(self.HARNAIS, "o", table=self.TABLE)
+        self.assertEqual([self.TABLE["essai-bin"]], self.passees)
+
+    def test_une_pose_non_mesuree_le_dit_au_lieu_d_offrir(self):
+        """Offrir un bouton lancerait une devinette dans un shell."""
+        sortie, poses = self._ecran(self.HARNAIS, "o", table=None)
+        self.assertIn(t("This repository has not measured its install."), sortie)
+        self.assertEqual(poses, [])
+
+    def test_les_clefs_du_message_sont_traduites(self):
+        from script.todo import todo_i18n
+
+        for cle in (
+            "This repository knows how to install it:",
+            "This repository has not measured its install.",
+            "Install it now? (y/n)",
+        ):
+            self.assertIn(cle, todo_i18n.TRANSLATIONS, cle)
+            self.assertTrue(todo_i18n.TRANSLATIONS[cle]["fr"], cle)
+
+
+class LeHarnaisOpenCode(unittest.TestCase):
+    """Le deuxième harnais mesuré, et ce que son écran doit dire.
+
+    Il diffère de Claude Code sur un point que l'écran ne peut pas taire : son
+    listage ne voit que le RÉPERTOIRE COURANT. Un écran qui présenterait les
+    deux de la même façon annoncerait « aucune séance » à qui en a vingt dans
+    le répertoire d'à côté.
+    """
+
+    def test_le_registre_le_declare_en_lecture_seule(self):
+        """`run` écrit dans l'arbre de travail sans demander : une entrée
+        « question libre » qui crée des fichiers serait un piège."""
+        from script.todo.assistant.harness import registre as reg
+
+        (harnais,) = [h for h in reg.HARNAIS if h.cle == "opencode"]
+        self.assertTrue(harnais.verifie)
+        self.assertEqual(harnais.actions, (reg.LISTER,))
+
+    def test_l_etiquette_de_fil_d_ariane_existe(self):
+        from script.todo.todo import TODO
+
+        self.assertEqual(TODO._MENU_LABELS.get("prompt_opencode_seances"), "Open Code")
+
+    def test_ouvrir_le_harnais_ouvre_son_ecran(self):
+        """Sans branche, le menu annoncerait « aucun adaptateur » sur un
+        harnais que le registre vient de déclarer vérifié.
+
+        Le témoin est l'écran de l'AUTRE harnais : sans lui, un aiguillage
+        qui appellerait tout passerait pour juste.
+        """
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        (harnais,) = [h for h in reg.HARNAIS if h.cle == "opencode"]
+        etat = reg.Etat(harnais=harnais, chemin="/ou/que/ce/soit")
+        self.assertEqual(etat.verdict, reg.OK)
+        with (
+            patch.object(TODO, "prompt_opencode_seances") as cible,
+            patch.object(TODO, "prompt_claude_sessions") as temoin,
+            patch("builtins.print"),
+        ):
+            TODO()._harnais_ouvrir(etat)
+        cible.assert_called_once_with()
+        temoin.assert_not_called()
+
+    def _ecran(self, seances, reponses, source="base"):
+        """L'écran, piloté sans jamais lancer le binaire ni ouvrir la base."""
+        from script.todo.todo import TODO
+
+        sorti = []
+
+        def fausses(interne, *, partout=False):
+            return (seances, source)
+
+        with (
+            patch.object(TODO, "_opencode_seances", fausses),
+            patch.object(TODO, "fill_help_info", lambda self, c: ""),
+            patch("click.prompt", side_effect=reponses),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(str(x) for x in a)),
+            ),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            TODO().prompt_opencode_seances()
+        return "\n".join(sorti)
+
+    def test_l_ecran_dit_sa_portee_avant_de_lister(self):
+        rendu = self._ecran([], ["0"])
+        self.assertIn(t("Sessions opened from this directory"), rendu)
+        self.assertIn(os.getcwd(), rendu)
+
+    def test_les_trois_vides_ne_disent_pas_la_meme_chose(self):
+        """« Aucune » tout court laisserait chercher une panne.
+
+        Trois vides, trois gestes : la machine n'en porte aucune, ce
+        répertoire n'en porte aucune, ou le CLI ne sait regarder que là. Seul
+        le troisième invite à changer de répertoire.
+        """
+        self.assertIn(t("None in this directory."), self._ecran([], ["0"]))
+        self.assertIn(
+            t("None here. The listing sees this directory only."),
+            self._ecran([], ["0"], source="cli"),
+        )
+        self.assertIn(
+            t("No Open Code session on this machine."),
+            self._ecran([], ["3", "0"]),
+        )
+
+    def test_l_ecran_nomme_la_source_qui_a_repondu(self):
+        """Les deux ne portent pas la même chose : la base sait sortir du
+        répertoire courant, le CLI non."""
+        self.assertIn(t("its database"), self._ecran([], ["0"]))
+        self.assertIn(t("its command line"), self._ecran([], ["0"], source="cli"))
+
+    def test_le_cli_ne_peut_pas_elargir_et_le_dit(self):
+        """Basculer alors que le CLI a répondu afficherait la même liste sous
+        un autre titre, ce qui se lit comme un écran cassé."""
+        rendu = self._ecran([], ["3", "0"], source="cli")
+        self.assertIn(t("The database is not readable."), rendu)
+        self.assertNotIn(t("Sessions everywhere on this machine"), rendu)
+
+    def test_une_seance_montre_sa_date_et_jamais_son_titre(self):
+        """La date DISTINGUE ; le répertoire, cadré sur le courant, non."""
+        from script.todo.assistant.harness import opencode as oc
+
+        seance = oc.Seance(
+            identifiant="ses_aaaabbbbccccddddeeeeffff",
+            repertoire=os.getcwd(),
+            modifie=1_700_000_000_000,
+        )
+        rendu = self._ecran([seance], ["0"])
+        self.assertIn(seance.identifiant, rendu)
+        self.assertIn(seance.quand, rendu)
+        self.assertNotIn(os.getcwd(), rendu.split("\n", 2)[2])
+
+    def test_un_repertoire_different_reparait(self):
+        """C'est le seul cas où la colonne apprend quelque chose."""
+        from script.todo.assistant.harness import opencode as oc
+
+        seance = oc.Seance(
+            identifiant="ses_aaaabbbbccccddddeeeeffff",
+            repertoire="/un/autre/endroit",
+            modifie=1_700_000_000_000,
+        )
+        self.assertIn("/un/autre/endroit", self._ecran([seance], ["0"]))
+
+
+class LaRetapeNeSOuvrePasSurRien(unittest.TestCase):
+    """La garde la plus forte du paquet, et ce qui l'ouvrait sur le vide.
+
+    `claude rm` supprime la séance ET son arbre de travail, et rien ne la
+    récupère : l'identifiant se retape donc en entier. Mais un listage qui ne
+    porte pas « sessionId » laisse ce champ à "", l'invite affiche « Retape : »
+    suivi du vide, et une frappe d'Entrée rendait la comparaison vraie.
+    """
+
+    def _retape(self, session_id, frappe):
+        from script.todo.assistant import claude_sessions as cs
+        from script.todo.todo import TODO
+
+        session = cs.Session(session_id=session_id, court="aaaaaaaa")
+        with patch("click.prompt", return_value=frappe), patch("builtins.print"):
+            return TODO._claude_retape_id(TODO(), session)
+
+    def test_an_empty_identifier_is_refused_even_on_an_empty_answer(self):
+        self.assertFalse(self._retape("", ""))
+
+    def test_an_empty_identifier_is_refused_whatever_is_typed(self):
+        self.assertFalse(self._retape("", "aaaaaaaa"))
+
+    def test_the_whole_identifier_still_opens_it(self):
+        """Refuser trop retirerait la fonctionnalité."""
+        entier = "aaaaaaaa-1111-4111-8111-111111111111"
+        self.assertTrue(self._retape(entier, entier))
+
+    def test_the_short_identifier_is_not_enough(self):
+        entier = "aaaaaaaa-1111-4111-8111-111111111111"
+        self.assertFalse(self._retape(entier, "aaaaaaaa"))
+
+
+class LaVueDUneSession(unittest.TestCase):
+    """`displayable()` fixe ce qu'une session a le droit de montrer.
+
+    L'écran ne lit donc pas la session, il lit cette vue — et une clé qui n'y
+    est pas lève un `KeyError` qui remonte jusqu'au CLI. Rien ne le signale à
+    l'écriture : les deux vocabulaires se ressemblent, `cwd` du côté de la
+    session et `dir` du côté de la vue, et seul le chemin de menu qui touche
+    la ligne fautive le découvre. Le test lit donc la SOURCE plutôt que
+    d'espérer qu'un test passe par chaque écran.
+    """
+
+    def _cles_lues(self):
+        """Les clés que la source indexe sur un nom commençant par « vue »."""
+        with open(MENU, encoding="utf-8") as fh:
+            arbre = ast.parse(fh.read())
+        cles = set()
+        for noeud in ast.walk(arbre):
+            if not isinstance(noeud, ast.Subscript):
+                continue
+            cible = noeud.value
+            if not isinstance(cible, ast.Name) or cible.id != "vue":
+                continue
+            litteral = _litteral(noeud.slice)
+            if litteral is not None:
+                cles.add(litteral)
+        return cles
+
+    def test_every_key_the_screen_reads_is_one_the_view_produces(self):
+        from script.todo.assistant import claude_sessions as cs
+
+        vue = cs.displayable(cs.Session(session_id="a" * 32, pid=1, cwd="/un/depot"))
+        lues = self._cles_lues()
+        self.assertTrue(lues, "aucune lecture de vue trouvée dans la source")
+        self.assertEqual(lues - set(vue), set())
+
+
+class LeDemasquageNeLevePasUnSecret(unittest.TestCase):
+    """Le paquet tient DEUX paliers, et ils ne disent pas la même chose.
+
+    « Masqué » veut dire « ce nom n'est pas déclaré », et se lève à la
+    demande — c'est la soupape d'une liste blanche, qui masque par
+    construction toute variable neuve et utile. « Secret » veut dire « la
+    longueur même est un renseignement », et ne se lève pas. Les confondre
+    laisse taper le nom d'une clé d'API pour la voir en clair, ce qui rend
+    inutile tout le reste du module.
+
+    Le témoin est inventé, et sa présence dans l'entrée est ce qui prouve
+    qu'il ne ressort pas.
+    """
+
+    TEMOIN = "valeur-de-secret-qui-ne-doit-pas-sortir"
+
+    def _demander(self, nom):
+        """Taper `nom` à l'invite de démasquage. Rend (sorti, dévoilés)."""
+        from script.todo.assistant.agents import environnement as env
+        from script.todo.todo import TODO
+
+        liste = [
+            env.juger("ANTHROPIC_API_KEY", self.TEMOIN),
+            env.juger("UNE_INCONNUE", self.TEMOIN),
+        ]
+        session = collections.namedtuple("S", "pid")(1234)
+        demandes = []
+
+        def faux_devoile(pid, quoi):
+            demandes.append(quoi)
+            return self.TEMOIN
+
+        sorti = []
+        with (
+            patch("click.prompt", return_value=nom),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(str(x) for x in a)),
+            ),
+            patch.object(env, "devoile", faux_devoile),
+        ):
+            TODO._claude_devoiler(TODO(), session, liste, env)
+        return "\n".join(sorti), demandes
+
+    def test_a_secret_is_refused_and_never_read(self):
+        sorti, demandes = self._demander("ANTHROPIC_API_KEY")
+        self.assertEqual(demandes, [])
+        self.assertNotIn(self.TEMOIN, sorti)
+
+    def test_the_refusal_says_why(self):
+        """« Aucune variable de ce nom » serait faux : elle existe."""
+        sorti, _ = self._demander("ANTHROPIC_API_KEY")
+        self.assertIn(t("A secret is never unmasked here."), sorti)
+
+    def test_an_ordinary_masked_variable_still_lifts(self):
+        """Refuser trop retirerait la soupape, qui a sa raison d'être."""
+        sorti, demandes = self._demander("UNE_INCONNUE")
+        self.assertEqual(demandes, ["UNE_INCONNUE"])
+        self.assertIn(self.TEMOIN, sorti)
+
+    def test_nothing_but_secrets_opens_no_prompt(self):
+        """Un secret n'est pas un candidat au démasquage.
+
+        Proposer « démasquer une variable » sur une liste qui n'en compte que
+        d'inaccessibles invite à taper un nom pour se faire refuser : la
+        soupape ne s'ouvre que s'il y a quelque chose à lever.
+        """
+        from script.todo.assistant.agents import environnement as env
+        from script.todo.todo import TODO
+
+        liste = [env.juger("ANTHROPIC_API_KEY", self.TEMOIN)]
+        session = collections.namedtuple("S", "pid")(1234)
+        with patch("click.prompt") as invite, patch("builtins.print"):
+            TODO._claude_devoiler(TODO(), session, liste, env)
+        invite.assert_not_called()
+
+
+class LEnvironnementNEstLuQueDUnProcessusVivant(unittest.TestCase):
+    """Un pid se réemploie, et une session reprenable garde le sien.
+
+    `/proc/<pid>/environ` lu sur une session éteinte montre l'environnement
+    d'un AUTRE processus, sous le nom de celle-ci. L'écran demande donc la
+    vivacité, que la flotte établit déjà en comparant le moment de démarrage
+    du processus, et non la simple présence d'un pid.
+    """
+
+    def _contexte(self, *, live):
+        from script.todo.assistant import claude_sessions as cs
+        from script.todo.assistant.agents import environnement as env
+        from script.todo.todo import TODO
+
+        session = cs.Session(session_id="a" * 32, pid=4321, live=live)
+        vus = []
+
+        def fausses_variables(pid, **kw):
+            vus.append(pid)
+            return []
+
+        todo = TODO()
+        with (
+            patch.object(TODO, "_claude_choisir", return_value=session),
+            patch.object(TODO, "_claude_transcription", return_value=""),
+            patch.object(TODO, "_claude_environ_bloc"),
+            patch.object(env, "variables", fausses_variables),
+            patch("builtins.print"),
+        ):
+            todo._claude_contexte([session])
+        return vus
+
+    def test_a_dormant_session_is_not_read(self):
+        self.assertEqual(self._contexte(live=False), [])
+
+    def test_a_live_session_is_read(self):
+        self.assertEqual(self._contexte(live=True), [4321])
+
+
+class LePleinEcranNePasseParUnTube(unittest.TestCase):
+    """`claude attach` est un programme plein écran.
+
+    Le lanceur ordinaire passe par un tube et lit la sortie : le programme n'y
+    trouve pas le terminal qu'il réclame, et l'utilisateur perd l'écran sans
+    obtenir la session. La TUI rendait la commande et le menu la lançait par
+    cette porte-là, alors que l'entrée équivalente du menu refusait de le
+    faire depuis toujours.
+    """
+
+    def _lancer(self, avec_terminal=True):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        appels = []
+        todo.execute.cmd_source_default = "un-terminal" if avec_terminal else ""
+        with (
+            patch.object(
+                todo.execute,
+                "exec_command_live",
+                side_effect=lambda c, **kw: appels.append((c, kw)),
+            ),
+            patch("builtins.print") as imprime,
+        ):
+            todo._ouvrir_plein_ecran("claude attach abcd1234")
+        return appels, [str(a) for c in imprime.call_args_list for a in c.args]
+
+    def test_a_terminal_gets_its_own_window(self):
+        appels, _ = self._lancer()
+        ((commande, options),) = appels
+        self.assertEqual(commande, "claude attach abcd1234")
+        self.assertTrue(options.get("new_window"))
+
+    def test_without_a_terminal_the_command_is_printed_not_run(self):
+        """La lancer là où elle ne survivrait pas ferait perdre l'écran ET la
+        session."""
+        appels, sorti = self._lancer(avec_terminal=False)
+        self.assertEqual(appels, [])
+        self.assertTrue(any("claude attach abcd1234" in s for s in sorti))
+
+    def test_the_telemetry_screen_uses_the_same_door(self):
+        """La TUI rendait la commande et le menu la passait au tube."""
+        from script.todo.todo import TODO
+
+        with (
+            patch(
+                "script.todo.assistant.agents.tui.run_tui",
+                return_value="claude attach abcd1234",
+            ),
+            patch("script.todo.textual_setup.ensure", return_value=True),
+            patch.object(TODO, "_ouvrir_plein_ecran") as porte,
+        ):
+            TODO()._agents_telemetrie()
+        porte.assert_called_once_with("claude attach abcd1234")
+
+    def test_nothing_handed_back_opens_nothing(self):
+        from script.todo.todo import TODO
+
+        with (
+            patch("script.todo.assistant.agents.tui.run_tui", return_value=None),
+            patch("script.todo.textual_setup.ensure", return_value=True),
+            patch.object(TODO, "_ouvrir_plein_ecran") as porte,
+        ):
+            TODO()._agents_telemetrie()
+        porte.assert_not_called()
+
+
+class LaSuppressionDUnServeurNEnRetireQuUn(unittest.TestCase):
+    """Deux serveurs peuvent porter la même étiquette.
+
+    Elle retombe sur l'hôte quand le nom est laissé vide, donc deux ports du
+    même hôte s'appellent pareil. Le filtre se faisait sur cette étiquette :
+    supprimer l'un retirait les deux, et la garde de la retape ne protégeait
+    rien puisqu'elle portait sur le même nom.
+    """
+
+    def _serveurs(self):
+        from script.todo.assistant import servers as llm
+
+        def serveur(handle, label, host, port):
+            return llm.Server(
+                handle=handle,
+                label=label,
+                host=host,
+                port=port,
+                software="ollama",
+                model="",
+                hosting="local",
+                secret_ref="",
+            )
+
+        # Deux entrées du MÊME hôte : l'étiquette retombe sur l'hôte quand le
+        # nom est laissé vide, donc elles sont homonymes.
+        return [
+            serveur("a", "198.51.100.1", "198.51.100.1", 11434),
+            serveur("b", "198.51.100.1", "198.51.100.1", 8080),
+            serveur("c", "autre", "198.51.100.2", 11434),
+        ]
+
+    def _supprimer(self, rang, frappe):
+        from script.todo.todo import TODO
+
+        gardes = {}
+        todo = TODO()
+        with (
+            patch("click.prompt", side_effect=[rang, frappe]),
+            patch(
+                "script.todo.assistant.servers.save",
+                side_effect=lambda restants, **kw: gardes.setdefault(
+                    "restants", list(restants)
+                ),
+            ),
+            patch("script.todo.assistant.servers.assign_handles", side_effect=list),
+            patch("builtins.print"),
+        ):
+            todo._llm_delete_server(self._serveurs())
+        return gardes.get("restants")
+
+    def test_only_the_chosen_rank_goes(self):
+        restants = self._supprimer("1", "198.51.100.1")
+        self.assertEqual(
+            [(s.host, s.port) for s in restants],
+            [("198.51.100.1", 8080), ("198.51.100.2", 11434)],
+        )
+
+    def test_the_homonym_survives(self):
+        """C'est tout le défaut : les deux partaient ensemble."""
+        restants = self._supprimer("2", "198.51.100.1")
+        self.assertEqual(len(restants), 2)
+        self.assertIn(11434, [s.port for s in restants])
+
+    def test_a_wrong_retype_sends_nothing(self):
+        self.assertIsNone(self._supprimer("1", "pas le nom"))
+
+    def test_a_rank_out_of_bounds_sends_nothing(self):
+        for mauvais in ("0", "4", "-1", "x", ""):
+            self.assertIsNone(self._supprimer(mauvais, "198.51.100.1"), mauvais)
+
+    def test_the_screen_shows_what_tells_them_apart(self):
+        """Sans l'hôte et le port, deux homonymes sont indiscernables."""
+        from script.todo.todo import TODO
+
+        sorti = []
+        with (
+            patch("click.prompt", side_effect=["", ""]),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(map(str, a))),
+            ),
+        ):
+            TODO()._llm_delete_server(self._serveurs())
+        rendu = "\n".join(sorti)
+        self.assertIn("198.51.100.1:11434", rendu)
+        self.assertIn("198.51.100.1:8080", rendu)
+
+
+class LesRangsDuCatalogueGptNeSeVolentPas(unittest.TestCase):
+    """Les entrées du catalogue se désignent par une LETTRE.
+
+    La touche des détails en était une : « d » désignait à la fois la
+    quatrième entrée et le détail des fichiers illisibles, et la branche étant
+    testée avant le rang, le quatrième outil devenait injoignable dès qu'un
+    seul fichier gpt était mal formé — l'écran n'affichant aucun chiffre pour
+    le rattraper.
+    """
+
+    def test_the_details_key_is_outside_the_alphabet(self):
+        from script.todo import assistant_menu as menu
+
+        with open(menu.__file__, encoding="utf-8") as fichier:
+            source = fichier.read()
+        self.assertIn('reponse == "?"', source)
+        self.assertNotIn('reponse == "d"', source)
+
+    def test_no_rank_can_ever_be_the_details_key(self):
+        """La garde qui vaut pour toujours : tant que la touche n'est pas une
+        lettre, aucun rang ne peut la revendiquer."""
+        from script.todo.assistant_menu import LETTRES, AssistantMenuMixin
+
+        self.assertNotIn("?", LETTRES)
+        self.assertIsNone(AssistantMenuMixin._llm_rang("?", len(LETTRES)))
+
+    def test_every_letter_of_the_alphabet_still_reaches_its_rank(self):
+        from script.todo.assistant_menu import LETTRES, AssistantMenuMixin
+
+        for rang, lettre in enumerate(LETTRES):
+            self.assertEqual(AssistantMenuMixin._llm_rang(lettre, len(LETTRES)), rang)
+
+    def test_the_screen_announces_the_new_key(self):
+        from script.todo import assistant_menu as menu
+
+        with open(menu.__file__, encoding="utf-8") as fichier:
+            source = fichier.read()
+        self.assertIn("[?] {t('details')}", source)
+
+
+class LOuvertureDuMenuNeLanceRien(unittest.TestCase):
+    """Les comptes affichés à côté des entrées interrogent la machine.
+
+    Sans couture, ouvrir l'écran des agents lançait « claude agents --json »
+    trois fois par test et ouvrait la base d'Open Code. Le verdict dépendait
+    alors de ce qui tournait chez celui qui lançait la suite.
+    """
+
+    def test_the_open_code_count_never_falls_back_to_the_cli(self):
+        """Une base muette n'autorise pas le repli par la ligne de commande.
+
+        Ce libellé se recalcule à chaque affichage du menu, donc après chaque
+        geste, y compris ceux qui n'ont rien à voir avec ce harnais. Le repli
+        coûte un lancement d'Open Code — près de deux secondes, trente si
+        l'outil ne répond pas.
+        """
+        import subprocess
+
+        from script.todo.todo import TODO
+
+        def refuser(argv, *a, **kw):
+            raise AssertionError(f"sous-processus lancé : {argv}")
+
+        with (
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=None,
+            ),
+            patch.object(subprocess, "run", refuser),
+        ):
+            self.assertEqual(TODO()._opencode_compte(), "")
+
+    def test_a_readable_base_still_gives_the_count(self):
+        """La couture ne doit pas avoir éteint le libellé lui-même."""
+        from script.todo.todo import TODO
+
+        with patch(
+            "script.todo.assistant.harness.opencode.lire_base",
+            return_value=[],
+        ):
+            self.assertEqual(TODO()._opencode_compte(), t("nothing here"))
+
+    def test_opening_the_agents_screen_launches_nothing(self):
+        import subprocess
+
+        from script.todo.todo import TODO
+
+        lances = []
+
+        def refuser(argv, *a, **kw):
+            lances.append(argv)
+            raise AssertionError(f"sous-processus lancé : {argv}")
+
+        with (
+            patch.object(TODO, "fill_help_info", lambda s, c: ""),
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=[],
+            ),
+            patch("script.todo.assistant.agents.disque.mesurer", return_value=[]),
+            patch(
+                "script.todo.assistant.agents.pose.etat",
+                return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
+            ),
+            patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
+            patch("click.prompt", side_effect=["0"]),
+            patch("script.todo.todo_telemetry.record"),
+            patch.object(subprocess, "run", refuser),
+            patch("builtins.print"),
+        ):
+            TODO().prompt_assistant_ia()
+        self.assertEqual(lances, [])
+
+
+class LaSuiteNOuvrePasLeVraiClaude(unittest.TestCase):
+    """Le menu des agents calcule cinq comptes, et chacun interroge la machine.
+
+    Deux étaient cousus — la flotte et la base d'Open Code — et trois ne
+    l'étaient pas : le volume du disque parcourt `~/.claude` en entier, l'état
+    des hooks ouvre ses réglages, et le compte MCP ouvre `~/.claude.json`, le
+    fichier qui porte les jetons des passerelles. Le verdict dépendait donc
+    de la machine de qui lance la suite, et sa durée aussi.
+    """
+
+    def test_building_the_menu_opens_nothing_under_the_real_home(self):
+        import builtins
+        import os as os_module
+
+        maison = os.path.expanduser("~/.claude")
+        touches = []
+
+        vrai_open = builtins.open
+        vrai_walk = os_module.walk
+
+        def guette_open(fichier, *a, **kw):
+            if str(fichier).startswith(maison):
+                touches.append(str(fichier))
+                raise AssertionError(f"lecture du vrai ~/.claude : {fichier}")
+            return vrai_open(fichier, *a, **kw)
+
+        def guette_walk(chemin, *a, **kw):
+            if str(chemin).startswith(maison):
+                touches.append(str(chemin))
+                raise AssertionError(f"parcours du vrai ~/.claude : {chemin}")
+            return vrai_walk(chemin, *a, **kw)
+
+        with (
+            patch.object(builtins, "open", guette_open),
+            patch.object(os_module, "walk", guette_walk),
+        ):
+            entrees = SessionsClaudeCode()._entrees()
+        self.assertEqual(touches, [])
+        self.assertTrue(entrees, "le menu s'est bien construit")
+
+
+class UnListageMuetNEstPasUneSessionVivante(unittest.TestCase):
+    """L'écran de ménage : la garde tombe fermée, et elle dit pourquoi.
+
+    Un listage qui n'a pas répondu — `claude` hors du PATH du processus qui
+    lance le menu, compte déconnecté, délai dépassé — protège autant qu'une
+    session réellement vivante. Mais « vivante, non proposée » est une MESURE,
+    et l'annoncer sans l'avoir prise envoie chercher des sessions à fermer qui
+    n'existent pas.
+    """
+
+    def _ecran(self, vivantes):
+        from script.todo.assistant.agents import disque
+        from script.todo.todo import TODO
+
+        histoires = [
+            disque.Historique(
+                session="aaaaaaaa-1111-4111-8111-111111111111",
+                octets=4096,
+                fichiers=3,
+                plus_gros=2048,
+                vivante=vivantes is None,
+            )
+        ]
+        sorti = []
+        with (
+            patch.object(TODO, "_claude_vivantes", staticmethod(lambda: vivantes)),
+            patch.object(disque, "mesurer", lambda *a, **k: []),
+            patch.object(disque, "historiques", lambda **k: list(histoires)),
+            patch.object(TODO, "fill_help_info", lambda self, c: ""),
+            patch("click.prompt", side_effect=["0"]),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(str(x) for x in a)),
+            ),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            TODO()._agents_disque()
+        return "\n".join(sorti)
+
+    def test_a_silent_listing_is_not_announced_as_alive(self):
+        rendu = self._ecran(None)
+        self.assertIn(t("not asked: the listing did not answer"), rendu)
+        self.assertNotIn(t("alive, not offered"), rendu)
+        self.assertIn(t("the listing did not answer, so nothing is offered."), rendu)
+        self.assertNotIn(t("every session with a history is alive."), rendu)
+
+    def test_a_listing_that_answered_still_names_a_live_session(self):
+        """La couture ne doit pas avoir éteint le cas ordinaire."""
+        rendu = self._ecran({"aaaaaaaa-1111-4111-8111-111111111111"})
+        self.assertIn(t("removable"), rendu)
+        self.assertNotIn(t("not asked: the listing did not answer"), rendu)
+
+
+class UnReglageIllisibleNEstPasUnReglageSansHooks(unittest.TestCase):
+    """Le libellé du menu des hooks, qui est ce qu'on lit d'abord.
+
+    Confondre « on n'a pas su relire » avec « aucun posé » invite à en poser
+    un par-dessus : deux blocs de hooks écrivent chaque événement deux fois,
+    par deux processus.
+    """
+
+    def _libelle(self, global_, depot, anciennes=None, manquants=None):
+        from script.todo.assistant.agents import pose
+        from script.todo.todo import TODO
+
+        etat = {
+            pose.GLOBAL: ("/ou/que/ce/soit/settings.json", global_),
+            pose.DEPOT: ("/un/depot/.claude/settings.json", depot),
+        }
+        with (
+            patch.object(pose, "etat", lambda **kw: etat),
+            patch.object(pose, "anciennes_formes", lambda **kw: anciennes or {}),
+            patch.object(pose, "introuvables", lambda **kw: manquants or {}),
+        ):
+            return TODO()._agents_hooks_etat()
+
+    def test_a_missing_file_carries_the_mark(self):
+        """Le compte est vrai et rien ne s'enregistre : la marque le dit."""
+        from script.todo.assistant.agents import pose
+        from script.todo.assistant_menu import MARQUE
+
+        libelle = self._libelle(
+            ["PreToolUse"], [], manquants={pose.GLOBAL: ("/disparu/evenement.py",)}
+        )
+        self.assertEqual(libelle, f"{t('global')} {MARQUE['unknown']}")
+
+    def test_an_older_form_carries_the_mark(self):
+        from script.todo.assistant.agents import pose
+        from script.todo.assistant_menu import MARQUE
+
+        libelle = self._libelle(
+            ["PreToolUse"], [], anciennes={pose.GLOBAL: ("PreToolUse",)}
+        )
+        self.assertIn(MARQUE["unknown"], libelle)
+
+    def test_an_unreadable_settings_file_says_so(self):
+        self.assertEqual(self._libelle(None, []), t("unreadable settings"))
+
+    def test_nothing_installed_still_says_so(self):
+        self.assertEqual(self._libelle([], []), t("none installed"))
+
+    def test_one_installed_and_one_unreadable_carries_the_mark(self):
+        """Le compte affiché est vrai et incomplet : la marque le dit."""
+        from script.todo.assistant_menu import MARQUE
+
+        libelle = self._libelle(["PreToolUse"], None)
+        self.assertIn(t("global"), libelle)
+        self.assertIn(MARQUE["unknown"], libelle)
+
+    def test_both_installed_carries_no_mark(self):
+        from script.todo.assistant_menu import MARQUE
+
+        libelle = self._libelle(["PreToolUse"], ["PreToolUse"])
+        self.assertEqual(libelle, t("both"))
+        self.assertNotIn(MARQUE["unknown"], libelle)
+
+
+class UneFormeAnterieureDesHooksSeSignale(unittest.TestCase):
+    """L'écran des hooks nomme l'endroit dont la forme est à réécrire.
+
+    Une forme antérieure sort en 2 quand son script manque, et le choix qui
+    la répare est celui qui pose au même endroit.
+    """
+
+    def _ecran(self, anciennes, manquants=None, depot=()):
+        from script.todo.assistant.agents import pose
+        from script.todo.todo import TODO
+
+        sorti = []
+        etat = {
+            pose.GLOBAL: ("/g/settings.json", ("PreToolUse",)),
+            pose.DEPOT: ("/un/depot/.claude/settings.json", depot),
+        }
+        with (
+            patch.object(pose, "etat", lambda **kw: etat),
+            patch.object(pose, "anciennes_formes", lambda **kw: anciennes),
+            patch.object(pose, "introuvables", lambda **kw: manquants or {}),
+            patch.object(TODO, "fill_help_info", lambda self, c: ""),
+            patch("click.prompt", side_effect=["0"]),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: sorti.append(" ".join(str(x) for x in a)),
+            ),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            TODO()._agents_hooks()
+        return "\n".join(sorti)
+
+    def test_an_old_global_form_names_the_choice_that_rewrites_it(self):
+        from script.todo.assistant.agents import pose
+
+        rendu = self._ecran({pose.GLOBAL: ("PreToolUse",)})
+        consigne = t(
+            "Older hook form: it blocks Claude Code if its script"
+            " goes missing. Rewrite it with"
+        )
+        self.assertIn(f"{consigne} [1]", rendu)
+
+    def test_a_safe_form_says_nothing(self):
+        rendu = self._ecran({})
+        self.assertNotIn(t("Older hook form"), rendu)
+        self.assertNotIn(t("names a missing file, nothing is recorded:"), rendu)
+
+    def test_a_missing_global_file_names_it_and_the_rewrite(self):
+        """Sous la forme sûre, rien ne s'enregistre sans autre signe : l'écran
+        nomme le fichier, le choix qui répare et le checkout qu'il écrira."""
+        from script.todo.assistant.agents import pose
+        from script.todo.todo import TODO
+
+        absent = "/disparu/" + pose.RELATIF
+        rendu = self._ecran({}, {pose.GLOBAL: (absent,)})
+        self.assertIn(
+            f"{t('names a missing file, nothing is recorded:')} {absent}", rendu
+        )
+        self.assertIn(f"{t('Rewrite the hooks with')} [1]", rendu)
+        from script.todo.assistant_menu import MARQUE
+
+        self.assertIn(f"{MARQUE['unknown']} /g/settings.json", rendu)
+        self.assertIn(TODO._agents_racine(), rendu)
+
+    def test_an_older_form_without_its_script_is_shown_blocking(self):
+        from script.todo.assistant.agents import pose
+        from script.todo.assistant_menu import MARQUE
+
+        absent = "/disparu/" + pose.RELATIF
+        rendu = self._ecran({pose.GLOBAL: ("PreToolUse",)}, {pose.GLOBAL: (absent,)})
+        bloque = t(
+            "older form with its script missing: Claude Code"
+            " refuses every tool call and prompt now:"
+        )
+        self.assertIn(f"{MARQUE['no']} {bloque} {absent}", rendu)
+        self.assertNotIn(t("Rewrite the hooks with"), rendu)
+
+    def test_a_missing_repository_file_says_what_to_install(self):
+        from script.todo.assistant.agents import pose
+
+        rendu = self._ecran(
+            {}, {pose.DEPOT: ("interprete-absent",)}, depot=("PreToolUse",)
+        )
+        self.assertIn("interprete-absent", rendu)
+        self.assertNotIn(t("Rewrite the hooks with"), rendu)
+        self.assertIn(t("Assistant › IA › Telemetry hooks.").split()[0], rendu)
+
+
+class InstallerUnHarnaisDepuisIA(unittest.TestCase):
+    """Assistant › IA › Installation › Installer un harnais : tous les harnais.
+
+    Rien ne s'installe ici : `_harnais_poser`, qui montre la commande et
+    exige un oui, est remplacé, et seul ce qui lui est passé est lu.
+    """
+
+    def _installer(self, cle, chemin):
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        sortie = io.StringIO()
+        with (
+            patch.object(TODO, "_harnais_poser") as poser,
+            patch.object(
+                reg,
+                "etat_de",
+                side_effect=lambda h, **_: reg.Etat(harnais=h, chemin=chemin),
+            ),
+            redirect_stdout(sortie),
+        ):
+            TODO()._ia_installer(cle)
+        poser.assert_called_once()
+        return poser.call_args.args[0], sortie.getvalue()
+
+    def test_claude_absent_passe_par_la_pose(self):
+        harnais, sortie = self._installer("claude", "")
+        self.assertEqual(harnais.binaire, "claude")
+        self.assertNotIn(t("Installing again fetches the latest version."), sortie)
+
+    def test_opencode_absent_passe_par_la_pose(self):
+        harnais, _ = self._installer("opencode", "")
+        self.assertEqual(harnais.binaire, "opencode")
+
+    def test_un_harnais_present_dit_ou_il_est_avant_la_pose(self):
+        chemin = "/srv/outils/bin/claude"
+        harnais, sortie = self._installer("claude", chemin)
+        self.assertEqual(harnais.binaire, "claude")
+        self.assertIn(chemin, sortie)
+        self.assertIn(t("Installing again fetches the latest version."), sortie)
+
+    def test_le_libelle_dit_ce_qui_est_deja_en_place(self):
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        def etats():
+            return [
+                reg.Etat(harnais=h, chemin="/srv/bin/x" if h.cle == "claude" else "")
+                for h in reg.HARNAIS
+            ]
+
+        capture = []
+        with (
+            patch.object(TODO, "_harnais_etats", lambda self: etats()),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.extend(choices) or "",
+            ),
+            patch("script.todo.assistant.claude_sessions.fleet", return_value=[]),
+            patch(
+                "script.todo.assistant.harness.opencode.lire_base",
+                return_value=[],
+            ),
+            patch("script.todo.assistant.agents.disque.mesurer", return_value=[]),
+            patch(
+                "script.todo.assistant.agents.pose.etat",
+                return_value={"global": ("/g", []), "depot": ("/d", [])},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.anciennes_formes",
+                return_value={},
+            ),
+            patch(
+                "script.todo.assistant.agents.pose.introuvables",
+                return_value={},
+            ),
+            patch("script.todo.assistant.agents.mcp.declares", return_value=[]),
+            patch("click.prompt", side_effect=["0"]),
+            patch("script.todo.todo_telemetry.record"),
+        ):
+            TODO().prompt_assistant_ia()
+        libelles = [c["prompt_description"] for c in capture if "section" not in c]
+        total = len(reg.HARNAIS)
+        self.assertIn(
+            f"{t('Install a harness…')}  (1/{total} {t('installed')})", libelles
+        )
+
+    def _sous_menu(self, reponses, chemins=None, mesures=("claude", "opencode")):
+        """Le sous-menu ; rend (libellés, clés passées à `_ia_installer`)."""
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        chemins = chemins or {}
+        capture, poses = [], []
+        reponses = list(reponses)
+        with (
+            patch.object(
+                TODO,
+                "_harnais_etats",
+                lambda self: [
+                    reg.Etat(harnais=h, chemin=chemins.get(h.cle, ""))
+                    for h in reg.HARNAIS
+                ],
+            ),
+            patch.object(
+                reg,
+                "installation",
+                side_effect=lambda h, **_: (
+                    ("vrai", "~/bin") if h.cle in mesures else None
+                ),
+            ),
+            patch.object(
+                TODO,
+                "fill_help_info",
+                lambda self, choices: capture.append(list(choices)) or "",
+            ),
+            patch.object(TODO, "_ia_installer", lambda self, cle: poses.append(cle)),
+            patch("click.prompt", side_effect=lambda *a, **kw: reponses.pop(0)),
+            patch("builtins.print"),
+        ):
+            TODO()._ia_installation()
+        return [c["prompt_description"] for c in capture[0]], poses
+
+    def test_le_sous_menu_a_une_ligne_par_harnais_du_registre(self):
+        from script.todo.assistant.harness import registre as reg
+
+        libelles, _ = self._sous_menu(["0"])
+        self.assertEqual(len(reg.HARNAIS), len(libelles))
+
+    def test_chaque_ligne_dit_ce_qui_est_en_place_ou_non_mesure(self):
+        libelles, _ = self._sous_menu(
+            ["0"], chemins={"claude": "/srv/bin/claude"}, mesures=("claude", "codex")
+        )
+        self.assertEqual(f"{t('Install Claude Code')}  ({t('installed')})", libelles[0])
+        self.assertEqual(
+            f"{t('Install Hermes')}  ({t('install not measured')})", libelles[2]
+        )
+        self.assertEqual(t("Install Codex"), libelles[3])
+
+    def test_l_arbre_de_la_telemetrie_relance_chaque_entree(self):
+        """Une entrée qu'il ne sait pas relancer n'y serait qu'un nom."""
+        from script.todo import todo_telemetry
+        from script.todo.assistant.harness import registre as reg
+
+        def trouver(noeud, chemin):
+            if not chemin:
+                return noeud
+            for enfant in noeud.get("children", []):
+                if enfant.get("label") == chemin[0]:
+                    return trouver(enfant, chemin[1:])
+            return None
+
+        arbre = todo_telemetry.build_code_tree()
+        installation = trouver(arbre, ["Assistant", "IA", "Installation"])
+        self.assertIsNotNone(installation)
+        self.assertEqual(
+            [f"_ia_installer_{h.cle}" for h in reg.HARNAIS],
+            [enfant.get("method") for enfant in installation["children"]],
+        )
+
+    def test_chaque_rang_pose_son_harnais(self):
+        from script.todo.assistant.harness import registre as reg
+
+        rangs = [str(r) for r in range(1, len(reg.HARNAIS) + 1)]
+        _, poses = self._sous_menu([*rangs, "0"])
+        self.assertEqual([h.cle for h in reg.HARNAIS], poses)
+
+    def test_un_rang_hors_liste_ne_pose_rien(self):
+        from script.todo.assistant.harness import registre as reg
+
+        _, poses = self._sous_menu([str(len(reg.HARNAIS) + 1), "x", "0"])
+        self.assertEqual([], poses)
+
+
+class AiderSousAgents(unittest.TestCase):
+    """Aider : son menu, le serveur vers lequel il part, et ce qui se lance.
+
+    `_harnais_lancer` est remplacé : rien ne part, et ce qu'il reçoit dit la
+    ligne de commande et l'environnement qu'Aider aurait eus.
+    """
+
+    def _serveur(self, **champs):
+        from script.todo.assistant import servers as llm_servers
+
+        base = dict(
+            handle="server-1",
+            label="essai",
+            host="127.0.0.1",
+            port=18001,
+            software="vllm",
+            model="qwen",
+            hosting="loopback",
+            secret_ref="",
+        )
+        base.update(champs)
+        return llm_servers.Server(**base)
+
+    def _lancer(self, methode, serveur, reponses=(), confirmes=(), **remplacements):
+        """Rend (lancements, sortie) après `methode` sur `serveur`.
+
+        `confirmes` simule les tiers déjà retapés pour la conversation."""
+        import io
+        from contextlib import redirect_stdout
+
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = serveur
+        todo._llm_state()["confirmes"].update(confirmes)
+        lances = []
+        reponses = list(reponses)
+        sortie = io.StringIO()
+        gardes = {"_llm_openai_key": "cle-openai"}
+        gardes.update(remplacements)
+        with (
+            patch.object(
+                TODO,
+                "_harnais_lancer",
+                staticmethod(lambda argv, env=None: lances.append((argv, env))),
+            ),
+            patch.object(TODO, "_llm_current", lambda self: serveur),
+            patch.object(
+                TODO, "_llm_openai_key", lambda self: gardes["_llm_openai_key"]
+            ),
+            patch("click.prompt", side_effect=lambda *a, **k: reponses.pop(0)),
+            redirect_stdout(sortie),
+        ):
+            getattr(todo, methode)()
+        self.assertEqual([], reponses)
+        return lances, sortie.getvalue()
+
+    def test_lancer_part_vers_le_serveur_en_usage(self):
+        lances, sortie = self._lancer("_aider_lancer", self._serveur())
+        ((argv, env),) = lances
+        self.assertEqual("aider", argv[0])
+        self.assertIn("--no-auto-commits", argv)
+        self.assertEqual(
+            "http://127.0.0.1:18001/v1", argv[argv.index("--openai-api-base") + 1]
+        )
+        self.assertEqual("openai/qwen", argv[argv.index("--model") + 1])
+        self.assertIn("--git-commit-verify", argv)
+        self.assertEqual("sans-cle", env["OPENAI_API_KEY"])
+        self.assertEqual("sans-cle", env["AIDER_OPENAI_API_KEY"])
+
+    def test_sans_serveur_sa_propre_configuration_demande_un_oui(self):
+        lances, sortie = self._lancer("_aider_lancer", None, reponses=["o"])
+        ((argv, env),) = lances
+        self.assertNotIn("--openai-api-base", argv)
+        self.assertIsNone(env)
+        self.assertIn(
+            t("No LLM server chosen: Aider uses its own configuration."), sortie
+        )
+        lances, _ = self._lancer("_aider_lancer", None, reponses=[""])
+        self.assertEqual([], lances)
+
+    def test_chaque_serveur_recoit_sa_propre_cle_et_jamais_une_autre(self):
+        for reference, attendue in (
+            ("kdbx", "cle-openai"),
+            ("", "sans-cle"),
+        ):
+            with self.subTest(reference=reference):
+                lances, _ = self._lancer(
+                    "_aider_lancer", self._serveur(secret_ref=reference)
+                )
+                self.assertEqual(attendue, lances[0][1]["OPENAI_API_KEY"])
+
+    def test_un_tiers_se_retape_a_chaque_lancement(self):
+        """Une confirmation gardée par la conversation ne vaut pas pour
+        Aider, qui envoie aussi une carte du dépôt."""
+        tiers = self._serveur(host="api.exemple.invalid", hosting="global")
+        lances, sortie = self._lancer(
+            "_aider_lancer", tiers, reponses=["autre"], confirmes={tiers.host}
+        )
+        self.assertEqual([], lances)
+        self.assertIn(
+            t("Aider sends this third party a map of this repository."), sortie
+        )
+        lances, _ = self._lancer(
+            "_aider_lancer", tiers, reponses=[tiers.host], confirmes={tiers.host}
+        )
+        self.assertEqual(1, len(lances))
+
+    def test_le_libelle_et_le_lancement_designent_le_meme_serveur(self):
+        from script.todo.todo import TODO
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = self._serveur(model="")
+        self.assertIn(t("no model chosen"), todo._aider_destination())
+        self.assertNotIn(t("its own configuration"), todo._aider_destination())
+
+    def test_rien_ne_part_quand_une_garde_refuse(self):
+        lances, sortie = self._lancer("_aider_lancer", self._serveur(model=""))
+        self.assertEqual([], lances)
+        self.assertIn(t("This server has no model chosen yet."), sortie)
+
+    def test_une_question_part_en_mode_ask(self):
+        lances, _ = self._lancer(
+            "_aider_question", self._serveur(), reponses=["que fait todo.py ?"]
+        )
+        ((argv, _),) = lances
+        self.assertEqual("ask", argv[argv.index("--chat-mode") + 1])
+        self.assertNotIn("que fait todo.py ?", argv)
+        self.assertIn("--message-file", argv)
+
+    def test_la_question_est_dans_le_fichier_pendant_le_lancement(self):
+        """Lu PENDANT qu'Aider tourne, et parti après."""
+        from script.todo.todo import TODO
+
+        vu = {}
+
+        def lancer(argv, env=None):
+            vu["chemin"] = argv[argv.index("--message-file") + 1]
+            with open(vu["chemin"], encoding="utf-8") as fichier:
+                vu["texte"] = fichier.read()
+
+        todo = TODO()
+        todo._llm_state()["serveur"] = self._serveur()
+        with (
+            patch.object(TODO, "_harnais_lancer", staticmethod(lancer)),
+            patch.object(TODO, "_aider_branche", lambda self: ([], {})),
+            patch("click.prompt", return_value="que fait todo.py ?"),
+        ):
+            todo._aider_question()
+        self.assertEqual("que fait todo.py ?", vu["texte"])
+        self.assertFalse(os.path.exists(vu["chemin"]))
+
+    def test_une_question_vide_ne_lance_rien(self):
+        lances, _ = self._lancer("_aider_question", self._serveur(), reponses=[""])
+        self.assertEqual([], lances)
+
+    def test_l_historique_absent_le_dit(self):
+        import tempfile
+
+        from script.todo.todo import TODO
+
+        with (
+            tempfile.TemporaryDirectory() as depot,
+            patch.object(TODO, "_agents_racine", staticmethod(lambda: depot)),
+        ):
+            _, sortie = self._lancer("_aider_historique", None)
+        self.assertIn(t("Aider has no history in this repository yet."), sortie)
+
+    def test_l_entree_aider_des_agents_ouvre_son_menu(self):
+        from script.todo.assistant.harness import registre as reg
+        from script.todo.todo import TODO
+
+        aider = next(h for h in reg.HARNAIS if h.cle == "aider")
+        etat = reg.Etat(harnais=aider, chemin="/opt/outils/aider")
+        with patch.object(TODO, "_aider_menu") as menu:
+            TODO()._harnais_ouvrir(etat)
+        menu.assert_called_once_with()
+
+
+class LesAutresHarnaisSeLancent(unittest.TestCase):
+    """« Autres harnais » : un installé se lance tel quel, un absent propose
+    sa pose."""
+
+    def _etat(self, cle, chemin):
+        from script.todo.assistant.harness import registre as reg
+
+        harnais = next(h for h in reg.HARNAIS if h.cle == cle)
+        return reg.Etat(harnais=harnais, chemin=chemin)
+
+    def test_un_installe_se_lance_par_son_chemin(self):
+        from script.todo.todo import TODO
+
+        with (
+            patch.object(TODO, "_harnais_lancer") as lancer,
+            patch.object(TODO, "_harnais_poser") as poser,
+            patch("builtins.print"),
+        ):
+            TODO()._harnais_autre_ouvrir(self._etat("goose", "/opt/outils/goose"))
+        lancer.assert_called_once_with(["/opt/outils/goose"])
+        poser.assert_not_called()
+
+    def test_un_absent_propose_sa_pose(self):
+        from script.todo.todo import TODO
+
+        with (
+            patch.object(TODO, "_harnais_lancer") as lancer,
+            patch.object(TODO, "_harnais_poser") as poser,
+            patch("builtins.print"),
+        ):
+            TODO()._harnais_autre_ouvrir(self._etat("codex", ""))
+        lancer.assert_not_called()
+        poser.assert_called_once()
+
+    def test_la_ligne_separe_installe_et_absent(self):
+        from script.todo.todo import TODO
+
+        installe = TODO._harnais_autre_libelle(self._etat("goose", "/opt/outils/goose"))
+        absent = TODO._harnais_autre_libelle(self._etat("codex", ""))
+        self.assertTrue(installe.startswith("✅"))
+        self.assertIn(
+            t("installed, launched as is: no screen of this menu drives it yet"),
+            installe,
+        )
+        self.assertTrue(absent.startswith("⛔"))
+
+    def test_le_lancement_rend_le_terminal_a_la_racine_du_depot(self):
+        import signal
+        from unittest.mock import MagicMock
+
+        from script.todo.system_io_menu import _sans_signal
+        from script.todo.todo import TODO
+
+        avant = signal.getsignal(signal.SIGINT)
+        pendant = []
+
+        def lancer(*a, **kw):
+            pendant.append(signal.getsignal(signal.SIGINT))
+            return MagicMock(returncode=0)
+
+        with patch("subprocess.run", side_effect=lancer) as run:
+            code = TODO._harnais_lancer(["aider"], {"OPENAI_API_KEY": "x"})
+        self.assertEqual(0, code)
+        # Ctrl+C revient au harnais seul : subprocess.run ne le tue pas, et
+        # le menu reprend son gestionnaire ensuite.
+        self.assertEqual([_sans_signal], pendant)
+        self.assertEqual(avant, signal.getsignal(signal.SIGINT))
+        _, kw = run.call_args
+        self.assertEqual(TODO._agents_racine(), kw["cwd"])
+        self.assertEqual("x", kw["env"]["OPENAI_API_KEY"])
+        self.assertIn("PATH", kw["env"])
+        self.assertNotIn("stdout", kw)
+        self.assertNotIn("capture_output", kw)
+
+    def test_un_binaire_qui_ne_se_lance_pas_le_dit(self):
+        from script.todo.todo import TODO
+
+        with (
+            patch("subprocess.run", side_effect=FileNotFoundError("absent")),
+            patch("builtins.print") as dit,
+        ):
+            self.assertIsNone(TODO._harnais_lancer(["/opt/outils/rien"]))
+        self.assertIn("/opt/outils/rien", str(dit.call_args))
 
 
 if __name__ == "__main__":

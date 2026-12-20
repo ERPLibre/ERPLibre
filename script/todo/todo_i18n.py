@@ -43,6 +43,18 @@ TRANSLATIONS = {
         "fr": "🔀 Fork - Ouvre TODO dans une nouvelle tabulation",
         "en": "🔀 Fork - Open TODO in a new tab",
     },
+    "Agent started": {
+        "fr": "Lancé",
+        "en": "Agent started",
+    },
+    "failed calls": {
+        "fr": "échoués",
+        "en": "failed calls",
+    },
+    "interrupted calls": {
+        "fr": "interrompus",
+        "en": "interrupted calls",
+    },
     "Quit": {
         "fr": "Quitter",
         "en": "Quit",
@@ -5221,6 +5233,10 @@ TRANSLATIONS = {
         "fr": "starship accroché à : ",
         "en": "starship hooked into: ",
     },
+    "Other shells need to be reopened to see it.": {
+        "fr": "Les autres shells doivent être rouverts pour le voir.",
+        "en": "Other shells need to be reopened to see it.",
+    },
     "Open a new shell to see it.": {
         "fr": "Ouvrir un nouveau shell pour le voir.",
         "en": "Open a new shell to see it.",
@@ -5278,7 +5294,7 @@ TRANSLATIONS = {
         "fr": "Erreur lors de la configuration : ",
         "en": "Error during configuration: ",
     },
-    # GPT code - Claude automation
+    # Assistant IA - Claude automation
     "Add an automation with Claude in todo.py": {
         "fr": "🤖 Ajouter une automatisation avec Claude dans todo.py",
         "en": "🤖 Add an automation with Claude in todo.py",
@@ -5421,15 +5437,7 @@ TRANSLATIONS = {
         "fr": "Interruption clavier",
         "en": "Keyboard interrupt",
     },
-    # GPT code section
-    "GPT code - AI assistant tools": {
-        "fr": "🤖 GPT code - Outils d'assistant IA",
-        "en": "🤖 GPT code - AI assistant tools",
-    },
-    "AI assistant tools for development!": {
-        "fr": "Outils d'assistant IA pour le développement!",
-        "en": "AI assistant tools for development!",
-    },
+    # Assistant IA section
     "Configure Claude Code configurations": {
         "fr": "🛠  Configurer les configurations Claude Code",
         "en": "🛠  Configure Claude Code configurations",
@@ -15578,6 +15586,166 @@ TRANSLATIONS = {
     "Installations": {"fr": "Installations", "en": "Installations"},
     "Total": {"fr": "Total", "en": "Total"},
     "succeeded": {"fr": "réussies", "en": "succeeded"},
+    "Latest tool calls, newest first": {
+        "fr": "Derniers appels d'outil, du plus récent",
+        "en": "Latest tool calls, newest first",
+    },
+    "Prompt for the new agent:": {
+        "fr": "Invite du nouvel agent :",
+        "en": "Prompt for the new agent:",
+    },
+    "The highlighted agent has left; press again to act on": {
+        "fr": "L'agent surligné est parti ; redonner la touche pour agir sur",
+        "en": "The highlighted agent has left; press again to act on",
+    },
+    "Pick a detached agent first.": {
+        "fr": "Choisis d'abord un agent détaché.",
+        "en": "Pick a detached agent first.",
+    },
+    "Output": {
+        "fr": "Sortie",
+        "en": "Output",
+    },
+    "Shown, not kept: nothing of this was written.": {
+        "fr": "Montré, pas gardé : rien de ceci n'a été écrit.",
+        "en": "Shown, not kept: nothing of this was written.",
+    },
+    "Enter to go back to the screen…": {
+        "fr": "Entrée pour revenir à l'écran…",
+        "en": "Enter to go back to the screen…",
+    },
+    "This terminal cannot suspend the screen.": {
+        "fr": "Ce terminal ne sait pas suspendre l'écran.",
+        "en": "This terminal cannot suspend the screen.",
+    },
+    "The agent did not report an identifier.": {
+        "fr": "L'agent n'a pas rapporté d'identifiant.",
+        "en": "The agent did not report an identifier.",
+    },
+    "Nothing was said.": {
+        "fr": "Rien n'a été dit.",
+        "en": "Nothing was said.",
+    },
+    "The work in progress is cut. Type yes:": {
+        "fr": "Le travail en cours est coupé. Tape oui :",
+        "en": "The work in progress is cut. Type yes:",
+    },
+    "This deletes the session and its worktree. Retype:": {
+        "fr": "Ceci supprime la séance et son arbre. Retape :",
+        "en": "This deletes the session and its worktree. Retype:",
+    },
+    "start agent": {
+        "fr": "Lancer",
+        "en": "Start",
+    },
+    "stop agent": {
+        "fr": "Arrêter",
+        "en": "Stop",
+    },
+    "restart agent": {
+        "fr": "Relancer",
+        "en": "Restart",
+    },
+    "Attach": {
+        "fr": "Attacher",
+        "en": "Attach",
+    },
+    "Detached agents running now": {
+        "fr": "Agents détachés qui tournent en ce moment",
+        "en": "Detached agents running now",
+    },
+    "No detached agent. Press n to start one.": {
+        "fr": "Aucun agent détaché. « n » en lance un.",
+        "en": "No detached agent. Press n to start one.",
+    },
+    "agent": {
+        "fr": "agent",
+        "en": "agent",
+    },
+    "state": {
+        "fr": "état",
+        "en": "state",
+    },
+    "pid": {
+        "fr": "pid",
+        "en": "pid",
+    },
+    "busy": {
+        "fr": "occupé",
+        "en": "busy",
+    },
+    "idle": {
+        "fr": "au repos",
+        "en": "idle",
+    },
+    "This pane shows conversation content.": {
+        "fr": "Ce volet montre du contenu de conversation.",
+        "en": "This pane shows conversation content.",
+    },
+    "This call was not found in the transcript.": {
+        "fr": "Cet appel est introuvable dans la transcription.",
+        "en": "This call was not found in the transcript.",
+    },
+    "Pick a tool call in the stream first.": {
+        "fr": "Choisis d'abord un appel dans le flux.",
+        "en": "Pick a tool call in the stream first.",
+    },
+    "No answer yet.": {
+        "fr": "Pas encore de réponse.",
+        "en": "No answer yet.",
+    },
+    "The command answered nothing.": {
+        "fr": "La commande n'a rien répondu.",
+        "en": "The command answered nothing.",
+    },
+    "The tool reported an error.": {
+        "fr": "L'outil a signalé une erreur.",
+        "en": "The tool reported an error.",
+    },
+    "the identifier in full": {
+        "fr": "l'identifiant en entier",
+        "en": "the identifier in full",
+    },
+    "Reading everything again…": {
+        "fr": "Tout est relu…",
+        "en": "Reading everything again…",
+    },
+    "content": {
+        "fr": "contenu",
+        "en": "content",
+    },
+    "command": {
+        "fr": "commande",
+        "en": "command",
+    },
+    "failure": {
+        "fr": "échec",
+        "en": "failure",
+    },
+    "interruption": {
+        "fr": "interruption",
+        "en": "interruption",
+    },
+    "no ending": {
+        "fr": "sans clôture",
+        "en": "no ending",
+    },
+    "time": {
+        "fr": "heure",
+        "en": "time",
+    },
+    "duration": {
+        "fr": "durée",
+        "en": "duration",
+    },
+    "outcome": {
+        "fr": "fin",
+        "en": "outcome",
+    },
+    "session": {
+        "fr": "session",
+        "en": "session",
+    },
     "failed": {"fr": "échouées", "en": "failed"},
     "Period": {"fr": "Période", "en": "Period"},
     "days": {"fr": "jours", "en": "days"},
@@ -15597,7 +15765,6 @@ TRANSLATIONS = {
     "stopped": {"fr": "arrêtées", "en": "stopped"},
     "Disk used": {"fr": "Disque utilisé", "en": "Disk used"},
     "image": {"fr": "image", "en": "image"},
-    "failure": {"fr": "échec", "en": "failure"},
     "Reset the statistics": {
         "fr": "Réinitialiser les statistiques",
         "en": "Reset the statistics",
@@ -17870,10 +18037,6 @@ TRANSLATIONS = {
         "fr": "terminée",
         "en": "finished",
     },
-    "duration": {
-        "fr": "durée",
-        "en": "duration",
-    },
     "Panels": {
         "fr": "Panneaux",
         "en": "Panels",
@@ -18684,10 +18847,6 @@ TRANSLATIONS = {
     "unknown to this database": {
         "fr": "inconnu de cette base",
         "en": "unknown to this database",
-    },
-    "state": {
-        "fr": "état",
-        "en": "state",
     },
     "author": {
         "fr": "auteur",
@@ -21860,7 +22019,6 @@ TRANSLATIONS = {
         "fr": "ouvrir le projet une fois puis fermer PyCharm : le .idea qu'il écrit est ce que l'installation configure",
         "en": "open the project once and close PyCharm; the .idea it writes is what the install configures",
     },
-    "command": {"fr": "commande", "en": "command"},
     "release feed unreachable: unified build, it will ask for a JetBrains account": {
         "fr": "flux des versions injoignable : build unifié, il demandera un compte JetBrains",
         "en": "release feed unreachable: unified build, it will ask for a JetBrains account",
@@ -23387,11 +23545,178 @@ TRANSLATIONS = {
         "fr": "Aucun réseau routé pour l'instant : ce tunnel ne joindra que l'hôte distant. Monter une fois — l'adresse obtenue dira quel réseau ajouter.",
         "en": "No network routed yet: this tunnel will only reach the remote host. Connect once — the address you get tells you which network to add.",
     },
-    # Assistant LLM (script/todo/assistant_menu.py, script/todo/assistant/)
-    "AI question - Ask a model, local or remote": {
-        "fr": "🤖 Question IA - Interroger un modèle, local ou distant",
-        "en": "🤖 AI question - Ask a model, local or remote",
+    # Agents IA (script/todo/assistant/harness/, assistant_menu.py). Les
+    # verdicts d'un harnais : le binaire manque, ou l'adaptateur n'a pas été
+    # mesuré, et les deux n'appellent pas le même geste.
+    "AI - Agents, models and telemetry": {
+        "fr": "🤖 IA - Agents, modèles et télémétrie",
+        "en": "🤖 AI - Agents, models and telemetry",
     },
+    "An agent, a model, a conversation.": {
+        "fr": "Un agent, un modèle, une conversation.",
+        "en": "An agent, a model, a conversation.",
+    },
+    "Agents": {
+        "fr": "🤖 Agents",
+        "en": "🤖 Agents",
+    },
+    "Direct model": {
+        "fr": "💬 Modèle direct",
+        "en": "💬 Direct model",
+    },
+    "Tooling": {
+        "fr": "🛠 Outillage",
+        "en": "🛠 Tooling",
+    },
+    "LLM servers": {
+        "fr": "💬 Serveurs LLM",
+        "en": "💬 LLM servers",
+    },
+    "Other harnesses…": {
+        "fr": "🔎 Autres harnais…",
+        "en": "🔎 Other harnesses…",
+    },
+    "binary not found": {
+        "fr": "binaire introuvable",
+        "en": "binary not found",
+    },
+    "binary found, its configuration directory is not": {
+        "fr": "binaire trouvé, son répertoire de configuration non",
+        "en": "binary found, its configuration directory is not",
+    },
+    "installed, launched as is: no screen of this menu drives it yet": {
+        "fr": "installé, se lance tel quel : aucun écran de ce menu ne le pilote encore",
+        "en": "installed, launched as is: no screen of this menu drives it yet",
+    },
+    "Aider, the pair programmer in the terminal.": {
+        "fr": "Aider, le binôme de programmation dans le terminal.",
+        "en": "Aider, the pair programmer in the terminal.",
+    },
+    "Launch Aider here": {
+        "fr": "▶ Lancer Aider ici",
+        "en": "▶ Launch Aider here",
+    },
+    "Ask Aider a question": {
+        "fr": "❓ Poser une question à Aider",
+        "en": "❓ Ask Aider a question",
+    },
+    "Read Aider's history": {
+        "fr": "📜 Lire l'historique d'Aider",
+        "en": "📜 Read Aider's history",
+    },
+    "ask mode, edits nothing": {
+        "fr": "mode ask, ne modifie rien",
+        "en": "ask mode, edits nothing",
+    },
+    "none in this repository": {
+        "fr": "aucun dans ce dépôt",
+        "en": "none in this repository",
+    },
+    "its own configuration": {
+        "fr": "sa propre configuration",
+        "en": "its own configuration",
+    },
+    "No LLM server chosen: Aider uses its own configuration.": {
+        "fr": "Aucun serveur LLM choisi : Aider prend sa propre configuration.",
+        "en": "No LLM server chosen: Aider uses its own configuration.",
+    },
+    "This server has no model chosen yet.": {
+        "fr": "Ce serveur n'a pas encore de modèle choisi.",
+        "en": "This server has no model chosen yet.",
+    },
+    "Choose one in LLM servers, then come back.": {
+        "fr": "Choisis-en un dans Serveurs LLM, puis reviens.",
+        "en": "Choose one in LLM servers, then come back.",
+    },
+    "no model chosen": {
+        "fr": "aucun modèle choisi",
+        "en": "no model chosen",
+    },
+    "It may target a cloud provider, with a map of this repository.": {
+        "fr": "Elle peut viser un fournisseur en nuage, avec une carte de ce dépôt.",
+        "en": "It may target a cloud provider, with a map of this repository.",
+    },
+    "Launch it anyway? (y/N)": {
+        "fr": "Le lancer quand même ? (o/N)",
+        "en": "Launch it anyway? (y/N)",
+    },
+    "Aider sends this third party a map of this repository.": {
+        "fr": "Aider envoie à ce tiers une carte de ce dépôt.",
+        "en": "Aider sends this third party a map of this repository.",
+    },
+    "Aider talks to %s.": {
+        "fr": "Aider parle à %s.",
+        "en": "Aider talks to %s.",
+    },
+    "Question for Aider": {
+        "fr": "Question pour Aider",
+        "en": "Question for Aider",
+    },
+    "Aider has no history in this repository yet.": {
+        "fr": "Aider n'a encore aucun historique dans ce dépôt.",
+        "en": "Aider has no history in this repository yet.",
+    },
+    "This harness is not usable here:": {
+        "fr": "Ce harnais n'est pas utilisable ici :",
+        "en": "This harness is not usable here:",
+    },
+    "This repository knows how to install it:": {
+        "fr": "Ce dépôt sait l'installer :",
+        "en": "This repository knows how to install it:",
+    },
+    "This repository has not measured its install.": {
+        "fr": "Ce dépôt n'a pas mesuré son installation.",
+        "en": "This repository has not measured its install.",
+    },
+    "Install it now? (y/n)": {
+        "fr": "L'installer maintenant ? (o/n)",
+        "en": "Install it now? (y/n)",
+    },
+    "Installing again fetches the latest version.": {
+        "fr": "Le réinstaller tire sa dernière version.",
+        "en": "Installing again fetches the latest version.",
+    },
+    "Install a harness…": {
+        "fr": "📦 Installer un harnais…",
+        "en": "📦 Install a harness…",
+    },
+    "Install Hermes": {
+        "fr": "🪯 Installer Hermes",
+        "en": "🪯 Install Hermes",
+    },
+    "Install Codex": {
+        "fr": "📐 Installer Codex",
+        "en": "📐 Install Codex",
+    },
+    "Install Gemini CLI": {
+        "fr": "💎 Installer Gemini CLI",
+        "en": "💎 Install Gemini CLI",
+    },
+    "Install Aider": {
+        "fr": "🔩 Installer Aider",
+        "en": "🔩 Install Aider",
+    },
+    "Install Goose": {
+        "fr": "🦆 Installer Goose",
+        "en": "🦆 Install Goose",
+    },
+    "Its official installer, not yet run by this repository:": {
+        "fr": "Son installateur officiel, pas encore lancé par ce dépôt :",
+        "en": "Its official installer, not yet run by this repository:",
+    },
+    "Which harness to install?": {
+        "fr": "Quel harnais installer ?",
+        "en": "Which harness to install?",
+    },
+    "install not measured": {
+        "fr": "installation non mesurée",
+        "en": "install not measured",
+    },
+    "The harnesses this repository knows by name": {
+        "fr": "Les harnais que ce dépôt connaît de nom",
+        "en": "The harnesses this repository knows by name",
+    },
+    # Assistant LLM (script/todo/assistant_menu.py, script/todo/assistant/)
     "A server, a gpt tool, a conversation.": {
         "fr": "Un serveur, un outil gpt, une conversation.",
         "en": "A server, a gpt tool, a conversation.",
@@ -23787,12 +24112,610 @@ TRANSLATIONS = {
         "fr": "produire ou réparer un .base.md, son en-tête et ses blocs de langue",
         "en": "Produce or fix a .base.md, its header and its language blocks",
     },
+    # Contexte et environnement d'une session (agents/contexte.py et
+    # agents/environnement.py). Une valeur d'environnement ne s'affiche
+    # que si son nom est déclaré ET que sa valeur a la forme attendue.
+    "Inspect": {
+        "fr": "Inspecter",
+        "en": "Inspect",
+    },
+    "Context and environment of a session": {
+        "fr": "📇 Contexte et environnement d'une session",
+        "en": "📇 Context and environment of a session",
+    },
+    "No transcript for this session.": {
+        "fr": "Aucune transcription pour cette session.",
+        "en": "No transcript for this session.",
+    },
+    "CONTEXT": {
+        "fr": "CONTEXTE",
+        "en": "CONTEXT",
+    },
+    "knowledge cutoff": {
+        "fr": "coupure de connaissances",
+        "en": "knowledge cutoff",
+    },
+    "machine": {
+        "fr": "machine",
+        "en": "machine",
+    },
+    "git repository": {
+        "fr": "· dépôt git",
+        "en": "· git repository",
+    },
+    "skills": {
+        "fr": "skills",
+        "en": "skills",
+    },
+    "permissions": {
+        "fr": "permissions",
+        "en": "permissions",
+    },
+    "announcements": {
+        "fr": "annonces",
+        "en": "announcements",
+    },
+    "latest": {
+        "fr": "dernière",
+        "en": "latest",
+    },
+    "instructions": {
+        "fr": "instructions",
+        "en": "instructions",
+    },
+    "hook": {
+        "fr": "hook",
+        "en": "hook",
+    },
+    "not carried by this CLI version": {
+        "fr": "non porté par cette version du CLI",
+        "en": "not carried by this CLI version",
+    },
+    "Unmask one variable (empty to skip):": {
+        "fr": "Démasquer une variable (vide pour passer) :",
+        "en": "Unmask one variable (empty to skip):",
+    },
+    "No masked variable by that name.": {
+        "fr": "Aucune variable masquée de ce nom.",
+        "en": "No masked variable by that name.",
+    },
+    "A secret is never unmasked here.": {
+        "fr": "Un secret ne se démasque jamais ici.",
+        "en": "A secret is never unmasked here.",
+    },
+    "unreadable, nothing will be written": {
+        "fr": "illisible, rien ne sera écrit",
+        "en": "unreadable, nothing will be written",
+    },
+    "Older hook form: it blocks Claude Code if its script goes missing. Rewrite it with": {
+        "fr": "Forme antérieure du hook : elle bloque Claude Code si son script disparaît. La réécrire par",
+        "en": "Older hook form: it blocks Claude Code if its script goes missing. Rewrite it with",
+    },
+    "ENVIRONMENT": {
+        "fr": "ENVIRONNEMENT",
+        "en": "ENVIRONMENT",
+    },
+    "unreadable: the process is gone": {
+        "fr": "illisible : le processus n'existe plus",
+        "en": "unreadable: the process is gone",
+    },
+    "total · in clear · masked · secret": {
+        "fr": "total · en clair · masquées · secrètes",
+        "en": "total · in clear · masked · secret",
+    },
+    "The process carries the login shell environment,": {
+        "fr": "Le processus porte l'environnement du shell de connexion,",
+        "en": "The process carries the login shell environment,",
+    },
+    "frozen at exec; Claude Code sets its own in children.": {
+        "fr": "figé à l'exec ; Claude Code pose les siennes dans ses enfants.",
+        "en": "frozen at exec; Claude Code sets its own in children.",
+    },
+    # Serveurs MCP (script/todo/assistant/agents/mcp.py). Deux populations :
+    # les déclarations locales se lisent, les connecteurs du compte se
+    # demandent — et la demande attend le réseau.
+    "MCP servers": {
+        "fr": "🔌 Serveurs MCP",
+        "en": "🔌 MCP servers",
+    },
+    "to be queried": {
+        "fr": "à interroger",
+        "en": "to be queried",
+    },
+    "declared": {
+        "fr": "déclarés",
+        "en": "declared",
+    },
+    "no server declared here": {
+        "fr": "aucun serveur déclaré ici",
+        "en": "no server declared here",
+    },
+    "Locally declared MCP servers": {
+        "fr": "Serveurs MCP déclarés ici",
+        "en": "Locally declared MCP servers",
+    },
+    "Account connectors live in no file here.": {
+        "fr": "Les connecteurs du compte ne vivent dans aucun fichier ici.",
+        "en": "Account connectors live in no file here.",
+    },
+    "Query the servers (network)": {
+        "fr": "🔍 Interroger les serveurs (réseau)",
+        "en": "🔍 Query the servers (network)",
+    },
+    "Detail one server (network)": {
+        "fr": "📇 Détailler un serveur (réseau)",
+        "en": "📇 Detail one server (network)",
+    },
+    "Server name": {
+        "fr": "Nom du serveur",
+        "en": "Server name",
+    },
+    "Checking over the network…": {
+        "fr": "Interrogation par le réseau…",
+        "en": "Checking over the network…",
+    },
+    # Disque et ménage (script/todo/assistant/agents/disque.py). L'écran
+    # descend sous le total : une session, et son plus gros fichier capturé.
+    "Disk and cleanup": {
+        "fr": "💾 Disque et ménage",
+        "en": "💾 Disk and cleanup",
+    },
+    "What Claude Code occupies": {
+        "fr": "Ce que Claude Code occupe",
+        "en": "What Claude Code occupies",
+    },
+    "File history, per session": {
+        "fr": "Historique des fichiers, par session",
+        "en": "File history, per session",
+    },
+    "largest": {
+        "fr": "plus gros",
+        "en": "largest",
+    },
+    "alive, not offered": {
+        "fr": "vivante, non proposée",
+        "en": "alive, not offered",
+    },
+    "removable": {
+        "fr": "retirable",
+        "en": "removable",
+    },
+    "Nothing can be removed:": {
+        "fr": "Rien ne peut être retiré :",
+        "en": "Nothing can be removed:",
+    },
+    "every session with a history is alive.": {
+        "fr": "toute session qui porte un historique est vivante.",
+        "en": "every session with a history is alive.",
+    },
+    "not asked: the listing did not answer": {
+        "fr": "non demandé : le listage n'a pas répondu",
+        "en": "not asked: the listing did not answer",
+    },
+    "the listing did not answer, so nothing is offered.": {
+        "fr": "le listage n'a pas répondu, donc rien n'est proposé.",
+        "en": "the listing did not answer, so nothing is offered.",
+    },
+    "Remove one session's file history": {
+        "fr": "🗑 Retirer l'historique des fichiers d'une session",
+        "en": "🗑 Remove one session's file history",
+    },
+    "This loses the ability to restore a file": {
+        "fr": "Ceci fait perdre la restauration d'un fichier",
+        "en": "This loses the ability to restore a file",
+    },
+    "to an earlier version within that session.": {
+        "fr": "à une version antérieure, dans cette session.",
+        "en": "to an earlier version within that session.",
+    },
+    "freed": {
+        "fr": "libérés",
+        "en": "freed",
+    },
+    # Les hooks de télémétrie (script/todo/assistant/agents/pose.py). Deux
+    # endroits qui ne se remplacent pas : le global mesure la machine, celui
+    # du dépôt mesure ce dépôt pour tout clone.
+    "Telemetry hooks": {
+        "fr": "🪝 Hooks de télémétrie",
+        "en": "🪝 Telemetry hooks",
+    },
+    "Where the telemetry hooks are installed": {
+        "fr": "Où les hooks de télémétrie sont posés",
+        "en": "Where the telemetry hooks are installed",
+    },
+    "none installed": {
+        "fr": "aucun posé",
+        "en": "none installed",
+    },
+    "Interrupted; back to the screen.": {
+        "fr": "Interrompu ; retour à l'écran.",
+        "en": "Interrupted; back to the screen.",
+    },
+    "Sent, waiting for the answer…": {
+        "fr": "Envoyé, en attente de la réponse…",
+        "en": "Sent, waiting for the answer…",
+    },
+    "Open Code rows carry a database cost, stable over the whole session.": {
+        "fr": (
+            "Les rangées Open Code portent un coût de base, stable sur toute la séance."
+        ),
+        "en": ("Open Code rows carry a database cost, stable over the whole session."),
+    },
+    "Act": {
+        "fr": "Agir",
+        "en": "Act",
+    },
+    "Keys": {
+        "fr": "Touches",
+        "en": "Keys",
+    },
+    "Keys and actions": {
+        "fr": "Touches et actions",
+        "en": "Keys and actions",
+    },
+    "Display": {
+        "fr": "Affichage",
+        "en": "Display",
+    },
+    "On the highlighted row": {
+        "fr": "Sur la ligne surlignée",
+        "en": "On the highlighted row",
+    },
+    "A number acts · Esc closes": {
+        "fr": "Un chiffre agit · Échap ferme",
+        "en": "A number acts · Esc closes",
+    },
+    "Quit the screen": {
+        "fr": "Quitter l'écran",
+        "en": "Quit the screen",
+    },
+    "Freeze the display; the reads go on underneath": {
+        "fr": "Geler l'affichage ; les lectures continuent dessous",
+        "en": "Freeze the display; the reads go on underneath",
+    },
+    "Read everything again from the start": {
+        "fr": "Tout relire depuis le début",
+        "en": "Read everything again from the start",
+    },
+    "Switch the bottom panel": {
+        "fr": "Permuter le panneau du bas",
+        "en": "Switch the bottom panel",
+    },
+    "Show this panel": {
+        "fr": "Afficher ce panneau",
+        "en": "Show this panel",
+    },
+    "Detail of the highlighted call (shows content)": {
+        "fr": "Détail de l'appel surligné (montre du contenu)",
+        "en": "Detail of the highlighted call (shows content)",
+    },
+    "Raw output of the agent (shows content)": {
+        "fr": "Sortie brute de l'agent (montre du contenu)",
+        "en": "Raw output of the agent (shows content)",
+    },
+    "Start a detached agent": {
+        "fr": "Lancer un agent détaché",
+        "en": "Start a detached agent",
+    },
+    "Stop the highlighted agent": {
+        "fr": "Arrêter l'agent surligné",
+        "en": "Stop the highlighted agent",
+    },
+    "Restart it on the current binary (confirms)": {
+        "fr": "Le relancer sur le binaire courant (confirme)",
+        "en": "Restart it on the current binary (confirms)",
+    },
+    "Delete it and its worktree (retype the identifier)": {
+        "fr": "Le supprimer avec son arbre de travail (retaper l'identifiant)",
+        "en": "Delete it and its worktree (retype the identifier)",
+    },
+    "Attach to it — this closes the screen": {
+        "fr": "S'y attacher — ferme cet écran",
+        "en": "Attach to it — this closes the screen",
+    },
+    "unreadable settings": {
+        "fr": "réglages illisibles",
+        "en": "unreadable settings",
+    },
+    "both": {
+        "fr": "les deux",
+        "en": "both",
+    },
+    "global": {
+        "fr": "global",
+        "en": "global",
+    },
+    "Install into ~/.claude (this machine)": {
+        "fr": "🪝 Poser dans ~/.claude (cette machine)",
+        "en": "🪝 Install into ~/.claude (this machine)",
+    },
+    "Install into the repository (every clone)": {
+        "fr": "🪝 Poser dans le dépôt (tout clone)",
+        "en": "🪝 Install into the repository (every clone)",
+    },
+    "Remove from ~/.claude": {
+        "fr": "🗑 Retirer de ~/.claude",
+        "en": "🗑 Remove from ~/.claude",
+    },
+    "Remove from the repository": {
+        "fr": "🗑 Retirer du dépôt",
+        "en": "🗑 Remove from the repository",
+    },
+    "That file is tracked by git.": {
+        "fr": "Ce fichier est suivi par git.",
+        "en": "That file is tracked by git.",
+    },
+    "The hooks block has an unexpected shape, nothing is written:": {
+        "fr": "Le bloc « hooks » a une forme inattendue, rien n'est écrit :",
+        "en": "The hooks block has an unexpected shape, nothing is written:",
+    },
+    "Unreadable settings, nothing is written:": {
+        "fr": "Réglages illisibles, rien n'est écrit :",
+        "en": "Unreadable settings, nothing is written:",
+    },
+    "The log lives under": {
+        "fr": "Le journal vit sous",
+        "en": "The log lives under",
+    },
+    # « days » existe déjà plus haut, avec la même traduction : réutilisée.
+    "Per tool": {
+        "fr": "Par outil",
+        "en": "Per tool",
+    },
+    "tool": {
+        "fr": "outil",
+        "en": "tool",
+    },
+    "calls": {
+        "fr": "appels",
+        "en": "calls",
+    },
+    "median": {
+        "fr": "médiane",
+        "en": "median",
+    },
+    "peak": {
+        "fr": "pointe",
+        "en": "peak",
+    },
+    "unfinished": {
+        "fr": "inachevés",
+        "en": "unfinished",
+    },
+    "No hook installed: the per-tool figures need one.": {
+        "fr": "Aucun hook posé : les chiffres par outil en demandent un.",
+        "en": "No hook installed: the per-tool figures need one.",
+    },
+    # Télémétrie des agents (script/todo/assistant/agents/). Chaque chiffre
+    # dit sa source : les jetons sont sommés, le coût est lu.
+    "Measure": {
+        "fr": "📊 Mesure",
+        "en": "📊 Measure",
+    },
+    "Agent telemetry (TUI)": {
+        "fr": "📊 Télémétrie des agents (TUI)",
+        "en": "📊 Agent telemetry (TUI)",
+    },
+    "Agent telemetry": {
+        "fr": "Télémétrie des agents",
+        "en": "Agent telemetry",
+    },
+    "Freeze": {
+        "fr": "Geler",
+        "en": "Freeze",
+    },
+    "frozen": {
+        "fr": "gelé",
+        "en": "frozen",
+    },
+    "Read again": {
+        "fr": "Tout relire",
+        "en": "Read again",
+    },
+    "sessions": {
+        "fr": "sessions",
+        "en": "sessions",
+    },
+    # « project » existe déjà plus haut, avec exactement cette traduction :
+    # une clé répétée écrase la précédente en silence, donc elle est réutilisée
+    # plutôt que redéclarée.
+    "turns": {
+        "fr": "tours",
+        "en": "turns",
+    },
+    "prompt": {
+        "fr": "invite",
+        "en": "prompt",
+    },
+    "output": {
+        "fr": "sortie",
+        "en": "output",
+    },
+    "thinking": {
+        "fr": "réflexion",
+        "en": "thinking",
+    },
+    "cache": {
+        "fr": "cache",
+        "en": "cache",
+    },
+    "context": {
+        "fr": "contexte",
+        "en": "context",
+    },
+    "growth": {
+        "fr": "croissance",
+        "en": "growth",
+    },
+    "cost": {
+        "fr": "coût",
+        "en": "cost",
+    },
+    "attention": {
+        "fr": "attention",
+        "en": "attention",
+    },
+    "tokens": {
+        "fr": "jetons",
+        "en": "tokens",
+    },
+    "cache read": {
+        "fr": "cache lu",
+        "en": "cache read",
+    },
+    "Sessions opened from this directory": {
+        "fr": "🧊 Séances ouvertes depuis ce répertoire",
+        "en": "🧊 Sessions opened from this directory",
+    },
+    "None here. The listing sees this directory only.": {
+        "fr": "Aucune ici. Le listage ne voit que ce répertoire.",
+        "en": "None here. The listing sees this directory only.",
+    },
+    "What one session cost": {
+        "fr": "💰 Ce qu'une séance a coûté",
+        "en": "💰 What one session cost",
+    },
+    "Statistics, by tool and by model (all projects)": {
+        "fr": "📊 Statistiques, par outil et par modèle (tous projets)",
+        "en": "📊 Statistics, by tool and by model (all projects)",
+    },
+    "No session to read here.": {
+        "fr": "Aucune séance à lire ici.",
+        "en": "No session to read here.",
+    },
+    "This session could not be read.": {
+        "fr": "Cette séance n'a pas pu être lue.",
+        "en": "This session could not be read.",
+    },
+    "Open Code cut its own output.": {
+        "fr": "Open Code a coupé sa propre sortie.",
+        "en": "Open Code cut its own output.",
+    },
+    "Sessions everywhere on this machine": {
+        "fr": "🧊 Séances de toute la machine",
+        "en": "🧊 Sessions everywhere on this machine",
+    },
+    "Every directory of this machine": {
+        "fr": "🌐 Tous les répertoires de la machine",
+        "en": "🌐 Every directory of this machine",
+    },
+    "This directory only": {
+        "fr": "📁 Ce répertoire seulement",
+        "en": "📁 This directory only",
+    },
+    "None in this directory.": {
+        "fr": "Aucune dans ce répertoire.",
+        "en": "None in this directory.",
+    },
+    "No Open Code session on this machine.": {
+        "fr": "Aucune séance Open Code sur cette machine.",
+        "en": "No Open Code session on this machine.",
+    },
+    "read from": {
+        "fr": "lu depuis",
+        "en": "read from",
+    },
+    "its database": {
+        "fr": "sa base",
+        "en": "its database",
+    },
+    "its command line": {
+        "fr": "sa ligne de commande",
+        "en": "its command line",
+    },
+    "The database is not readable.": {
+        "fr": "La base n'est pas lisible.",
+        "en": "The database is not readable.",
+    },
+    "It happens past roughly 60 kB of export.": {
+        "fr": "Cela arrive au-delà d'une soixantaine de ko d'export.",
+        "en": "It happens past roughly 60 kB of export.",
+    },
+    "nothing here": {
+        "fr": "rien ici",
+        "en": "nothing here",
+    },
+    "session here": {
+        "fr": "séance ici",
+        "en": "session here",
+    },
+    "sessions here": {
+        "fr": "séances ici",
+        "en": "sessions here",
+    },
+    "tools": {
+        "fr": "outils",
+        "en": "tools",
+    },
+    "Tokens are summed from each message. Cost and durations are read from"
+    " the last cost-state, which a compaction resets.": {
+        "fr": (
+            "Les jetons sont sommés message par message. Le coût et les"
+            " durées sont lus dans le dernier cost-state, qu'une compaction"
+            " remet à zéro."
+        ),
+        "en": (
+            "Tokens are summed from each message. Cost and durations are read"
+            " from the last cost-state, which a compaction resets."
+        ),
+    },
+    # Agents d'arrière-plan (script/todo/assistant/harness/claude.py). Les
+    # cinq sous-commandes ne coûtent pas la même chose : « stop » garde la
+    # conversation, « respawn » coupe le travail, « rm » détruit l'arbre.
+    "Background": {
+        "fr": "Arrière-plan",
+        "en": "Background",
+    },
+    "Attach a background agent": {
+        "fr": "🔗 Attacher un agent d'arrière-plan",
+        "en": "🔗 Attach a background agent",
+    },
+    "Read a background agent's output": {
+        "fr": "📜 Lire la sortie d'un agent d'arrière-plan",
+        "en": "📜 Read a background agent's output",
+    },
+    "Stop, restart or delete a background agent…": {
+        "fr": "🛑 Arrêter, relancer ou supprimer un agent…",
+        "en": "🛑 Stop, restart or delete a background agent…",
+    },
+    "no background agent": {
+        "fr": "aucun agent en arrière-plan",
+        "en": "no background agent",
+    },
+    "The work in progress is cut.": {
+        "fr": "Le travail en cours est coupé.",
+        "en": "The work in progress is cut.",
+    },
+    "Restart it? (y/N)": {
+        "fr": "La relancer ? (o/N)",
+        "en": "Restart it? (y/N)",
+    },
+    "This deletes the session and its worktree.": {
+        "fr": "Ceci supprime la session ET son arbre de travail.",
+        "en": "This deletes the session and its worktree.",
+    },
+    "Type the session identifier in full to delete it:": {
+        "fr": "Tape l'identifiant de session en entier pour la supprimer :",
+        "en": "Type the session identifier in full to delete it:",
+    },
+    "Stop it, keeping its conversation": {
+        "fr": "🛑 L'arrêter, en gardant sa conversation",
+        "en": "🛑 Stop it, keeping its conversation",
+    },
+    "Restart it on the current binary": {
+        "fr": "🔄 La relancer sur le binaire courant",
+        "en": "🔄 Restart it on the current binary",
+    },
+    "Delete it, and its worktree": {
+        "fr": "🗑 La supprimer, et son arbre de travail",
+        "en": "🗑 Delete it, and its worktree",
+    },
     # Sessions Claude Code locales (script/todo/assistant/claude_sessions.py).
     "Claude Code - local sessions": {
         "fr": "🤖 Claude Code - sessions locales",
         "en": "🤖 Claude Code - local sessions",
     },
-    # GPT code - Odoo agent skills
+    # Assistant › IA - Odoo agent skills
     "Odoo skills for Claude - install, check upstream": {
         "fr": "🧠 Skills Odoo pour Claude - installer, vérifier l'amont",
         "en": "🧠 Odoo skills for Claude - install, check upstream",
@@ -23832,6 +24755,75 @@ TRANSLATIONS = {
     "Odoo skills for Claude": {
         "fr": "Skills Odoo pour Claude",
         "en": "Odoo skills for Claude",
+    },
+    # La vérification des hooks de télémétrie (healthcheck.verifier_hooks_telemetrie).
+    "Agent telemetry hooks": {
+        "fr": "Hooks de télémétrie des agents",
+        "en": "Agent telemetry hooks",
+    },
+    "older form, which blocks Claude Code once its script goes missing": {
+        "fr": "forme antérieure, qui bloque Claude Code dès que son script disparaît",
+        "en": "older form, which blocks Claude Code once its script goes missing",
+    },
+    "some events have no hook": {
+        "fr": "des événements n'ont pas de hook",
+        "en": "some events have no hook",
+    },
+    "names a missing file, nothing is recorded:": {
+        "fr": "nomme un fichier introuvable, rien n'est enregistré :",
+        "en": "names a missing file, nothing is recorded:",
+    },
+    "Rewrite the telemetry hooks:": {
+        "fr": "Réécrire les hooks de télémétrie :",
+        "en": "Rewrite the telemetry hooks:",
+    },
+    "The hooks are installed again where they are, in the safe form that never blocks Claude Code: only our entries are replaced, the other hooks of the file stay.": {
+        "fr": "Les hooks sont reposés là où ils sont, dans la forme sûre qui ne bloque jamais Claude Code : seules nos entrées sont remplacées, les autres hooks du fichier restent.",
+        "en": "The hooks are installed again where they are, in the safe form that never blocks Claude Code: only our entries are replaced, the other hooks of the file stay.",
+    },
+    "installed in both places: each event of this repository is written twice and starts two hook processes": {
+        "fr": "posés aux deux endroits : chaque événement de ce dépôt est écrit deux fois et lance deux processus de hook",
+        "en": "installed in both places: each event of this repository is written twice and starts two hook processes",
+    },
+    "older form with its script missing: Claude Code refuses every tool call and prompt now:": {
+        "fr": "forme antérieure au script introuvable : Claude Code refuse dès maintenant chaque appel d'outil et chaque requête :",
+        "en": "older form with its script missing: Claude Code refuses every tool call and prompt now:",
+    },
+    "Rewrite the hooks with": {
+        "fr": "Réécrire les hooks par",
+        "en": "Rewrite the hooks with",
+    },
+    "which writes the paths of this checkout:": {
+        "fr": "qui écrit les chemins de ce checkout :",
+        "en": "which writes the paths of this checkout:",
+    },
+    "Claude Code blocked": {
+        "fr": "Claude Code bloqué",
+        "en": "Claude Code blocked",
+    },
+    "Remove one of the two from Assistant › IA › Telemetry hooks.": {
+        "fr": "Retirer l'un des deux depuis Assistant › IA › Hooks de télémétrie.",
+        "en": "Remove one of the two from Assistant › IA › Telemetry hooks.",
+    },
+    "Unreadable settings are never rewritten: fix the file by hand.": {
+        "fr": "Des réglages illisibles ne sont jamais réécrits : corriger le fichier à la main.",
+        "en": "Unreadable settings are never rewritten: fix the file by hand.",
+    },
+    "The repository's hooks name python3 from the PATH and their script from this checkout: install what is missing, or remove those hooks from Assistant › IA › Telemetry hooks.": {
+        "fr": "Les hooks du dépôt nomment python3 du PATH et leur script depuis ce checkout : installer ce qui manque, ou retirer ces hooks depuis Assistant › IA › Hooks de télémétrie.",
+        "en": "The repository's hooks name python3 from the PATH and their script from this checkout: install what is missing, or remove those hooks from Assistant › IA › Telemetry hooks.",
+    },
+    "to repair": {
+        "fr": "à réparer",
+        "en": "to repair",
+    },
+    "to check by hand": {
+        "fr": "à vérifier à la main",
+        "en": "to check by hand",
+    },
+    "Telemetry hooks rewritten:": {
+        "fr": "Hooks de télémétrie réécrits :",
+        "en": "Telemetry hooks rewritten:",
     },
     "references without target in ERPLIBRE.md": {
         "fr": "renvois sans cible dans les ERPLIBRE.md",

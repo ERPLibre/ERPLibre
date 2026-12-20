@@ -1,7 +1,7 @@
 
 # The LLM assistant — who answers, and what may be said to them
 
-`script/todo/assistant/` is what `Assistant › LLM` runs: it recognises the
+`script/todo/assistant/` is what `Assistant › IA › LLM` runs: it recognises the
 model server listening on a port, reads what that server announces it can do,
 keeps the ones you chose, and holds the conversation.
 
@@ -46,7 +46,7 @@ past.
 
 ## The menu
 
-`Assistant › LLM` carries five entries.
+`Assistant › IA › LLM` carries five entries.
 
 | Entry | What it does |
 |-------|--------------|
@@ -159,10 +159,42 @@ server designates exactly one, on purpose.
 ## The machine's Claude Code sessions
 
 A session open elsewhere already holds a piece of work, and asking it one
-question without retyping that is worth the trip. It sits under `GPT code`
-rather than the LLM submenu: a session is a process addressed by identifier, a
-server is a host addressed by port, and mixing the two in one numbered list
-would make two mental models share the same digits.
+question without retyping that is worth the trip. It sits under
+`Assistant › IA`, in the **Agents** section and not among the servers: a
+session is a process addressed by identifier, a server is a host addressed by
+port, and putting the two in one section would make two mental models share
+the same digits.
+
+That screen lists the harnesses this repository knows by name, and it never
+hides one. Under Agents come those an adapter drives, Claude Code, Open Code
+and Aider: one whose binary is missing keeps its number, greyed, with what is
+missing said on the same line. The others are listed under `Other
+harnesses…`: an installed one is launched as is, in this terminal at the
+root of the repository, since no screen reads its sessions; a missing one
+offers its install.
+
+Aider has no session directory: it writes its history in the repository it
+runs in, which `.gitignore` keeps out of the index. Its screen launches it,
+asks it a question in `ask` mode, which edits nothing, and reads the end of
+that history. It talks to the server in use in `LLM servers`, through
+`--openai-api-base` and an `openai/` model, with the OpenAI key when that
+server names the bare `kdbx` entry and no key otherwise, never another
+server's, passed through the environment, never through argv, and set so
+that a key in `~/.env` cannot replace it. A third party is retyped at EVERY
+launch: Aider sends a map of the repository's files, not only what is typed. Without a
+chosen server, it uses its own configuration after a yes, since that may be
+a cloud provider. Every launch passes `--no-auto-commits`, Aider's own
+messages not following this repository's convention, and
+`--git-commit-verify`, so that a `/commit` typed in Aider goes through the
+repository's hooks. A first Ctrl+C reaches Aider alone, which stops the
+answer in progress.
+
+`Installation › Install a harness…` installs any of them but Gemini CLI,
+whose only install is `npm -g` and whose directory varies with the Node
+install. Claude Code and opencode use the installers a VM deployment uses;
+the four others use their official installers, read in their documentation
+and their install script but not yet run by this repository, which the
+install screen says before showing the command and asking for a yes.
 
 Two hazards had to be measured before offering it. A pid does not prove a
 session lives — pids are recycled, so liveness needs the pid AND the process's
@@ -179,6 +211,263 @@ working directory is read there rather than derived from the containing
 directory's name, because that transformation turns separators, dots and
 underscores all into dashes and so cannot be inverted.
 
+## What an agent costs, and what it carries
+
+Three sources answer that, and they are not worth the same. The screen says
+which one each figure comes from, because a table that mixes a measurement
+with an approximation makes the wrong component look guilty.
+
+**The disk already knows almost everything.** Every transcript carries a
+`cost-state` line — cost in dollars, wall-clock, API and tool durations, lines
+of code — and every assistant message carries its own token `usage`. Nothing
+to install, nothing to switch on, no trace left behind. But those cost lines
+are NOT monotonic: a compaction resets the counter, and one transcript carries
+several segments whose fields do not compose. The last one is kept, and the
+screen says it is a segment.
+
+**What the disk does not know** is WHICH tool, how often, and for how long
+each. `totalToolDuration` is an aggregate: it says nineteen minutes without
+ever saying that one tool takes three quarters of it. A hook set says it, one
+line per call — and no hook event carries a duration, so two events are
+written, before and after, and their call identifier stitches them. A call
+whose after is missing stays UNPAIRED rather than being given an invented
+duration.
+
+**A hook must never fail the call it observes.** A non-zero exit on
+`PreToolUse` BLOCKS the tool call, so the script is wrapped end to end and
+exits zero whatever happens. It imports nothing from the repository either: it
+runs hundreds of times per session, in a fresh interpreter each time.
+
+Neither the command nor the tool's response is written. The log counts calls;
+it does not keep what they say. That holds even where the display boundary was
+lifted — what is never written does not have to be protected later.
+
+## What a session carries
+
+A delta is not a state, and that is the trap of this whole area. Several
+records are re-emitted mid-session and carry only what changed: reading the
+last occurrence gives one instruction file where seven are loaded, and one
+skill where thirty-nine are. Each is corrected according to its shape —
+instructions accumulate by path, a skill listing keeps its initial entry — and
+the one whose semantics cannot be determined is never totalled at all.
+
+The package's old rule, "structure yes, message content no", no longer
+suffices: a transcript now carries the full text of the instruction files, of
+the skills, the system prompt and a hook's raw output, none of which is a
+message. The operative form: **a path, a name, a count, a size or a duration;
+never a field whose value is unbounded free text.**
+
+An environment is read but not copied out. The kernel already reserves
+`/proc/<pid>/environ` to the owner of the process, and a screen that prints a
+value in clear breaks a boundary nobody had to write. A value is shown only if
+its name is on a closed list AND its value has that name's expected shape; the
+rest shows its shape. The pattern-based redaction used elsewhere in the
+repository does not fit here — it only recognises `NAME=value` glued together,
+and in an aligned two-column table it lets almost everything through.
+
+## A second harness answers a different question
+
+Open Code sits beside Claude Code in the menu, and the two look alike enough to
+mislead. Three differences decide the shape of its screen, and each was
+measured against the tool rather than assumed.
+
+**Its listing is scoped to the CURRENT DIRECTORY.** `claude agents` answers
+"what runs on this machine"; `opencode session list` answers "what happened
+HERE", and no flag widens it. The screen therefore states its scope and prints
+the directory before listing anything — otherwise it would announce "no
+session" to someone who has twenty in the folder next door.
+
+**A session's title is GENERATED by the model** from the conversation. It has
+the shape of a structural field and is not one, so it never leaves the
+adapter — the same rule that keeps a Claude Code session's title off screen.
+What situates a session without quoting it is its identifier and its date; the
+directory column is dropped, since it repeats the one the header just printed.
+
+**Two sources answer, and they do not weigh the same.** The SQLite base the
+tool keeps carries everything — cost, tokens, cache, lines touched, model,
+agent, dates — in a read of under a millisecond, over EVERY session. The two
+CLI commands take close to two seconds for less, and one of them truncates. So
+the base is read first and the CLI is the fallback, its schema being a third
+party's and promised stable by nobody. The screen names which one answered,
+because only the base can leave the current directory.
+
+**That same file holds secrets, and that is what bounds the read.** It keeps
+the account's access and refresh tokens, its address, and the prompts typed by
+the user. One table is therefore named, its columns are listed one by one, the
+handle is read-only, and a test refuses any other table or any authenticating
+column. `immutable=1` is refused too: it ignores the write-ahead log, which
+runs to megabytes here, and returns ZERO rows on a populated base — a wrong
+answer rather than an error, which is the worse of the two.
+
+**Only reading is declared.** `opencode run` writes into the working tree
+without asking — a three-word instruction is enough to have a file created —
+so a menu entry called "free question" would be a trap. It stays at the CLI,
+where one goes on purpose, as do `delete`, `uninstall` and `upgrade`.
+
+Two output shapes trap the decoding, and the screen names the culprit rather
+than blaming itself. An EMPTY listing is not `[]`, so decoding it raises; and
+`export` truncates its own output past roughly 60 kB, exiting before its
+buffer is flushed — three runs of the same export return three sizes, all cut
+mid-string. The screen says Open Code cut its output, which is what a reader
+needs to stop looking for a defect here.
+
+The live telemetry screen shows both harnesses in one table, each row marked by
+its harness icon. What Open Code does not measure — turns, context and its
+slope, API and tool durations — shows a DASH and never a zero: a zero column
+reads "measured, and nil", which is false and stops the reader looking for what
+the other harness does give. The summary line keeps the two apart rather than
+folding them into one total, Claude Code's cost being read from a cost-state
+that a compaction resets while Open Code's is a stable database field.
+
+**Time spent is not time elapsed, and the table shows the first.** A session's
+clock counts everything that passed, including the hours nobody was watching —
+it reports hundreds of hours as soon as a session stays open for days. The
+attention column sums the gaps between hook events instead, each gap capped by
+an inactivity threshold this package chooses and names. Nothing is collected
+for it: the hook log already carries the instant of every event. Without hooks
+installed the column shows a dash, never a zero, a zero saying "this session
+did no work" where the truth is "nothing is measured".
+
+**The time series was on disk all along.** Every assistant message carries its
+instant and its model — present on all ten thousand sampled. Tokens per day and
+per model therefore come from summing messages, not from reading a
+`cost-state`: no compaction resets them, no segment is lost, and they add up
+across sessions without the reserve that weighs on cost. The day is read in UTC
+as the transcript writes it; converting to local time would move messages from
+one day to another depending on who is looking.
+
+**A tool call ends in one of four ways, and the screen tells them apart.** It
+finished, it failed, it was interrupted, or nothing ever closed it. One count
+for all four gave a figure no gesture answers: a failure is corrected, an
+interruption is relaunched, and an unclosed call says nothing at all. The
+`PostToolUseFailure` event carries the difference in `is_interrupt`.
+
+**The duration is the one the tool measured, not the gap between two
+instants.** That gap INCLUDES the time spent in front of a permission prompt,
+so a call approved after four minutes read as a four-minute call and inflated
+the per-tool median. The closing event carries `duration_ms`; the gap remains
+only as a fallback for a binary that does not. Both fields are integers, and a
+string-only filter dropped them silently — the same defect the neighbouring
+module already paid for on a hook's exit code.
+
+**The bottom panel switches rather than stacks.** A terminal has no room for
+three tables, and stacking them would leave four lines each. The `v` key
+cycles: per tool, which answers "which one is slow", and the stream of the
+latest calls, which answers "why has it been stuck for two minutes". Neither
+shows any content — a tool name, a duration, an ending. The outcome column
+stays empty for a finished call, the ordinary case that has nothing to report,
+and the three bad endings name themselves in the singular: a row describes one
+call, where the per-tool table counts many.
+
+**The screen acts, and says what it may not do.** A third panel lists the
+detached agents running right now — live AND detached, because the fleet joins
+two sources: the registry says what RUNS, a sweep of the transcripts says what
+RESUMES, and a dormant session comes out of it with neither kind nor process.
+Offering it would propose `stop` on a file, and the tool answers "No job
+matching" with a NULL exit code, so nothing would look like it failed.
+
+`n` starts an agent, its prompt read on standard input and never in the argv,
+where `/proc/<pid>/cmdline` exposes it to every account. `s` stops the
+highlighted one — its conversation is kept, so nothing to confirm. `a` attaches
+and therefore CLOSES the screen: `claude attach` takes the terminal and cannot
+share it. A key pressed in another panel does nothing, rather than acting on a
+highlighted row nobody can see.
+
+**The stream shows the command, and nothing was collected for it.** "Bash ·
+1.2 s · failure" says that something failed without saying what. The hook log
+keeps `tool_use_id` and nothing else of the call — no command, no answer —
+because writing `tool_input` there would put every shell command on disk for
+fourteen days, which is keeping and not showing. The command is read back from
+the TRANSCRIPT, where Claude Code had already written it, at the moment
+someone asks. Three hundredths of a second per lookup in thirty megabytes: the
+substring pre-filter does the work.
+
+An added trap, and it hides a third of the calls: a tool launched by a
+SUBAGENT is written in the subagent's own file, under the session directory,
+while the hook announces it under the PARENT session's identifier. Both places
+are searched, the main transcript first.
+
+A detail pane opens on the highlighted call and shows the command with its
+output. It is the only pane of the package that displays content, so it says
+so, in the first line rather than the last — a long output would push the
+warning off screen.
+
+**The tables fit the terminal, because they were measured against it.** The
+columns had piled up one per feature without anyone checking the width: twelve
+of them wanted 124 characters, and the stream 95 of which 55 for the command
+alone. An eighty-column terminal — the commonest default — showed neither.
+Nothing was broken, Textual scrolls; but a dashboard you have to scroll no
+longer reads at a glance.
+
+Two fixes, both measured. The command column takes WHAT IS LEFT rather than a
+fixed sixty, so it neither overflows a narrow terminal nor wastes a wide one.
+And the session table shows only the columns that fit, in order of importance
+— which session, which project, what it costs, how full its context is —
+rebuilding them only when the count changes, since redoing them every two
+seconds would reset the cursor under the reader's fingers. A project name is
+cut on the LEFT: a family of repositories shares its prefix and differs by
+what follows.
+
+**Two gestures cost something, and the gap between their guards is the point.**
+`l` restarts the highlighted agent on the current binary — the work in progress
+is cut, so a yes is asked, but the conversation survives and that is what sets
+it apart. `x` deletes the session AND its worktree, and nothing brings it back:
+the whole identifier is retyped, the long one and not the eight characters. A
+tap on "y" is given by reflex; copying thirty-six characters makes you look at
+what you are destroying. Both act with the SHORT identifier, the only one the
+subcommands accept — the retyping is a guard, not an argument.
+
+**An agent's raw output goes to the terminal, because it is not text.**
+`claude logs` prints a SCREEN and not a log: hundreds of escape sequences,
+carriage returns, no line feed at all, and absolute cursor positions. Stripping
+the codes yields one unreadable line, so no table panel can render it. `j`
+suspends the application for as long as the tool paints, then a line asks for
+Enter to come back. What appears there is content — the conversation, the
+commands, what was read — and that same line says so. Nothing is kept: the
+output is never captured, so there is not even a copy that could be written.
+
+**A footer lies by omission, so one key leads to all the others.** The footer
+fits on one line and truncates on the right: on an eighty-column terminal —
+the width of a window nobody widened — four keys out of eleven fell off,
+including the two that destroy. Nothing on screen said they existed. `h` opens
+the whole list in sentences, and a number there acts on the highlighted row for
+anyone who would rather not learn them. The footer, the panel and the numbers
+read the SAME table, because it was the copy that left four keys mentioned
+nowhere; a test keeps `h` inside eighty columns whatever is added later.
+
+The panel is MODAL, for the same reason it exists. Stacked under the tables it
+needed six more lines than a twenty-four-row terminal offers, so its last three
+entries — including the two that destroy — fell below the fold with nothing to
+signal it. What it hides is derived from what is on screen rather than listed,
+and a test keeps its sixteen lines inside eighty by twenty-four.
+
+**The screen reads on a thread, and the figure that decided it is a tail.** A
+tick folds nineteen transcripts, the hook log, the Open Code database and the
+fleet: 230 ms median, 408 ms worst, a fifth of the two-second step during which
+no keystroke was seen. The average was not what settled it — listing agents is
+a subprocess with a fifteen-second timeout, and a silent tool froze the screen
+for that long, "q" included. The reading crosses the thread as a plain value
+sharing nothing; only the event loop touches a widget. A generation number
+discards the reading of a thread still working on the world before "r", and a
+tick landing while one is in flight is SKIPPED rather than queued — a queue on
+a slow machine grows without any tick ever showing the state of the moment.
+Measured after: 1.4 ms worst on the loop.
+
+**The stream's column shows what situates, never what was said.** A call
+carries a shell command, a path, a URL — or free text: the prompt given to a
+subagent, a search pattern. The first three fit a table row without revealing
+anything of the conversation; the last does not, and a `Task` call, having no
+command, used to spread its whole prompt across a column that declares it
+shows no content. It now says "content", and the detail pane — which warns —
+is where that is read. A URL loses what authenticates it, here as in the MCP
+module: the boundary that was relaxed covers CONTENT, never secrets.
+
+**Everything that comes from a cost-state falls silent when none was read.**
+Nine of the eighteen transcripts on an ordinary machine carry none — an
+interrupted session, an older version, a fresh one. Cost already said so with
+a dash; the durations and the lines touched, which come from the same record,
+were showing "0 ms" and "+0/−0", which reads "measured, and nil".
+
 ## The modules
 
 | File | What it owns |
@@ -193,6 +482,19 @@ underscores all into dashes and so cannot be inverted.
 | `gpt.py` | the catalogue: loading, refusing, and never crashing the menu |
 | `context.py` | what a declared context may read, and what the gate allows |
 | `claude_sessions.py` | the machine's Claude Code sessions: which live, which resume |
+| `harness/registre.py` | which agent harnesses this machine carries, and what is missing from the others |
+| `harness/claude.py` | the argv of a detached agent's five subcommands, and what each one costs |
+| `harness/opencode.py` | Open Code's sessions and their cost, read only, and the three shapes its output takes |
+| `agents/detail.py` | a tool call's command and answer, read back from the transcript and never collected |
+| `agents/statistiques.py` | what a transcript says of a session: tokens, cost, durations, context |
+| `agents/tui.py` | the live screen, refreshed without re-reading what it already folded |
+| `agents/journal.py` | the tool-call log: one line per event, and their pairing into durations |
+| `agents/hooks/evenement.py` | the hook that writes an event, and must never fail the call |
+| `agents/pose.py` | installing and removing the hooks, at either of the two places |
+| `agents/disque.py` | what Claude Code occupies, per directory and per session |
+| `agents/mcp.py` | the MCP servers: what is declared here, and what must be asked for |
+| `agents/contexte.py` | what a session loaded: model, machine, instructions, skills |
+| `agents/environnement.py` | a process's environment, read without copying it out |
 | `../assistant_menu.py` | the mixin: asking and displaying, outside the package |
 
 None of these modules imports `todo.py`, which costs close to a second and
