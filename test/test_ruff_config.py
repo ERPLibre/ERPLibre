@@ -69,6 +69,14 @@ class TestLesExclusions(unittest.TestCase):
             with self.subTest(chemin=chemin):
                 self.assertFalse(formate(chemin))
 
+    def test_the_python_2_cli_addon_is_left_alone(self):
+        """Chargé par Odoo 8 à 10 sous Python 2.7 : un formatage py310 y
+        ajoute des virgules après **kwargs, qui ne compilent pas en 2.7."""
+        for nom in ("erplibre_db.py", "erplibre_shell.py", "erplibre_uninstall.py"):
+            chemin = f"script/odoo/cli_addons/erplibre_db/cli/{nom}"
+            with self.subTest(chemin=chemin):
+                self.assertFalse(formate(chemin))
+
 
 if __name__ == "__main__":
     unittest.main()
