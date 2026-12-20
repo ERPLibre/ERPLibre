@@ -1721,8 +1721,12 @@ class LeBureauInstalleParLaCourse(unittest.TestCase):
     def _mener(self, gnome_present):
         from unittest import mock
 
-        dossier = tempfile.mkdtemp(prefix="sd-bureau-")
-        self.addCleanup(shutil.rmtree, dossier, ignore_errors=True)
+        # Le journal et le rapport s'écrivent À CÔTÉ du dossier de la
+        # course : la racine temporaire les contient tous les trois.
+        racine = tempfile.mkdtemp(prefix="sd-bureau-")
+        self.addCleanup(shutil.rmtree, racine, ignore_errors=True)
+        dossier = os.path.join(racine, "long-sd-19990101-000000")
+        os.makedirs(dossier)
         course = sd.Course(
             mock.Mock(dry_run=False, extras=False),
             dossier + ".log",
