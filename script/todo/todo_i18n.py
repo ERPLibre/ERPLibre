@@ -34175,7 +34175,52 @@ TRANSLATIONS = {
         "fr": "Usages dépréciés situés : {count}, dans {files} fichier(s) :",
         "en": "Deprecated usages located: {count}, in {files} file(s):",
     },
-    # Banc d'essai mobile : l'entrée [16] du menu Mobile
+    # Mobile : l'APK du banc avec la sonde d'appel (mobile_call_probe)
+    "Mobile - Compile the call probe (bench)": {
+        "fr": "📞 Mobile - Compiler la sonde d'appel (banc)",
+        "en": "📞 Mobile - Compile the call probe (bench)",
+    },
+    "No checkout of the mobile app carries the call probe: it lives on dev/mobile_call_probe until it is merged.": {
+        "fr": "Aucun dépôt de l'application mobile ne porte la sonde d'appel : elle vit sur dev/mobile_call_probe jusqu'à sa fusion.",
+        "en": "No checkout of the mobile app carries the call probe: it lives on dev/mobile_call_probe until it is merged.",
+    },
+    "App checkouts that carry the call probe:": {
+        "fr": "Dépôts de l'application qui portent la sonde d'appel :",
+        "en": "App checkouts that carry the call probe:",
+    },
+    "detached at {head}": {
+        "fr": "détachée sur {head}",
+        "en": "detached at {head}",
+    },
+    "outside git": {
+        "fr": "hors git",
+        "en": "outside git",
+    },
+    "Checkout number, Enter for {number}, 0 to cancel: ": {
+        "fr": "Numéro du dépôt, Entrée pour {number}, 0 pour annuler : ",
+        "en": "Checkout number, Enter for {number}, 0 to cancel: ",
+    },
+    "Checkout number, 0 to cancel: ": {
+        "fr": "Numéro du dépôt, 0 pour annuler : ",
+        "en": "Checkout number, 0 to cancel: ",
+    },
+    "Building the bench APK with the call probe: cleartext HTTP, trust in the user CAs and the probe, off until switched on.": {
+        "fr": "Compilation de l'APK du banc avec la sonde d'appel : HTTP en clair, confiance aux autorités de l'utilisateur et la sonde, éteinte tant qu'on ne l'allume pas.",
+        "en": "Building the bench APK with the call probe: cleartext HTTP, trust in the user CAs and the probe, off until switched on.",
+    },
+    "To switch the probe on: Options › About & maintenance › Call probe (bench), in developer mode; it takes effect at the next app start.": {
+        "fr": "Pour allumer la sonde : Options › À propos & maintenance › Sonde d'appel (banc), en mode développeur ; elle prend effet au prochain démarrage de l'application.",
+        "en": "To switch the probe on: Options › About & maintenance › Call probe (bench), in developer mode; it takes effect at the next app start.",
+    },
+    "adb is not installed: this APK is installed by adb, nothing is built.": {
+        "fr": "adb n'est pas installé : cet APK s'installe par adb, rien n'est compilé.",
+        "en": "adb is not installed: this APK is installed by adb, nothing is built.",
+    },
+    "This APK is installed by adb on a ready device: nothing is built.": {
+        "fr": "Cet APK s'installe par adb sur un appareil prêt : rien n'est compilé.",
+        "en": "This APK is installed by adb on a ready device: nothing is built.",
+    },
+    # Banc d'essai mobile : une entrée du menu Mobile
     "Test bench": {
         "fr": "Banc d'essai",
         "en": "Test bench",
@@ -34184,7 +34229,7 @@ TRANSLATIONS = {
         "fr": "🧪 Banc d'essai mobile (TUI)",
         "en": "🧪 Mobile test bench (TUI)",
     },
-    # Émulateurs : l'entrée [17] du menu Mobile (mobile_emulator)
+    # Émulateurs : l'état, dans le menu Mobile (mobile_emulator)
     "Emulator status": {
         "fr": "🖥️ État des émulateurs",
         "en": "🖥️ Emulator status",
@@ -34253,7 +34298,7 @@ TRANSLATIONS = {
         "fr": "Peu d'espace libre sous le SDK : une image système et les données d'un AVD prennent plusieurs Gio ; en libérer avant de créer ou de démarrer un émulateur.",
         "en": "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.",
     },
-    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile [19]-[22])
+    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile)
     "Start an emulator": {
         "fr": "▶️ Démarrer un émulateur",
         "en": "▶️ Start an emulator",
@@ -34458,7 +34503,7 @@ TRANSLATIONS = {
         "fr": "Retour au menu : {avd} est peut-être encore en train de s'arrêter.",
         "en": "Back to the menu: {avd} may still be stopping.",
     },
-    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile [23]-[26])
+    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile)
     "Create an emulator": {
         "fr": "➕ Créer un émulateur",
         "en": "➕ Create an emulator",

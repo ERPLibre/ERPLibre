@@ -644,6 +644,7 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "Disconnect the Wi-Fi devices": "_mobile_disconnect",
         "Show the phone logs": "_mobile_logs",
         "Mobile - Compile and run software": "_mobile_compile_and_run",
+        "Mobile - Compile the call probe": "_mobile_call_probe_build",
         "Run the migration history test": "_mobile_uia_history",
         "Run create and sync": "_mobile_uia_create_and_sync",
         "Run the sync star checks": "_mobile_uia_stars",

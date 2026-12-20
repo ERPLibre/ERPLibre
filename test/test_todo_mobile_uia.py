@@ -1213,18 +1213,19 @@ class LeMenu(Base):
                     "[5] 📜 Afficher les journaux du téléphone",
                     "── Application mobile ──",
                     "[6] 📱 Mobile - Compiler et exécuter le logiciel",
+                    "[7] 📞 Mobile - Compiler la sonde d'appel (banc)",
                     "── Tests uiautomator ──",
-                    "[7] 🗃️ Lancer le test de l'historique des migrations",
-                    "[10] 💬 Lancer les notifications du clavardage app fermée"
+                    "[8] 🗃️ Lancer le test de l'historique des migrations",
+                    "[11] 💬 Lancer les notifications du clavardage app fermée"
                     " (écrit sur le serveur)",
-                    "[11] 🧪 Lancer la mise en place de l'application du banc"
+                    "[12] 🧪 Lancer la mise en place de l'application du banc"
                     " d'essai (écrit sur le téléphone)",
-                    "[13] 🪪 Tests semi-automatiques (carte NFC)",
-                    "[15] 📋 Lister les scénarios",
+                    "[14] 🪪 Tests semi-automatiques (carte NFC)",
+                    "[16] 📋 Lister les scénarios",
                     "── Diagnostic ──",
-                    "[16] 🔧 Avertissements de dépréciation Gradle",
+                    "[17] 🔧 Avertissements de dépréciation Gradle",
                     "── Banc d'essai ──",
-                    "[17] 🧪 Banc d'essai mobile (TUI)",
+                    "[18] 🧪 Banc d'essai mobile (TUI)",
                 ),
             ),
             (
@@ -1233,19 +1234,20 @@ class LeMenu(Base):
                     "[5] 📜 Show the phone logs",
                     "── Mobile app ──",
                     "[6] 📱 Mobile - Compile and run software",
+                    "[7] 📞 Mobile - Compile the call probe (bench)",
                     "── uiautomator tests ──",
-                    "[9] ⭐ Run the sync ⭐ checks (writes to the server)",
-                    "[10] 💬 Run the chat notifications, app closed"
+                    "[10] ⭐ Run the sync ⭐ checks (writes to the server)",
+                    "[11] 💬 Run the chat notifications, app closed"
                     " (writes to the server)",
-                    "[11] 🧪 Run the bench application setup"
+                    "[12] 🧪 Run the bench application setup"
                     " (writes to the phone)",
-                    "[12] ▶️ Run every scenario (writes to the server and the phone)",
-                    "[13] 🪪 Semi-automatic tests (NFC card)",
-                    "[14] ⚙️ Configure the tests (sync server, project, chat)",
+                    "[13] ▶️ Run every scenario (writes to the server and the phone)",
+                    "[14] 🪪 Semi-automatic tests (NFC card)",
+                    "[15] ⚙️ Configure the tests (sync server, project, chat)",
                     "── Diagnostic ──",
-                    "[16] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
+                    "[17] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
                     "── Test bench ──",
-                    "[17] 🧪 Mobile test bench (TUI)",
+                    "[18] 🧪 Mobile test bench (TUI)",
                 ),
             ),
         ):
@@ -1255,9 +1257,10 @@ class LeMenu(Base):
                     mock.patch.object(
                         mobile_menu.click,
                         "prompt",
-                        side_effect=["13", "15", "16", "17", "0"],
+                        side_effect=["7", "14", "16", "17", "18", "0"],
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
+                    mock.patch.object(TODO, "_mobile_call_probe_build") as sonde,
                     mock.patch.object(TODO, "_mobile_uia_semi_auto") as semi,
                     mock.patch.object(TODO, "_mobile_uia_list") as lister,
                     mock.patch.object(TODO, "_mobile_gradle_warnings") as gradle,
@@ -1265,6 +1268,7 @@ class LeMenu(Base):
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
                     self.assertIs(False, self.todo.prompt_execute_mobile())
+                sonde.assert_called_once_with()
                 semi.assert_called_once_with()
                 lister.assert_called_once_with()
                 gradle.assert_called_once_with()
@@ -1275,7 +1279,7 @@ class LeMenu(Base):
 
 
 class LeBanc(Base):
-    """L'entrée [17] ouvre l'écran du banc dans son propre processus."""
+    """L'entrée [18] ouvre l'écran du banc dans son propre processus."""
 
     def lancer(self, textual=True, code=0):
         with (

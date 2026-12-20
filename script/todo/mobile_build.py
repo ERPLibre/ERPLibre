@@ -177,6 +177,7 @@ def env_prefix(
     all_abis=False,
     include_erplibre=True,
     target=None,
+    app_dir=None,
 ):
     """Le préfixe placé devant `compile_and_run.sh`, terminé par une espace ;
     "" s'il n'y a rien à poser.
@@ -187,6 +188,10 @@ def env_prefix(
     Il vaut dans les deux modes. None laisse Capacitor choisir sa cible, et
     `env -u` retire alors un CAP_TARGET hérité du shell de TODO : il
     désignerait un appareil que TODO n'a pas choisi.
+
+    `app_dir` pose MOBILE_APP_DIR, en tête des affectations : le dépôt de
+    l'application que compile_and_run.sh construit, relatif à la racine
+    ERPLibre ou absolu. None n'y touche pas.
 
     `sources` vaut une des CHOICES, ou None quand la question ne s'applique
     pas (le mode livereload sert `src/` depuis le serveur Vite et ne lit pas
@@ -232,6 +237,8 @@ def env_prefix(
         retires.append("CAP_TARGET")
     if retires:
         morceaux.append("env " + " ".join(f"-u {v}" for v in retires))
+    if app_dir:
+        morceaux.append(f"MOBILE_APP_DIR={shlex.quote(app_dir)}")
     morceaux += [f"{v}={poses[v]}" for v in SOURCE_VARIABLES if v in poses]
     if skip_whisper:
         morceaux.append("BUNDLE_SKIP_WHISPER=1")

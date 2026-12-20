@@ -104,10 +104,14 @@ npx cap open android     # Ouvrir Android Studio
 - **Stockage sécurisé** : `capacitor-secure-storage-plugin` (tokens, clés)
 - **SQLite** : toujours passer par `DatabaseService`, jamais directement
 - **Offline-first** : sync avec ERPLibre via `syncService.ts`
-- **Banc d'essai** (TODO › Execute › Mobile › [17]) : Odoo 18 jetable, ntfy,
+- **Banc d'essai** (TODO › Execute › Mobile › [18]) : Odoo 18 jetable, ntfy,
   répondeur STUN `script/todo/mobile_bench_stun.py` et pair web d'appel
   `script/todo/mobile_bench_callpeer.py` ; mode d'emploi dans
   `script/todo/README.md`
+- **Sonde d'appel** (TODO › Execute › Mobile › [7]) :
+  `./mobile/compile_and_run.sh --bench --call-probe` construit l'APK du banc
+  avec la sonde, depuis le dépôt de l'app ou un de ses worktrees qui la porte
+  (`MOBILE_APP_DIR`)
 - **Compilation native, protoc et flatc hôtes** : le manifeste fige
   sentencepiece `v0.2.3` et whisper.cpp `v1.9.6`. sentencepiece `v0.2.3`
   récupère protobuf et flatbuffers et exige un `protoc` et un `flatc`

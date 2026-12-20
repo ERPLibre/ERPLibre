@@ -10,7 +10,9 @@ obtenue retenue dans `private/mobile/adb.json` ; les journaux du
 téléphone, lus par USB ou par Wi-Fi, filtrés sur le Stream Deck ou sur
 l'application ERPLibre Home, et copiés au fil de l'eau dans
 `private/mobile/` sur demande ; la compilation de l'application, la même
-que TODO › Run › Mobile, qui y choisit l'appareil où installer l'APK ; les
+que TODO › Run › Mobile, qui y choisit l'appareil où installer l'APK, et
+celle de l'APK du banc avec la sonde d'appel, depuis le dépôt de
+l'application ou un de ses worktrees qui la porte ; les
 tests uiautomator de l'application, lancés depuis le PC sur le téléphone
 choisi après avoir dit ce que chaque scénario écrit, sur un serveur ou sur
 le téléphone, et leur configuration écrite dans `private/mobile/`, ses
@@ -62,6 +64,7 @@ from script.todo import (
     mobile_adb,
     mobile_bench,
     mobile_bench_phone,
+    mobile_call_probe,
     mobile_emulator,
     mobile_gradle,
     mobile_uia,
@@ -214,6 +217,7 @@ class MobileMenuMixin:
             },
             {"section": t("Mobile app")},
             {"prompt_description": t("Mobile - Compile and run software")},
+            {"prompt_description": t("Mobile - Compile the call probe (bench)")},
             {"section": t("uiautomator tests")},
             {
                 "prompt_description": t(
@@ -298,56 +302,58 @@ class MobileMenuMixin:
             elif status == "6":
                 self._mobile_compile_and_run()
             elif status == "7":
-                self._mobile_uia_history()
+                self._mobile_call_probe_build()
             elif status == "8":
-                self._mobile_uia_create_and_sync()
+                self._mobile_uia_history()
             elif status == "9":
-                self._mobile_uia_stars()
+                self._mobile_uia_create_and_sync()
             elif status == "10":
-                self._mobile_uia_chat()
+                self._mobile_uia_stars()
             elif status == "11":
-                self._mobile_uia_bench()
+                self._mobile_uia_chat()
             elif status == "12":
-                self._mobile_uia_all()
+                self._mobile_uia_bench()
             elif status == "13":
-                self._mobile_uia_semi_auto()
+                self._mobile_uia_all()
             elif status == "14":
-                self._mobile_uia_configure()
+                self._mobile_uia_semi_auto()
             elif status == "15":
-                self._mobile_uia_list()
+                self._mobile_uia_configure()
             elif status == "16":
-                self._mobile_gradle_warnings()
+                self._mobile_uia_list()
             elif status == "17":
-                self._mobile_bench_tui()
+                self._mobile_gradle_warnings()
             elif status == "18":
-                self._mobile_emulators_status()
+                self._mobile_bench_tui()
             elif status == "19":
-                self._mobile_emulator_start()
+                self._mobile_emulators_status()
             elif status == "20":
-                self._mobile_emulator_stop()
+                self._mobile_emulator_start()
             elif status == "21":
-                self._mobile_emulator_restart()
+                self._mobile_emulator_stop()
             elif status == "22":
-                self._mobile_emulators_stop_all()
+                self._mobile_emulator_restart()
             elif status == "23":
-                self._mobile_emulator_create()
+                self._mobile_emulators_stop_all()
             elif status == "24":
-                self._mobile_emulator_download_image()
+                self._mobile_emulator_create()
             elif status == "25":
-                self._mobile_emulator_delete()
+                self._mobile_emulator_download_image()
             elif status == "26":
-                self._mobile_emulator_wipe()
+                self._mobile_emulator_delete()
             elif status == "27":
-                self._mobile_emulator_install_app()
+                self._mobile_emulator_wipe()
             elif status == "28":
-                self._mobile_emulator_launch_app()
+                self._mobile_emulator_install_app()
             elif status == "29":
-                self._mobile_emulator_screenshot()
+                self._mobile_emulator_launch_app()
             elif status == "30":
-                self._mobile_emulator_webview()
+                self._mobile_emulator_screenshot()
             elif status == "31":
-                self._mobile_emulator_snapshots()
+                self._mobile_emulator_webview()
             elif status == "32":
+                self._mobile_emulator_snapshots()
+            elif status == "33":
                 self._mobile_emulator_simulate()
             else:
                 print(t("Command not found !"))
@@ -1971,7 +1977,7 @@ class MobileMenuMixin:
                 return appareils[numero - 1]
         return None
 
-    def _ask_mobile_build_target(self):
+    def _ask_mobile_build_target(self, serial_required=False):
         """L'appareil où la compilation installe l'APK : rend (série ou
         None, poursuivre).
 
@@ -1988,9 +1994,19 @@ class MobileMenuMixin:
         téléphones dès qu'une entrée de `adb devices` ne répond pas. Sans
         adb, la compilation part sans série et Capacitor choisit. Sans appareil
         prêt, chaque appareil vu est affiché avec le geste qui le rend prêt,
-        et la compilation ne part sans série que sur un oui."""
+        et la compilation ne part sans série que sur un oui.
+
+        serial_required sert la compilation qui installe toujours par
+        gradle puis `adb install`, sans le menu de Capacitor : sans adb ou
+        sans appareil prêt, elle ne part pas (None, False), au lieu d'une
+        compilation entière suivie d'un échec d'adb."""
         adb = mobile_adb.adb_path()
         if not adb:
+            if serial_required:
+                print(
+                    f"  {t('adb is not installed: this APK is installed by adb, nothing is built.')}"
+                )
+                return None, False
             print(
                 f"  {t('adb is not installed: Capacitor will choose the target itself.')}"
             )
@@ -2019,6 +2035,11 @@ class MobileMenuMixin:
             print(
                 f"  {t('No device found. Check the cable carries data (some only charge), that USB debugging is enabled in the Developer options, and that the phone is unlocked.')}"
             )
+        if serial_required:
+            print(
+                f"  {t('This APK is installed by adb on a ready device: nothing is built.')}"
+            )
+            return None, False
         if self._is_yes(
             input(
                 t(
@@ -2305,6 +2326,95 @@ class MobileMenuMixin:
             print(f"  ⚠ {message.format(path=mobile_uia.APP_MOBILE)}")
             return
         self.callback_make_mobile_home({})
+
+    def _mobile_call_probe_build(self):
+        """L'APK du banc avec la sonde d'appel : `compile_and_run.sh --bench
+        --call-probe`, sans dépôt ni racine du workspace dans l'APK, whisper
+        compris.
+
+        Seuls les dépôts de l'application qui portent la sonde sont proposés
+        (mobile_call_probe.candidates) : un dépôt sans elle donnerait un APK
+        du banc ordinaire, sans erreur. L'appareil se choisit ensuite comme
+        pour la compilation ordinaire (_ask_mobile_build_target), mais une
+        série est exigée : --call-probe installe toujours par `adb install`,
+        sans le menu des cibles de Capacitor. Rend le code de la
+        compilation, None quand elle ne part pas."""
+        if not mobile_uia.app_dir(RACINE).is_dir():
+            message = t("The mobile app is not cloned: {path} is missing.")
+            print(f"  ⚠ {message.format(path=mobile_uia.APP_MOBILE)}")
+            return None
+        racine = os.path.realpath(RACINE)
+        depots = mobile_call_probe.candidates(
+            mobile_call_probe.worktree_porcelain(mobile_uia.app_dir(RACINE)),
+            racine,
+            lambda chemin: os.path.isdir(os.path.join(racine, chemin)),
+        )
+        if not depots:
+            print(
+                f"  {t('No checkout of the mobile app carries the call probe: it lives on dev/mobile_call_probe until it is merged.')}"
+            )
+            return None
+        depot = self._mobile_call_probe_choose(depots)
+        if depot is None:
+            print(t("Build cancelled."))
+            return None
+        cible, poursuivre = self._ask_mobile_build_target(serial_required=True)
+        if not poursuivre:
+            return None
+        print(
+            t(
+                "Building the bench APK with the call probe: cleartext HTTP,"
+                " trust in the user CAs and the probe, off until switched on."
+            )
+        )
+        code = self.execute.exec_command_live(
+            mobile_call_probe.build_command(depot.path, cible),
+            source_erplibre=False,
+        )
+        if code == 0:
+            print(
+                t(
+                    "To switch the probe on: Options › About & maintenance ›"
+                    " Call probe (bench), in developer mode; it takes effect"
+                    " at the next app start."
+                )
+            )
+        return code
+
+    @staticmethod
+    def _mobile_call_probe_label(depot):
+        """« chemin (branche) », la tête détachée ou « hors git » à la
+        place de la branche."""
+        if depot.branch:
+            etat = depot.branch
+        elif depot.head:
+            etat = t("detached at {head}").format(head=depot.head[:12])
+        else:
+            etat = t("outside git")
+        return f"{depot.path} ({etat})"
+
+    def _mobile_call_probe_choose(self, depots):
+        """Le dépôt choisi parmi `depots`, par son numéro ; 0 rend None.
+        Entrée prend le dépôt principal quand il est parmi eux, et repose la
+        question sinon, comme une réponse hors liste."""
+        print(t("App checkouts that carry the call probe:"))
+        for i, depot in enumerate(depots, 1):
+            print(f"  [{i}] {self._mobile_call_probe_label(depot)}")
+        defaut = "1" if depots[0].main else ""
+        if defaut:
+            invite = t("Checkout number, Enter for {number}, 0 to cancel: ")
+            invite = invite.format(number=defaut)
+        else:
+            invite = t("Checkout number, 0 to cancel: ")
+        while True:
+            reponse = input(invite).strip() or defaut
+            if reponse == "0":
+                return None
+            if reponse.isascii() and reponse.isdigit():
+                numero = int(reponse)
+                if 1 <= numero <= len(depots):
+                    return depots[numero - 1]
+            print(t("Unknown choice: {choice}").format(choice=reponse))
 
     def _mobile_uia_run_py(self):
         """Le chemin de run.py, ou None après avoir dit qu'il manque."""
