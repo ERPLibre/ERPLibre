@@ -33,8 +33,8 @@ make config_gen_all
 ```
 
 <!-- [en] -->
-Never run `./script/git/clean_repo_manifest.sh` nor `make repo_clear_all` to update: they `rm -rf` every `odoo1*/`
-tree, `image_db/`, `script/OCA*` and the cloned documentation. With them go `odoo<V>/addons/addons`, the repositories of
+Never run `./script/git/clean_repo_manifest.sh` nor `make repo_clear_all` to update: they `rm -rf` every `odoo<V>/`
+tree (Odoo 8 and 9 included), `image_db/`, `script/OCA*` and the cloned documentation. With them go `odoo<V>/addons/addons`, the repositories of
 a private manifest, every commit not pushed and every backup dropped in `image_db/`.
 
 ## Update the forks from their upstream
@@ -43,7 +43,7 @@ a private manifest, every commit not pushed and every backup dropped in `image_d
 
 <!-- [fr] -->
 N'utilisez jamais `./script/git/clean_repo_manifest.sh` ni `make repo_clear_all` pour mettre à jour : ils font un
-`rm -rf` de chaque arbre `odoo1*/`, d'`image_db/`, de `script/OCA*` et de la documentation clonée. Avec eux partent
+`rm -rf` de chaque arbre `odoo<V>/` (Odoo 8 et 9 compris), d'`image_db/`, de `script/OCA*` et de la documentation clonée. Avec eux partent
 `odoo<V>/addons/addons`, les dépôts d'un manifeste privé, chaque commit non poussé et chaque sauvegarde déposée dans
 `image_db/`.
 

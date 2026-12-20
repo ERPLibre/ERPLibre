@@ -16,8 +16,8 @@ make repo_configure_all FREEZE=1       # mode 'frozen'; 'branches': make repo_co
 make config_gen_all
 ```
 
-Never run `./script/git/clean_repo_manifest.sh` nor `make repo_clear_all` to update: they `rm -rf` every `odoo1*/`
-tree, `image_db/`, `script/OCA*` and the cloned documentation. With them go `odoo<V>/addons/addons`, the repositories of
+Never run `./script/git/clean_repo_manifest.sh` nor `make repo_clear_all` to update: they `rm -rf` every `odoo<V>/`
+tree (Odoo 8 and 9 included), `image_db/`, `script/OCA*` and the cloned documentation. With them go `odoo<V>/addons/addons`, the repositories of
 a private manifest, every commit not pushed and every backup dropped in `image_db/`.
 
 ## Update the forks from their upstream

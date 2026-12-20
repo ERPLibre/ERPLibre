@@ -17,7 +17,7 @@ make config_gen_all
 ```
 
 N'utilisez jamais `./script/git/clean_repo_manifest.sh` ni `make repo_clear_all` pour mettre à jour : ils font un
-`rm -rf` de chaque arbre `odoo1*/`, d'`image_db/`, de `script/OCA*` et de la documentation clonée. Avec eux partent
+`rm -rf` de chaque arbre `odoo<V>/` (Odoo 8 et 9 compris), d'`image_db/`, de `script/OCA*` et de la documentation clonée. Avec eux partent
 `odoo<V>/addons/addons`, les dépôts d'un manifeste privé, chaque commit non poussé et chaque sauvegarde déposée dans
 `image_db/`.
 

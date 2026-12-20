@@ -97,6 +97,10 @@ ou, d'un coup : `make db_restore_prod_client BACKUP=<chemin> [DB=<base>]`.
 - `--neutralize` : la neutralisation d'Odoo (actions planifiées, serveurs de
   courriel sortant, fournisseurs de paiement), Odoo 16 et suivants
   seulement.
+- `script/database/db_archive_outbound.py -d <base>` liste, puis `--apply`
+  archive, les serveurs de courriel entrant et sortant, les sauvegardes
+  planifiées et les fournisseurs de paiement, par odoo shell et sans
+  installer de module, d'Odoo 8 à 19 : la voie d'une copie d'avant 16.
 - `update_prod_to_dev.sh` installe puis désinstalle `user_test`,
   `disable_mail_server`, `disable_payment_provider`, et
   `disable_auto_backup` quand `auto_backup` est installé. Ces modules
@@ -128,6 +132,12 @@ Odoo - Migration Database. L'état se lit sans rien changer :
 
 Les listes propres à une base vont sous `private/odoo/migration/<base>/`,
 ignoré par git. Détail : `script/odoo/migration/README.md`.
+
+Une migration peut tourner sur la grappe PostgreSQL 16 de l'outil (port
+5433, `private/postgresql/16`), choisie dans TODO › Configuration ›
+PostgreSQL de la migration. Avant un `psql` ou un `pg_dump` sur une de ses
+bases : `eval "$(.venv.erplibre/bin/python script/database/migration_cluster.py env)"`.
+Détail : `script/database/README.md`.
 
 ## Documentation
 
