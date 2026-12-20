@@ -5,7 +5,7 @@
 
 La cible se choisit par ce qu'elle EST, et non par un nombre de niveaux :
 depuis le processus qui écoute, on remonte tant que l'ancêtre fait partie
-de l'exécution d'Odoo — odoo-bin, odoo_bin.sh, run.sh — et l'on s'arrête
+de l'exécution d'Odoo — odoo-bin, openerp-server, odoo_bin.sh, run.sh — et l'on s'arrête
 au premier inconnu. Un nombre de niveaux ne sait pas ce qu'il désigne :
 selon la façon dont Odoo a été lancé, deux niveaux plus haut se trouvent un
 shell interactif, un terminal, un IDE, une VM, ou systemd pour un Odoo
@@ -32,11 +32,11 @@ import time
 import psutil
 
 # Les programmes qui forment l'exécution d'Odoo : odoo-bin, le script
-# console « odoo » (aussi le module de « python -m odoo »), et les deux
-# scripts qui les enveloppent. Comparés au NOM du programme exécuté (voir
+# console « odoo » (aussi le module de « python -m odoo »), openerp-server,
+# le lanceur d'Odoo 8 et 9, et les deux scripts qui les enveloppent. Comparés au NOM du programme exécuté (voir
 # `executed_program`), pour reconnaître « ./run.sh » comme « /chemin/run.sh »
 # ou « bash run.sh ».
-ODOO_EXECUTION_NAMES = {"odoo-bin", "odoo", "odoo_bin.sh", "run.sh"}
+ODOO_EXECUTION_NAMES = {"odoo-bin", "odoo", "openerp-server", "odoo_bin.sh", "run.sh"}
 
 # Les interpréteurs et lanceurs qui exécutent le programme nommé après leurs
 # options : le programme est alors le premier argument qui n'est pas une
@@ -379,8 +379,8 @@ def ask_target(chain, default):
 def main():
     ap = argparse.ArgumentParser(
         description="Free a TCP port by stopping the Odoo execution that"
-        " listens on it: the highest recognized odoo-bin, odoo_bin.sh or"
-        " run.sh above the listener, with all its children."
+        " listens on it: the highest recognized odoo-bin, openerp-server,"
+        " odoo_bin.sh or run.sh above the listener, with all its children."
     )
     ap.add_argument("port", type=int, help="TCP port (1-65535)")
     ap.add_argument(
@@ -470,7 +470,8 @@ def main():
         if not recognized:
             print(
                 "Warning: the target is not recognized as an Odoo"
-                " execution (odoo-bin, odoo, odoo_bin.sh, run.sh)."
+                " execution (odoo-bin, odoo, openerp-server, odoo_bin.sh,"
+                " run.sh)."
             )
             if args.automatic:
                 print("Refused in --automatic mode: confirm it by hand.")
