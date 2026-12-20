@@ -8263,6 +8263,7 @@ class TODO(
         # le WebView lit src/ sur le serveur Vite et non dans l'APK.
         sources = manifeste_reduit = None
         avec_erplibre = True
+        do_lan_cleartext = False
         if do_livereload:
             # Le WebView charge src/ depuis le serveur Vite : le script de
             # livereload ne connait pas --lan-cleartext.
@@ -8297,7 +8298,12 @@ class TODO(
                 commande += " --lan-cleartext"
         # L'appareil se choisit après les questions, juste avant la
         # compilation : adb voit alors un téléphone branché entre-temps.
-        cible, poursuivre = self._ask_mobile_build_target()
+        # Sous --lan-cleartext, compile_and_run.sh installe par gradle puis
+        # `adb install`, sans le menu de Capacitor : sans adb ou sans
+        # appareil prêt, rien ne se construit.
+        cible, poursuivre = self._ask_mobile_build_target(
+            serial_required=do_lan_cleartext
+        )
         if not poursuivre:
             return
         env_prefix = mobile_build.env_prefix(

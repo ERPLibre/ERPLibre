@@ -723,6 +723,39 @@ class LaCommandeDuMenu(unittest.TestCase):
         )
         self.assertIn("No device found.", sortie)
 
+    def test_cleartext_without_adb_builds_nothing(self):
+        """Sous --lan-cleartext, adb installe l'APK : sans adb, rien ne se
+        construit, et Capacitor n'est pas annoncé comme recours."""
+        commande, entree, sortie = self._lancer(["", "1", "y"])
+        self.assertIsNone(commande)
+        self.assertEqual(3, entree.call_count)
+        self.assertIn("this APK is installed by adb, nothing is built", sortie)
+        self.assertNotIn("Capacitor", sortie)
+
+    def test_cleartext_without_a_ready_device_builds_nothing(self):
+        """Sous --lan-cleartext, aucun appareil prêt : rien ne se construit,
+        et la question qui renvoie au menu de Capacitor n'est pas posée."""
+        non_autorise = mobile_adb.Appareil(SERIE_USB, "unauthorized", "usb")
+        for appareils in ([], [non_autorise]):
+            with self.subTest(appareils=appareils):
+                commande, entree, sortie = self._lancer(
+                    ["", "1", "y"], ADB, appareils
+                )
+                self.assertIsNone(commande)
+                self.assertEqual(3, entree.call_count)
+                self.assertIn("on a ready device: nothing is built", sortie)
+                self.assertNotIn("Capacitor", sortie)
+
+    def test_cleartext_with_a_ready_device_installs_on_it(self):
+        commande, _, _ = self._lancer(["", "1", "y"], ADB, [TELEPHONE_USB])
+        self.assertTrue(
+            commande.endswith(
+                f" CAP_TARGET={SERIE_USB}"
+                " ./mobile/compile_and_run.sh --lan-cleartext"
+            ),
+            commande,
+        )
+
     def test_livereload_gets_the_target(self):
         # Personnalisation avec livereload, puis Entrée au choix de
         # l'appareil.
