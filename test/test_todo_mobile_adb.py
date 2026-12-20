@@ -24,6 +24,9 @@ Ce que ces tests gardent :
   souvenir illisible se lit vide, et le pas de reconnexion suit l'ordre :
   adresse listée, reconnexion, tcpip par le câble, mDNS, perdu ;
 - les filtres de logcat, le chemin et les droits de la copie du journal ;
+  `logcat -d` rend la sortie standard seule, `am start` juge son texte,
+  qui sort en 0 sur une activité inconnue, et l'heure du téléphone se lit
+  en millisecondes, None sur un échec ;
 - le flux s'arrête sur Ctrl+C sans lever, la copie tient ce qui a été lu ;
 - chaque entrée du menu dit comment installer adb quand il manque ;
 - la configuration Wi-Fi, l'appairage et les journaux enchaînent les bonnes
@@ -515,6 +518,69 @@ class LeJournal(unittest.TestCase):
                 USB, adb=ADB, run=run, paquet="org.example.renamed"
             ),
         )
+
+    def test_logcat_dump_reads_stdout_only(self):
+        run = FauxRun(
+            {f"-s {USB} logcat -d": (0, "ligne 1\nligne 2\n", "avis\n")}
+        )
+        self.assertEqual(
+            (True, "ligne 1\nligne 2\n"),
+            mobile_adb.logcat_dump(USB, adb=ADB, run=run),
+        )
+        run = FauxRun({f"-s {USB} logcat -d": (1, "")})
+        self.assertFalse(mobile_adb.logcat_dump(USB, adb=ADB, run=run)[0])
+
+    def test_device_time_is_in_milliseconds(self):
+        cle = f"-s {USB} shell date +%s"
+        for reponse, attendu in (
+            ((0, "1700000000\n", "avis\n"), 1700000000000),
+            ((1, ""), None),
+            ((0, "date: bad format\n"), None),
+        ):
+            with self.subTest(reponse=reponse):
+                run = FauxRun({cle: reponse})
+                self.assertEqual(
+                    attendu, mobile_adb.device_time_ms(USB, adb=ADB, run=run)
+                )
+
+    def test_am_start_judges_the_text(self):
+        cle = (
+            f"-s {USB} shell am start -n org.example.app/.MainActivity"
+            " --es spike_join 4"
+        )
+        for sortie, attendu in (
+            ("Starting: Intent { cmp=org.example.app/.MainActivity }\n", True),
+            (
+                "Starting: Intent { cmp=org.example.app/.MainActivity }\n"
+                "Error type 3\nError: Activity class does not exist.\n",
+                False,
+            ),
+            ("", False),
+        ):
+            with self.subTest(sortie=sortie):
+                run = FauxRun({cle: (0, sortie)})
+                ok, _ = mobile_adb.am_start(
+                    USB,
+                    "org.example.app/.MainActivity",
+                    [("spike_join", "4")],
+                    adb=ADB,
+                    run=run,
+                )
+                self.assertEqual(attendu, ok)
+
+    def test_force_stop_judges_code_and_text(self):
+        cle = f"-s {USB} shell am force-stop org.example.app"
+        for reponse, attendu in (
+            ((0, ""), (True, "")),
+            ((1, "", "error: device offline\n"), (False, "error: device offline")),
+            ((0, "Error: unknown command\n"), (False, "Error: unknown command")),
+        ):
+            with self.subTest(reponse=reponse):
+                run = FauxRun({cle: reponse})
+                self.assertEqual(
+                    attendu,
+                    mobile_adb.force_stop(USB, "org.example.app", adb=ADB, run=run),
+                )
 
     def test_app_package_reads_the_application_id(self):
         """rename_android.sh réécrit applicationId dans build.gradle : le
@@ -1275,7 +1341,7 @@ class MenuMobile(unittest.TestCase):
     def test_the_menu_dispatches_and_returns_false(self):
         with (
             mock.patch.object(
-                mobile_menu.click, "prompt", side_effect=["1", "33", "0"]
+                mobile_menu.click, "prompt", side_effect=["1", "34", "0"]
             ),
             mock.patch.object(TODO, "_menu_header", return_value=""),
             mock.patch.object(TODO, "_mobile_devices") as appareils,

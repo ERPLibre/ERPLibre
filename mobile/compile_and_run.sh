@@ -109,13 +109,28 @@
 #   MOBILE_APP_DIR=<app worktree> BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1 \
 #       BUNDLE_SKIP_WHISPER=1 CAP_TARGET=<serial> ./mobile/compile_and_run.sh --bench
 #
+# ── 9. Call probe ────────────────────────────────────────────────────────
+# --call-probe adds the phase 0 call probe of the app: the web build runs
+# with CALL_SPIKE=1 (vite.config.ts) and gradle gets the property callSpike
+# (android/app/build.gradle). Like --lan-cleartext, it builds through
+# gradle and installs through adb: `npx cap run android` passes no property
+# to gradle. It combines with --bench, its usual use, and with
+# --lan-cleartext. The probe stays off in the APK until it is switched on
+# in the app (Options › À propos & maintenance › Sonde d'appel (banc),
+# developer mode). An app checkout that reads neither builds without it.
+#
+#   MOBILE_APP_DIR=<app checkout with the probe> BUNDLE_SKIP_REPOS=1 \
+#       BUNDLE_SKIP_ERPLIBRE=1 CAP_TARGET=<serial> \
+#       ./mobile/compile_and_run.sh --bench --call-probe
+#
 # ── Progress markers ─────────────────────────────────────────────────────
 # Before each step the script prints one line "==> [n/4] <step>", n from 1
 # to 4: the web bundle (npm, vite and the bundle verifier), the Capacitor
 # sync, the Gradle build, the adb install. The bench TUI reads them to show
 # the step in progress; their "==> [n/4]" form stays as it is. Without
-# CAP_TARGET or --lan-cleartext, `npx cap run android` builds and installs
-# in one go: step 3 covers both and step 4 never prints.
+# CAP_TARGET, --lan-cleartext, --bench or --call-probe, `npx cap run
+# android` builds and installs in one go: step 3 covers both and step 4
+# never prints.
 #
 # ── Install refusal ──────────────────────────────────────────────────────
 # Through adb, the install is `install -r`, which keeps the app's data.
@@ -164,11 +179,18 @@ fi
 # plus la propriete gradle trustUserCa, qui fait accepter a l'APK les
 # autorites que l'utilisateur installe sur l'appareil (section 7 de
 # l'en-tete).
+#
+# `--call-probe` ajoute la sonde d'appel de l'application : la compilation
+# web tourne sous CALL_SPIKE=1 et gradle recoit la propriete callSpike
+# (section 9 de l'en-tete). Elle passe par gradle et adb, comme
+# `--lan-cleartext`, et se combine avec les deux autres options.
 LAN_CLEARTEXT=""
 TRUST_USER_CA=""
+CALL_PROBE=""
 for argument in "$@"; do
   case "$argument" in
     --lan-cleartext) LAN_CLEARTEXT="oui" ;;
+    --call-probe) CALL_PROBE="oui" ;;
     --bench)
       LAN_CLEARTEXT="oui"
       TRUST_USER_CA="oui"
@@ -191,7 +213,12 @@ echo "Application : $(pwd) ($(git rev-parse --abbrev-ref HEAD 2>/dev/null || ech
 
 echo "==> [1/4] web bundle (npm install, npm run build)"
 npm install
-npm run build || exit 1
+# CALL_SPIKE ne vaut que pour la compilation web, qui seule le lit.
+if [[ -n "${CALL_PROBE}" ]]; then
+  CALL_SPIKE=1 npm run build || exit 1
+else
+  npm run build || exit 1
+fi
 
 # Le transfert des dépôts du manifeste DANS l'application est ce qui fait
 # l'intérêt de son navigateur de code hors ligne, et il peut être vide sans que
@@ -224,12 +251,13 @@ fi
 echo "==> [2/4] Capacitor sync"
 npx cap sync || exit 1
 
-# Sans --lan-cleartext ni CAP_TARGET, `cap run` construit, installe et
-# lance, après avoir montré son menu des cibles. Sinon gradle construit et
-# adb pose puis ouvre l'application comme `cap run` l'aurait fait : `cap
-# run` ne sait pas passer une propriété à gradle, et son déployeur ne voit
-# pas toujours l'appareil que CAP_TARGET désigne (section 6 de l'en-tête).
-if [[ -z "${LAN_CLEARTEXT}" && -z "${CAP_TARGET:-}" ]]; then
+# Sans --lan-cleartext, --call-probe ni CAP_TARGET, `cap run` construit,
+# installe et lance, après avoir montré son menu des cibles. Sinon gradle
+# construit et adb pose puis ouvre l'application comme `cap run` l'aurait
+# fait : `cap run` ne sait pas passer une propriété à gradle, et son
+# déployeur ne voit pas toujours l'appareil que CAP_TARGET désigne
+# (section 6 de l'en-tête).
+if [[ -z "${LAN_CLEARTEXT}" && -z "${CALL_PROBE}" && -z "${CAP_TARGET:-}" ]]; then
   echo "==> [3/4] npx cap run android (Gradle build, install)"
   npx cap run android || exit 1
 else
@@ -248,6 +276,12 @@ else
     echo "  de certification que l'utilisateur installe sur l'appareil."
     echo
     GRADLE_ARGS+=(-PtrustUserCa)
+  fi
+  if [[ -n "${CALL_PROBE}" ]]; then
+    echo "  APK avec la sonde d'appel (-PcallSpike, CALL_SPIKE=1) : elle"
+    echo "  reste éteinte jusqu'à ce qu'on l'allume dans l'application."
+    echo
+    GRADLE_ARGS+=(-PcallSpike)
   fi
   echo "==> [3/4] Gradle ${GRADLE_ARGS[0]}"
   (cd android && ./gradlew "${GRADLE_ARGS[@]}") || exit 1

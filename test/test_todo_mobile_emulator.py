@@ -651,7 +651,7 @@ class LesFormats(unittest.TestCase):
 
 
 class LeMenu(unittest.TestCase):
-    """[18] État des émulateurs, joué sur un TODO sans __init__."""
+    """[19] État des émulateurs, joué sur un TODO sans __init__."""
 
     def setUp(self):
         pile = contextlib.ExitStack()
@@ -1206,7 +1206,7 @@ class LArret(unittest.TestCase):
 
 
 class LeMenuDemarrerArreter(unittest.TestCase):
-    """[19]-[22] du menu Mobile, joués sur un TODO sans __init__."""
+    """[20]-[23] du menu Mobile, joués sur un TODO sans __init__."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1954,7 +1954,7 @@ class LaNavigation(unittest.TestCase):
 
 
 class LeMenuGererLesAvd(unittest.TestCase):
-    """[23]-[26] du menu Mobile, joués sur un TODO sans __init__ : SDK,
+    """[24]-[27] du menu Mobile, joués sur un TODO sans __init__ : SDK,
     dossier des AVD et cache de sdkmanager dans un dossier temporaire,
     avdmanager, sdkmanager, l'émulateur et adb doublés."""
 
@@ -2590,7 +2590,7 @@ class LApplication(unittest.TestCase):
 
 
 class LeMenuApplication(unittest.TestCase):
-    """[27]-[30] du menu Mobile, joués sur un TODO sans __init__ : l'APK
+    """[28]-[31] du menu Mobile, joués sur un TODO sans __init__ : l'APK
     dans un dossier temporaire, adb et l'installation doublés."""
 
     def setUp(self):
@@ -3105,7 +3105,7 @@ class LaSimulation(unittest.TestCase):
 
 
 class LeMenuInstantanesSimulation(unittest.TestCase):
-    """[31]-[32] du menu Mobile, joués sur un TODO sans __init__ : la
+    """[32]-[33] du menu Mobile, joués sur un TODO sans __init__ : la
     console et le shell de l'émulateur doublés."""
 
     def setUp(self):

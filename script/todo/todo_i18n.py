@@ -34175,7 +34175,112 @@ TRANSLATIONS = {
         "fr": "Usages dépréciés situés : {count}, dans {files} fichier(s) :",
         "en": "Deprecated usages located: {count}, in {files} file(s):",
     },
-    # Banc d'essai mobile : l'entrée [16] du menu Mobile
+    # Mobile : l'APK du banc avec la sonde d'appel (mobile_call_probe)
+    "Mobile - Compile the call probe (bench)": {
+        "fr": "📞 Mobile - Compiler la sonde d'appel (banc)",
+        "en": "📞 Mobile - Compile the call probe (bench)",
+    },
+    "No checkout of the mobile app carries the call probe: it lives on dev/mobile_call_probe until it is merged.": {
+        "fr": "Aucun dépôt de l'application mobile ne porte la sonde d'appel : elle vit sur dev/mobile_call_probe jusqu'à sa fusion.",
+        "en": "No checkout of the mobile app carries the call probe: it lives on dev/mobile_call_probe until it is merged.",
+    },
+    "App checkouts that carry the call probe:": {
+        "fr": "Dépôts de l'application qui portent la sonde d'appel :",
+        "en": "App checkouts that carry the call probe:",
+    },
+    "detached at {head}": {
+        "fr": "détachée sur {head}",
+        "en": "detached at {head}",
+    },
+    "outside git": {
+        "fr": "hors git",
+        "en": "outside git",
+    },
+    "Checkout number, Enter for {number}, 0 to cancel: ": {
+        "fr": "Numéro du dépôt, Entrée pour {number}, 0 pour annuler : ",
+        "en": "Checkout number, Enter for {number}, 0 to cancel: ",
+    },
+    "Checkout number, 0 to cancel: ": {
+        "fr": "Numéro du dépôt, 0 pour annuler : ",
+        "en": "Checkout number, 0 to cancel: ",
+    },
+    "Building the bench APK with the call probe: cleartext HTTP, trust in the user CAs and the probe, off until switched on.": {
+        "fr": "Compilation de l'APK du banc avec la sonde d'appel : HTTP en clair, confiance aux autorités de l'utilisateur et la sonde, éteinte tant qu'on ne l'allume pas.",
+        "en": "Building the bench APK with the call probe: cleartext HTTP, trust in the user CAs and the probe, off until switched on.",
+    },
+    "To switch the probe on: Options › About & maintenance › Call probe (bench), in developer mode; it takes effect at the next app start.": {
+        "fr": "Pour allumer la sonde : Options › À propos & maintenance › Sonde d'appel (banc), en mode développeur ; elle prend effet au prochain démarrage de l'application.",
+        "en": "To switch the probe on: Options › About & maintenance › Call probe (bench), in developer mode; it takes effect at the next app start.",
+    },
+    "adb is not installed: this APK is installed by adb, nothing is built.": {
+        "fr": "adb n'est pas installé : cet APK s'installe par adb, rien n'est compilé.",
+        "en": "adb is not installed: this APK is installed by adb, nothing is built.",
+    },
+    "This APK is installed by adb on a ready device: nothing is built.": {
+        "fr": "Cet APK s'installe par adb sur un appareil prêt : rien n'est compilé.",
+        "en": "This APK is installed by adb on a ready device: nothing is built.",
+    },
+    "What to do with the call probe:": {
+        "fr": "Que faire de la sonde d'appel :",
+        "en": "What to do with the call probe:",
+    },
+    "Build and install the bench APK with the probe (default)": {
+        "fr": "Compiler et installer l'APK du banc avec la sonde (défaut)",
+        "en": "Build and install the bench APK with the probe (default)",
+    },
+    "Check that a bench launch is ignored": {
+        "fr": "Vérifier qu'un lancement du banc est ignoré",
+        "en": "Check that a bench launch is ignored",
+    },
+    "Action, Enter for 1, 0 to cancel: ": {
+        "fr": "Action, Entrée pour 1, 0 pour annuler : ",
+        "en": "Action, Enter for 1, 0 to cancel: ",
+    },
+    "Channel id for spike_join, Enter for {channel}, 0 to cancel: ": {
+        "fr": "Id du canal de spike_join, Entrée pour {channel}, 0 pour annuler : ",
+        "en": "Channel id for spike_join, Enter for {channel}, 0 to cancel: ",
+    },
+    "The app will be closed (am force-stop) to start cold; a call in progress on the phone would be cut off.": {
+        "fr": "L'appli va être fermée (am force-stop) pour partir d'un démarrage à froid ; un appel en cours sur le téléphone serait coupé.",
+        "en": "The app will be closed (am force-stop) to start cold; a call in progress on the phone would be cut off.",
+    },
+    "The app could not be stopped ({message}): nothing was launched.": {
+        "fr": "L'appli n'a pas pu être fermée ({message}) : rien n'a été lancé.",
+        "en": "The app could not be stopped ({message}): nothing was launched.",
+    },
+    "Launching {package} with spike_join={channel}, then reading the log for up to {seconds} s.": {
+        "fr": "Lancement de {package} avec spike_join={channel}, puis lecture du journal pendant {seconds} s au plus.",
+        "en": "Launching {package} with spike_join={channel}, then reading the log for up to {seconds} s.",
+    },
+    "The launch failed: {message}": {
+        "fr": "Le lancement a échoué : {message}",
+        "en": "The launch failed: {message}",
+    },
+    "✓ join_ignored ({reason}): the probe refused the launch, as expected.": {
+        "fr": "✓ join_ignored ({reason}) : la sonde a refusé le lancement, comme prévu.",
+        "en": "✓ join_ignored ({reason}): the probe refused the launch, as expected.",
+    },
+    "⚠ {event}: the probe accepted the launch, a debuggable build with the probe on; such a launch joins the call.": {
+        "fr": "⚠ {event} : la sonde a accepté le lancement, une compilation débogable avec la sonde allumée ; un tel lancement rejoint l'appel.",
+        "en": "⚠ {event}: the probe accepted the launch, a debuggable build with the probe on; such a launch joins the call.",
+    },
+    "⚠ join_refused ({reason}): the probe accepted the launch, a debuggable build with the probe on; only the page refused it, and with the bench account it joins the call.": {
+        "fr": "⚠ join_refused ({reason}) : la sonde a accepté le lancement, une compilation débogable avec la sonde allumée ; seule la page l'a refusé, et avec le compte du banc il rejoint l'appel.",
+        "en": "⚠ join_refused ({reason}): the probe accepted the launch, a debuggable build with the probe on; only the page refused it, and with the bench account it joins the call.",
+    },
+    "⚠ activity_create without join_ignored: the probe kept the launch, a debuggable build with the probe on; the page joins the call once it has started.": {
+        "fr": "⚠ activity_create sans join_ignored : la sonde a gardé le lancement, une compilation débogable avec la sonde allumée ; la page rejoint l'appel une fois démarrée.",
+        "en": "⚠ activity_create without join_ignored: the probe kept the launch, a debuggable build with the probe on; the page joins the call once it has started.",
+    },
+    "Nothing seen in {seconds} s: an APK without the probe, or the app did not start.": {
+        "fr": "Rien vu en {seconds} s : un APK sans la sonde, ou l'application n'a pas démarré.",
+        "en": "Nothing seen in {seconds} s: an APK without the probe, or the app did not start.",
+    },
+    "The log could not be cleared ({message}) nor the phone's time read: nothing was launched.": {
+        "fr": "Le journal n'a pu être vidé ({message}) ni l'heure du téléphone lue : rien n'a été lancé.",
+        "en": "The log could not be cleared ({message}) nor the phone's time read: nothing was launched.",
+    },
+    # Banc d'essai mobile : une entrée du menu Mobile
     "Test bench": {
         "fr": "Banc d'essai",
         "en": "Test bench",
@@ -34184,7 +34289,7 @@ TRANSLATIONS = {
         "fr": "🧪 Banc d'essai mobile (TUI)",
         "en": "🧪 Mobile test bench (TUI)",
     },
-    # Émulateurs : l'entrée [17] du menu Mobile (mobile_emulator)
+    # Émulateurs : l'état, dans le menu Mobile (mobile_emulator)
     "Emulator status": {
         "fr": "🖥️ État des émulateurs",
         "en": "🖥️ Emulator status",
@@ -34253,7 +34358,7 @@ TRANSLATIONS = {
         "fr": "Peu d'espace libre sous le SDK : une image système et les données d'un AVD prennent plusieurs Gio ; en libérer avant de créer ou de démarrer un émulateur.",
         "en": "Little free space under the SDK: a system image and the data of an AVD take several GiB; free some before creating or starting an emulator.",
     },
-    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile [19]-[22])
+    # Émulateurs : démarrer, arrêter, redémarrer (menu Mobile)
     "Start an emulator": {
         "fr": "▶️ Démarrer un émulateur",
         "en": "▶️ Start an emulator",
@@ -34458,7 +34563,7 @@ TRANSLATIONS = {
         "fr": "Retour au menu : {avd} est peut-être encore en train de s'arrêter.",
         "en": "Back to the menu: {avd} may still be stopping.",
     },
-    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile [23]-[26])
+    # Émulateurs : créer, télécharger une image, supprimer, effacer (menu Mobile)
     "Create an emulator": {
         "fr": "➕ Créer un émulateur",
         "en": "➕ Create an emulator",

@@ -581,6 +581,54 @@ def logcat_clear(serial, adb="adb", run=None):
     return code == 0, sortie.strip()
 
 
+def device_time_ms(serial, adb="adb", run=None):
+    """L'heure du téléphone, `date +%s`, en millisecondes depuis l'époque
+    et tronquée à la seconde, ou None quand adb échoue ou rend autre chose
+    qu'un entier."""
+    code, sortie = lancer(
+        adb, ["-s", serial, "shell", "date", "+%s"], run=run, erreurs=False
+    )
+    texte = sortie.strip()
+    if code != 0 or not (texte.isascii() and texte.isdigit()):
+        return None
+    return int(texte) * 1000
+
+
+def logcat_dump(serial, adb="adb", run=None):
+    """Le tampon du journal du téléphone, `logcat -d`, sortie standard
+    seule ; rend (succès, texte)."""
+    code, sortie = lancer(
+        adb, ["-s", serial, "logcat", "-d"], run=run, erreurs=False
+    )
+    return code == 0, sortie
+
+
+def force_stop(serial, package, adb="adb", run=None):
+    """`am force-stop package` : tue le processus de l'application et ce
+    qu'il tient en mémoire ; rend (succès, message).
+
+    `am force-stop` n'écrit rien quand il réussit, paquet absent compris :
+    le succès est un code 0 sans mot d'échec dans la sortie."""
+    code, sortie = lancer(
+        adb, ["-s", serial, "shell", "am", "force-stop", package], run=run
+    )
+    message = sortie.strip()
+    return code == 0 and not _RE_ECHEC.search(message), message
+
+
+def am_start(serial, component, extras=(), adb="adb", run=None):
+    """`am start -n component`, chaque couple (clé, valeur) de `extras`
+    passé en `--es` ; rend (succès, message).
+
+    `am` sort en 0 même quand l'activité n'existe pas : seul le texte
+    tranche, « Starting: » sans mot d'échec."""
+    args = ["-s", serial, "shell", "am", "start", "-n", component]
+    for cle, valeur in extras:
+        args += ["--es", cle, valeur]
+    code, sortie = lancer(adb, args, run=run)
+    return _resultat(code, sortie, "starting:")
+
+
 def private_dir(racine):
     """`<racine>/private/mobile`, créé au besoin et remis en 0700.
 
