@@ -189,10 +189,8 @@ class TestWhereItIsCalled(unittest.TestCase):
         appels = self.appels("repair_missing_foreign_keys")
         args = {a.args[0].id: a.lineno for a in appels}
         self.assertIn("database_name", args)
-        self.assertGreater(
-            args["database_name"],
-            self.ligne_du_texte("db_restore.py --database"),
-        )
+        (restauration,) = self.appels("restore_command")
+        self.assertGreater(args["database_name"], restauration.lineno)
         premiere = min(n.lineno for n in self.appels("update_all_addons"))
         self.assertLess(args["database_name"], premiere)
 

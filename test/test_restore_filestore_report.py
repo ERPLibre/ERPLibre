@@ -305,10 +305,14 @@ class TestPilotRecordsIntoTheProgression(unittest.TestCase):
             encoding="utf-8",
         ) as handle:
             src = handle.read()
-        debut = src.index("--ignore_cache{neutralize_arg}")
+        debut = src.index("self.restore_command(")
         fin = src.index("state_1_restore_database", debut)
-        self.assertIn("--filestore_json {filestore_json}", src[debut:fin])
         self.assertIn("self.record_restore_filestore(", src[debut:fin])
+        # Le chemin du contrôle va bien à db_restore.py.
+        from script.todo.todo_upgrade import TodoUpgrade
+
+        cmd = TodoUpgrade.restore_command("x_base", "/x/s.zip", "/x/f.json", False)
+        self.assertIn("--filestore_json /x/f.json", cmd)
 
 
 class TestReport(unittest.TestCase):
