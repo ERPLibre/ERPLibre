@@ -23,6 +23,7 @@ Ce que ces tests gardent :
 """
 
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,17 @@ def lignes(sortie: str) -> list[str]:
         for ligne in sortie.splitlines()
         if "[dry-run] " in ligne
     ]
+
+
+def nomme(commande: str, programme: str) -> bool:
+    """Vrai quand `commande` appelle `programme` : le nom comme mot entier,
+    chemin admis devant (« /usr/bin/sudo »), jamais au milieu d'un autre
+    mot. Les commandes affichées portent des fichiers temporaires à nom
+    aléatoire (XML du volume, image source) : une recherche de sous-chaîne
+    y trouverait « sudo » au hasard d'un nom tiré par tempfile."""
+    return (
+        re.search(rf"(?<![\w.-]){re.escape(programme)}(?![\w.-])", commande) is not None
+    )
 
 
 class AvecDepot(unittest.TestCase):
@@ -126,7 +138,7 @@ class LaPublication(AvecDepot):
             f"virsh -c {DQ.LIBVIRT_URI} vol-upload --pool iso s.iso {src.name}",
             vues[1],
         )
-        self.assertFalse(any("sudo" in c for c in vues), vues)
+        self.assertFalse(any(nomme(c, "sudo") for c in vues), vues)
 
     def test_root_mode_installs_with_sudo_and_nothing_else(self):
         depot = self.depot("/opt/ferme", False)
@@ -195,7 +207,9 @@ class LeDisqueDeTravail(AvecDepot):
             f"virsh -c {DQ.LIBVIRT_URI} vol-resize --pool default vm.qcow2 8G",
             vues[-1],
         )
-        self.assertFalse(any("sudo" in c or "qemu-img" in c for c in vues))
+        self.assertFalse(
+            any(nomme(c, "sudo") or nomme(c, "qemu-img") for c in vues), vues
+        )
 
     def test_an_image_outside_any_pool_is_prepared_by_the_user(self):
         """Convertie et agrandie chez l'utilisateur, puis téléversée : rien
@@ -214,7 +228,7 @@ class LeDisqueDeTravail(AvecDepot):
         etape = DQ.staging_dir() / "vm.qcow2.part"
         self.assertIn(f"qemu-img resize {etape} 8G", vues)
         self.assertTrue(any("vol-upload --pool default vm.qcow2" in c for c in vues))
-        self.assertFalse(any("sudo" in c for c in vues), vues)
+        self.assertFalse(any(nomme(c, "sudo") for c in vues), vues)
 
     def test_root_mode_keeps_qemu_img_under_sudo(self):
         depot = self.depot("/opt/ferme", False)
@@ -554,7 +568,10 @@ class UnePublicationInterrompue(unittest.TestCase):
                 depot=FauxDepot(),
             )
         message = str(fin.exception.code)
-        self.assertNotIn("sudo", message)
+        # Les chemins du message vivent sous le répertoire temporaire, dont
+        # le nom aléatoire peut contenir « sudo » : la recherche porte sur
+        # le reste du message.
+        self.assertNotIn("sudo", message.replace(str(self.tmp), ""))
         self.assertIn(str(DQ.staging_dir() / "img.qcow2"), message)
 
 

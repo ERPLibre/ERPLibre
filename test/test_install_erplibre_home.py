@@ -535,8 +535,12 @@ class LaFamille(Installateur):
 
     def test_without_extras_no_extra_package(self):
         fini = self.lancer("--dry-run", "--stream-deck")
-        self.assertNotIn("lz4", fini.stdout)
-        self.assertNotIn("keepassxc", fini.stdout)
+        # Le répertoire jetable du test est retiré de la sortie avant la
+        # recherche : son nom aléatoire, ou le TMPDIR qui le porte, peut
+        # contenir « lz4 » ou « keepassxc ».
+        sortie = fini.stdout.replace(str(self.tmp), "<TMP>")
+        self.assertNotIn("lz4", sortie)
+        self.assertNotIn("keepassxc", sortie)
 
 
 class LOffreDesExtras(Installateur):

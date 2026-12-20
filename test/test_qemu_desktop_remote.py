@@ -275,6 +275,15 @@ class _Invite:
         return self.log.read_text().splitlines()
 
 
+def _hors_invite(lignes, racine):
+    """Les lignes du journal, chaque chemin sous `racine` remplacé par
+    « <invite> ». Le dossier temporaire de l'invité porte un nom aléatoire,
+    sous un TMPDIR quelconque : une recherche de sous-chaîne y trouverait
+    aussi le mot cherché, et le test échouerait au hasard d'un nom de
+    répertoire."""
+    return [ligne.replace(str(racine), "<invite>") for ligne in lignes]
+
+
 def _indice(lignes, fragment):
     """Indice de la première ligne du journal qui contient `fragment`."""
     for i, ligne in enumerate(lignes):
@@ -545,7 +554,8 @@ class TestItRuns(unittest.TestCase):
             "dnf -y -x firewalld group install workstation-product-environment",
             log,
         )
-        self.assertFalse(any("xrdp" in ligne for ligne in log), log)
+        journal = _hors_invite(log, self._tmp.name)
+        self.assertFalse(any("xrdp" in ligne for ligne in journal), log)
         self.assertIn("RDP 3389 (GNOME Remote Desktop)", out)
         self.assertIn(t("password chosen at deployment"), out)
         self.assertTrue((self.vm.home / ".config/gnome-initial-setup-done").exists())
@@ -649,7 +659,8 @@ class TestItRuns(unittest.TestCase):
                 rc, out, log = vm.run(_cmd("gnome"), "fedora")
                 self.assertEqual(0, rc, out)
                 self._non_annonce(out)
-                self.assertFalse(any("xrdp" in ligne for ligne in log), log)
+                journal = _hors_invite(log, self._tmp.name)
+                self.assertFalse(any("xrdp" in ligne for ligne in journal), log)
 
     def test_an_inactive_daemon_is_not_announced(self):
         self.vm.stub("dnf")

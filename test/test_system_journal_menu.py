@@ -96,6 +96,15 @@ def json_entree(programme, pid, message, us=1_700_000_000_000_000):
     )
 
 
+def nomme(commande, mot):
+    """Vrai quand `commande` contient `mot` comme mot entier, chemin admis
+    devant (« /usr/bin/mkdir »), jamais collé à une lettre, un chiffre,
+    « _ », « . » ou « - ». Les commandes portent le dossier temporaire
+    aléatoire de « sudo install » : une recherche de sous-chaîne y
+    trouverait « mkdir » au hasard de son nom, et le test échouerait."""
+    return re.search(rf"(?<![\w.-]){re.escape(mot)}(?![\w.-])", commande) is not None
+
+
 def etat_journal(racine, **autres):
     etat = {
         "dossier": False,
@@ -1201,7 +1210,7 @@ class TestLaPersistance(Banc):
         # [1] plafond ; taille 1g ; lancer ? oui.
         self.lancer("_system_journal_persistance", ["1", "1g", "o"])
         lances = self.lances()
-        self.assertFalse([c for c in lances if "rm -f" in c or "mkdir" in c])
+        self.assertFalse([c for c in lances if nomme(c, "rm -f") or nomme(c, "mkdir")])
         self.assertTrue(any(sj.DROPIN_TAILLE in c and "install" in c for c in lances))
         self.assertEqual(
             lances[-2:],
@@ -1233,7 +1242,7 @@ class TestLaPersistance(Banc):
         # Plafond ? oui ; taille : Entrée (500M) ; lancer ? oui.
         self.lancer("_system_journal_persistance", ["o", "", "o"])
         lances = self.lances()
-        self.assertFalse([c for c in lances if "mkdir" in c])
+        self.assertFalse([c for c in lances if nomme(c, "mkdir")])
         self.assertTrue(any(sj.DROPIN_TAILLE in c and "install" in c for c in lances))
         self.assertEqual(
             lances[-2:],

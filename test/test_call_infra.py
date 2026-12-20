@@ -7720,6 +7720,14 @@ class OdooSandbox(unittest.TestCase):
     def path(self, host_path):
         return self.root + host_path
 
+    def sans_racine(self, script):
+        """Le texte de `script` sans la racine temporaire qu'il porte.
+
+        La racine vit sous TMPDIR, dans un répertoire au nom aléatoire : un
+        mot cherché comme sous-chaîne s'y trouverait aussi, et l'absence
+        d'un mot échouerait au hasard d'un nom de répertoire."""
+        return script.replace(self.root, "")
+
     @property
     def db(self):
         return self.path(ci.COTURN_DB)
@@ -8400,7 +8408,7 @@ class TestOdooCredentials(OdooSandbox):
     def test_no_ntfy_in_the_state_no_exempt(self):
         state = secret_state(ans=answers(services=frozenset({"coturn"})))
         script = self.add(state, exempt="198.51.100.20")
-        self.assertNotIn("ntfy", script)
+        self.assertNotIn("ntfy", self.sans_racine(script))
         added = ci.odoo_added_state(
             state, KEY_A, "secret", SECRET_A, None, "198.51.100.20", NOW
         )
@@ -14697,7 +14705,7 @@ class TestContainerOdoo(OdooSandbox):
         scripts.append(self.add(rotated, value=SECRET_C))
         for script in scripts:
             for word in ("compose", "kill", "restart", "install_coturn"):
-                self.assertNotIn(word, script)
+                self.assertNotIn(word, self.sans_racine(script))
         done = self.run_script(scripts[0])
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(self.calls("docker"), [])

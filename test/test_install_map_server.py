@@ -326,7 +326,11 @@ class TestRenderMartin(unittest.TestCase):
         self.assertIn("base_path: /cartes/tiles", fait.stdout)
         self.assertIn('"region": %s/region/region.pmtiles' % racine, fait.stdout)
         self.assertIn('"autre": %s/autre/autre.pmtiles' % racine, fait.stdout)
-        self.assertNotIn("neuve", fait.stdout)
+        # La racine temporaire est retirée avant la recherche : son nom
+        # aléatoire peut contenir « neuve », ce qui ferait échouer le test au
+        # hasard, alors que toute autre mention de la carte en construction,
+        # entrée ou chemin, reste refusée.
+        self.assertNotIn("neuve", fait.stdout.replace(racine, "<racine>"))
 
 
 class TestPublishPmtiles(unittest.TestCase):

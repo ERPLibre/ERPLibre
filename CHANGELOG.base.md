@@ -1102,6 +1102,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## Corrigé
 <!-- [en] -->
 
+- The unit suite no longer fails by chance on the name of a temporary directory: an assertion that a program or a word is absent searched text that also carries tempfile names, eight random characters, so `nft`, `sudo` or `crm` could turn up there, about once in eight thousand runs for the most exposed test. The checks in eleven test files remove the temporary root first or match the program as a whole word
 - `Assistant › IA › LLM › Known servers` finds the server in use by its identity, host, port, software and model, rather than by its number, which entries receive by rank: once an entry listed before it was deleted, the `in use` mark landed on another line and `/model` rewrote that neighbour in its place. Deleting an entry drops the server in use only when it is that entry
 - `Assistant › IA › LLM › Known servers › Add a server by hand` returns to the menu, saving nothing, on Ctrl+C while the server is being recognised or named: the interruption ended the whole TODO
 - Installing Claude Code, opencode or another harness from TODO writes `$HOME` rather than `~` in the PATH line it appends to the shell's startup file: a shell does not expand the tilde inside double quotes, so the line added a directory literally named `~` to the PATH, and the command stayed unreachable wherever the upstream installer did not write its own line
@@ -1332,6 +1333,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- [fr] -->
 
+- La suite unitaire n'échoue plus au hasard du nom d'un répertoire temporaire : une assertion d'absence d'un programme ou d'un mot cherchait dans un texte qui porte aussi des noms de tempfile, huit caractères aléatoires, si bien que `nft`, `sudo` ou `crm` pouvaient s'y trouver, environ une fois sur huit mille pour le test le plus exposé. Les contrôles de onze fichiers de test retirent d'abord la racine temporaire ou cherchent le programme comme mot entier
 - `Assistant › IA › LLM › Serveurs connus` retrouve le serveur en usage par son identité, hôte, port, logiciel et modèle, plutôt que par son numéro, que les fiches reçoivent par rang : dès qu'une fiche placée avant lui était supprimée, la marque `en usage` tombait sur une autre ligne et `/model` réécrivait cette voisine à sa place. Supprimer une fiche ne fait tomber le serveur en usage que si c'est cette fiche
 - `Assistant › IA › LLM › Serveurs connus › Ajouter un serveur à la main` revient au menu, sans rien enregistrer, sur un Ctrl+C pendant la reconnaissance du serveur ou la saisie de son nom : l'interruption terminait tout le TODO
 - Installer Claude Code, opencode ou un autre harnais depuis TODO écrit `$HOME` plutôt que `~` dans la ligne de PATH ajoutée au fichier de démarrage du shell : entre guillemets, un shell n'étend pas le tilde, si bien que la ligne ajoutait au PATH un répertoire littéralement nommé `~`, et la commande restait introuvable là où l'installateur amont n'écrivait pas sa propre ligne
