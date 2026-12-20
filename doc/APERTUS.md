@@ -474,7 +474,9 @@ the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over. Closing the full-screen
 view before the end is an interruption too: the step running goes to its end,
 no other one starts, and the resume screen picks up at the first step that did
-not finish.
+not finish. In the text view, Ctrl+C stops the step running and records the
+same interruption; Ctrl+C at the choice of view, before any step, leaves the
+install record as it was.
 
 ```text
 📍 TODO › Assistant › IA › Apertus › Resume

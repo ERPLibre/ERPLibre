@@ -5573,9 +5573,10 @@ class AssistantMenuMixin:
         etat = apt_state.lire(cle)
         modele = apt_state.resume(cle)
         if modele == "step %s/%s - failed":
+            # Un champ illisible se lit None, pas absent : `or` le ramène à 0.
             return t(modele) % (
-                etat.get("etape_faite", 0),
-                etat.get("etapes_total", 0),
+                etat.get("etape_faite") or 0,
+                etat.get("etapes_total") or 0,
             )
         if modele == "installed on %s":
             return t(modele) % (etat.get("fin", "") or "")[:10]
@@ -5932,7 +5933,8 @@ class AssistantMenuMixin:
         """TUI ou invites en ligne, demandé une fois puis mémorisé.
 
         La préférence répond pour l'utilisateur qui a tranché ; « ask » pose
-        la question à chaque installation.
+        la question à chaque installation. Rend None quand l'invite est
+        interrompue (Ctrl+C, fin de l'entrée).
         """
         from script.todo import todo_prefs
 
@@ -5943,7 +5945,12 @@ class AssistantMenuMixin:
         print(f"  [1] {t('TUI form')}")
         print(f"  [2] {t('Classic questions (line by line)')} *")
         print(f"  {t('(change the default in TODO > Configuration)')}")
-        return "tui" if input(t("Choice (1-2, default 2): ")).strip() == "1" else "cli"
+        try:
+            choix = input(t("Choice (1-2, default 2): ")).strip()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return None
+        return "tui" if choix == "1" else "cli"
 
     def _apertus_jouer(self, liste, cle, depart, moteur_cle):
         """Joue les étapes à partir de `depart`, et s'arrête à la première
@@ -5957,6 +5964,36 @@ class AssistantMenuMixin:
         pas : un moteur trop ancien répond 0 et annonce son numéro. La
         comparaison se fait donc sur sa sortie, avant que le modèle ne se
         télécharge.
+
+        Un Ctrl+C pendant une étape note l'étape interrompue au journal et
+        rend son rang, comme un écran plein fermé avant la fin : la reprise
+        se propose alors au lieu que l'interruption ferme tout le CLI.
+        """
+        try:
+            return self._apertus_jouer_etapes(liste, cle, depart, moteur_cle)
+        except KeyboardInterrupt:
+            from script.todo.assistant import apertus_state as apt_state
+
+            rang = min(
+                max(int(apt_state.lire(cle).get("etape_faite") or 0) + 1, depart),
+                len(liste),
+            )
+            apt_state.interrompre(cle, liste[rang - 1].cle)
+            print()
+            print(
+                "⏸  "
+                + t("Interrupted before step %s/%s; Install or resume picks up there.")
+                % (rang, len(liste))
+            )
+            return rang
+
+    def _apertus_jouer_etapes(self, liste, cle, depart, moteur_cle):
+        """Le corps de `_apertus_jouer`, sans la garde de l'interruption.
+
+        Une étape qui peut démarrer le service ou tirer le modèle est notée
+        AVANT de tourner : interrompue, elle a pu le faire. Sortie en erreur,
+        elle rend au journal la valeur d'avant — un installateur qui échoue
+        n'a rien démarré qu'une désinstallation doive arrêter.
         """
         from script.todo.assistant import apertus as apt
         from script.todo.assistant import apertus_state as apt_state
@@ -6131,12 +6168,14 @@ class AssistantMenuMixin:
         n'a pas de prérequis.
 
         Le journal suit le rendu texte : une étape non critique en échec
-        compte comme franchie, et l'étape qui lance le service ou tire le
-        modèle est notée quand elle aboutit, ou quand l'écran se ferme
-        pendant qu'elle tourne.
+        compte comme franchie, et l'étape qui peut lancer le service ou
+        tirer le modèle est notée au lancement de sa commande, puis rendue
+        sur un échec.
         Un écran fermé avant la fin rend le rang de la première étape qui
         n'a pas abouti, notée interrompue : l'installation se reprend là,
-        au lieu de passer pour terminée.
+        au lieu de passer pour terminée. Un Ctrl+C pendant que l'étape en
+        cours s'achève coupe aussi : ce que son fil note ensuite est ignoré,
+        l'interruption étant déjà écrite.
         """
         from script.todo import textual_setup
         from script.todo.assistant import apertus as apt
@@ -6149,33 +6188,39 @@ class AssistantMenuMixin:
         except ImportError:
             return None
 
-        vu = {"rang": depart - 1}
+        vu = {"rang": depart - 1, "coupe": False, "avant": {}}
+
+        def lancement(rang, etape_cle):
+            if not vu["coupe"]:
+                vu["avant"] = self._apertus_noter_marques(cle, moteur_cle, etape_cle)
 
         def note(rang, etape_cle, code, texte, secondes, sautee=False):
+            if vu["coupe"]:
+                return
             vu["rang"] = rang
             etape = liste[rang - 1]
-            if code == 0 and not sautee:
-                if apt.lance_le_service(moteur_cle, etape_cle):
-                    apt_state.noter_service(cle)
-                if apt.tire_le_modele(moteur_cle, etape_cle):
-                    apt_state.noter_tire(cle)
+            if code != 0 and not sautee:
+                self._apertus_rendre_marques(
+                    cle, liste, moteur_cle, etape_cle, vu["avant"]
+                )
             if code == 0 or not etape.critique:
                 apt_state.avancer(cle, rang, secondes)
             else:
                 apt_state.noter_echec(cle, etape_cle, etape.label, code, texte)
 
-        echec = run_apertus_progress(liste, depart, on_step=note)
+        try:
+            echec = run_apertus_progress(
+                liste, depart, on_step=note, on_launch=lancement
+            )
+        except KeyboardInterrupt:
+            echec = None
         if echec is None:
+            # L'étape coupée en route garde les marques notées à son
+            # lancement : la désinstallation a de quoi défaire ce qu'elle a
+            # pu poser.
+            vu["coupe"] = True
             rang = min(vu["rang"] + 1, len(liste))
-            # L'étape coupée en route a pu démarrer le service ou tirer le
-            # modèle : notée comme si elle avait tourné, la désinstallation
-            # garde de quoi les défaire.
-            interrompue = liste[rang - 1].cle
-            if apt.lance_le_service(moteur_cle, interrompue):
-                apt_state.noter_service(cle)
-            if apt.tire_le_modele(moteur_cle, interrompue):
-                apt_state.noter_tire(cle)
-            apt_state.interrompre(cle, interrompue)
+            apt_state.interrompre(cle, liste[rang - 1].cle)
             print(
                 "⏸  "
                 + t("Interrupted before step %s/%s; Install or resume picks up there.")
@@ -6330,10 +6375,9 @@ class AssistantMenuMixin:
                 # Tout recommencer sonde de nouveau le port. Le journal reste
                 # tel quel jusqu'à la confirmation, où `commencer` le
                 # remplace : renoncer avant ne perd pas la trace de ce que la
-                # tentative précédente a lancé.
+                # tentative précédente a lancé. Une reprise, de même, ne
+                # touche au journal qu'après le oui.
                 port = None
-            else:
-                apt_state.reprendre(cle)
         if port is None:
             port, repris = self._apertus_sonder_port(
                 state["moteur"], state["modele"], cible
@@ -6421,13 +6465,19 @@ class AssistantMenuMixin:
         if not self._is_yes(reponse):
             print(t("Cancelled."))
             return
+        # La dernière question passe AVANT la première écriture : renoncer
+        # à cette invite laisse le journal tel qu'il était.
+        rendu = self._apertus_ask_ui()
+        if rendu is None:
+            print(t("Cancelled."))
+            return
 
-        if depart == 1:
-            if (
-                titre_cle
-                and not repris
-                and not self._apertus_poser_cle(cible, titre_cle)
-            ):
+        if depart > 1:
+            apt_state.reprendre(cle)
+        else:
+            # Une clé déjà rangée sous ce titre se garde : la reposer rend
+            # au serveur repris le fichier qu'il lit, sans la changer.
+            if titre_cle and not self._apertus_poser_cle(cible, titre_cle):
                 return
             apt_state.commencer(
                 cle,
@@ -6441,7 +6491,7 @@ class AssistantMenuMixin:
                 cle=titre_cle,
             )
         echec = None
-        if self._apertus_ask_ui() == "tui":
+        if rendu == "tui":
             echec = self._apertus_jouer_tui(liste, cle, depart, state["moteur"])
         if echec is None:
             echec = self._apertus_jouer(liste, cle, depart, state["moteur"])

@@ -839,7 +839,9 @@ the tail of its output, and records the progress. Coming back into **[5]**
 then opens the resume screen instead of starting over. Closing the full-screen
 view before the end is an interruption too: the step running goes to its end,
 no other one starts, and the resume screen picks up at the first step that did
-not finish.
+not finish. In the text view, Ctrl+C stops the step running and records the
+same interruption; Ctrl+C at the choice of view, before any step, leaves the
+install record as it was.
 
 ```text
 📍 TODO › Assistant › IA › Apertus › Resume
@@ -1089,7 +1091,9 @@ retour et la fin de sa sortie, puis enregistre la progression. Revenir dans
 **[5]** ouvre alors l'écran de reprise au lieu de tout recommencer. Fermer
 l'écran plein avant la fin est aussi une interruption : l'étape en cours va à
 son terme, aucune autre ne démarre, et l'écran de reprise repart de la
-première étape qui n'a pas abouti.
+première étape qui n'a pas abouti. Dans le rendu texte, Ctrl+C arrête l'étape
+en cours et note la même interruption ; Ctrl+C au choix du rendu, avant toute
+étape, laisse le journal d'installation tel qu'il était.
 
 ```text
 📍 TODO › Assistant › IA › Apertus › Reprise

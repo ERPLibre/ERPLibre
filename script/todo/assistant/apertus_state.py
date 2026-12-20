@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -70,33 +72,105 @@ def _charge() -> dict:
     return data
 
 
+# Sérialise, dans un processus, la lecture puis la réécriture du fichier :
+# le fil de travail de l'écran plein et le fil principal peuvent écrire en
+# même temps, et le second écraserait ce que le premier vient de noter.
+_VERROU = threading.RLock()
+
+
 def _sauve(data: dict) -> None:
+    """Réécrit le fichier d'un bloc : un fichier voisin, puis un renommage.
+
+    Une écriture en place tronque d'abord le fichier ; interrompue — disque
+    plein, processus tué —, elle laisserait un JSON coupé que `_charge` lit
+    comme un état vide, et toutes les cibles perdraient leur trace. Le
+    renommage remplace l'ancien fichier entier ou ne le touche pas. Le
+    fichier voisin porte un nom unique : deux écrivains, deux sessions du
+    TODO par exemple, n'écrivent jamais dans le même.
+    """
+    chemin = _path()
     try:
-        _path().write_text(json.dumps(data, ensure_ascii=False, indent=2))
+        descripteur, nom = tempfile.mkstemp(
+            dir=chemin.parent, prefix=chemin.name + ".", suffix=".tmp"
+        )
     except OSError:
-        pass
+        return
+    temporaire = Path(nom)
+    try:
+        with os.fdopen(descripteur, "w", encoding="utf-8") as fichier:
+            fichier.write(json.dumps(data, ensure_ascii=False, indent=2))
+            fichier.flush()
+            os.fsync(fichier.fileno())
+        os.replace(temporaire, chemin)
+    except OSError:
+        try:
+            temporaire.unlink()
+        except OSError:
+            pass
 
 
 def _horodatage() -> str:
     return datetime.now().replace(microsecond=0).isoformat()
 
 
+# Le type de chaque champ que relisent les lecteurs du journal. Un fichier
+# retouché à la main ou écrit par une autre version peut porter un nombre là
+# où un texte est attendu : `lire` écarte la valeur plutôt que de laisser
+# un `int()` ou une tranche lever jusque dans le menu.
+_TYPES = {
+    "moteur": str,
+    "modele": str,
+    "reference": str,
+    "ecoute": str,
+    "cle": str,
+    "debut": str,
+    "fin": str,
+    "maj": str,
+    "etape_echouee": str,
+    "erreur": str,
+    "etape_faite": int,
+    "etapes_total": int,
+    "tentatives": int,
+    "secondes": int,
+    "service_lance": bool,
+    "modele_tire": bool,
+}
+
+
+def _valeur_sure(nom: str, valeur):
+    """`valeur` si elle a le type attendu pour `nom`, None sinon. Un booléen
+    ne passe pas pour un entier, ni l'inverse."""
+    attendu = _TYPES.get(nom)
+    if attendu is None or valeur is None:
+        return valeur
+    if attendu is int:
+        return valeur if type(valeur) is int else None
+    return valeur if isinstance(valeur, attendu) else None
+
+
 def lire(cible: str) -> dict:
-    """L'état enregistré pour une cible, ou un dictionnaire vide."""
+    """L'état enregistré pour une cible, ou un dictionnaire vide.
+
+    Un champ dont la valeur n'a pas le type attendu revient à None, que
+    chaque lecteur traite comme un champ absent.
+    """
     etat = _charge()["cibles"].get(cible)
-    return dict(etat) if isinstance(etat, dict) else {}
+    if not isinstance(etat, dict):
+        return {}
+    return {nom: _valeur_sure(nom, valeur) for nom, valeur in etat.items()}
 
 
 def ecrire(cible: str, **champs) -> None:
     """Fusionne des champs dans l'état d'une cible, et date la mise à jour."""
-    data = _charge()
-    etat = data["cibles"].get(cible)
-    etat = dict(etat) if isinstance(etat, dict) else {}
-    etat.update(champs)
-    etat["cible"] = cible
-    etat["maj"] = _horodatage()
-    data["cibles"][cible] = etat
-    _sauve(data)
+    with _VERROU:
+        data = _charge()
+        etat = data["cibles"].get(cible)
+        etat = dict(etat) if isinstance(etat, dict) else {}
+        etat.update(champs)
+        etat["cible"] = cible
+        etat["maj"] = _horodatage()
+        data["cibles"][cible] = etat
+        _sauve(data)
 
 
 def commencer(
@@ -240,27 +314,29 @@ def noter_echec(cible: str, etape_cle: str, label: str, code: int, queue: str) -
     un début de compilation ne dit rien de l'erreur qui l'a close.
     """
     extrait = (queue or "")[-QUEUE_MAX:]
-    ecrire(cible, etape_echouee=etape_cle, erreur=extrait, code=code)
-    data = _charge()
-    data["echecs"].append(
-        {
-            "cible": cible,
-            "etape": etape_cle,
-            "label": label,
-            "code": code,
-            "queue": extrait,
-            "ts": _horodatage(),
-        }
-    )
-    data["echecs"] = data["echecs"][-ECHECS_MAX:]
-    _sauve(data)
+    with _VERROU:
+        ecrire(cible, etape_echouee=etape_cle, erreur=extrait, code=code)
+        data = _charge()
+        data["echecs"].append(
+            {
+                "cible": cible,
+                "etape": etape_cle,
+                "label": label,
+                "code": code,
+                "queue": extrait,
+                "ts": _horodatage(),
+            }
+        )
+        data["echecs"] = data["echecs"][-ECHECS_MAX:]
+        _sauve(data)
 
 
 def oublier(cible: str) -> None:
     """Efface la progression d'une cible. L'historique des échecs demeure."""
-    data = _charge()
-    if data["cibles"].pop(cible, None) is not None:
-        _sauve(data)
+    with _VERROU:
+        data = _charge()
+        if data["cibles"].pop(cible, None) is not None:
+            _sauve(data)
 
 
 def dernier_echec(cible: str) -> dict:

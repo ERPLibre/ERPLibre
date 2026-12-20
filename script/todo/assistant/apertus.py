@@ -160,7 +160,8 @@ class Moteur:
         le rendu texte et le rendu plein écran s'arrêtent exactement au même
         endroit sans qu'aucun des deux ne porte de cas particulier. La version
         trouvée est imprimée AVANT le test : c'est elle que le message
-        d'erreur cite.
+        d'erreur cite. Une version illisible n'imprime rien : le diagnostic
+        dit alors le binaire introuvable plutôt qu'une version trop ancienne.
         """
         lecture = "{ " + self.prefixe + self.version_cmd + " ; } 2>&1"
         if self.cle == "llamacpp":
@@ -180,7 +181,7 @@ class Moteur:
                 f"v=$({{ {relit} 'version: [0-9]+'; "
                 f"{relit} '(^|{borne})(b|build )[0-9]+({borne}|$)'; }}"
                 " | head -1 | grep -oE '[0-9]+' | head -1); "
-                f'echo "b$v"; test -n "$v" && {garde}'
+                f'test -n "$v" && echo "b$v" && {garde}'
             )
         garde = (
             "[ \"$(printf '%s\\n%s\\n' "
@@ -1148,6 +1149,23 @@ def _service(
         # d'avance, il grandit avec la conversation. Le plafond des autres
         # moteurs existe pour empêcher une réservation initiale de plusieurs
         # gigaoctets, et cette réservation n'a pas lieu ici.
+        #
+        # Le modèle est déjà sur le disque quand le service part — il passe
+        # avant lui —, mais le charger prend plus que les quelques secondes
+        # d'un lancement : le service attend que le catalogue réponde, au
+        # lieu de laisser l'étape d'écoute échouer sur un serveur qui charge
+        # encore. Un serveur mort au chargement ne répondra jamais : l'attente
+        # sort 3 sous `MARQUE_MORT`, la fin de son journal à la suite, comme
+        # celle de vLLM, au lieu de patienter dix minutes.
+        racine = f"http://127.0.0.1:{port}{moteur.chemin}/models"
+        attente = (
+            f"for _ in $(seq 1 {ATTENTE_SONDES}); do "
+            f"curl -fsS {racine} >/dev/null 2>&1 && exit 0; "
+            'kill -0 "$p" 2>/dev/null || {'
+            f' echo "{MARQUE_MORT}: {port}"; '
+            'tail -n 20 "$HOME/.apertus-mlx.log" 2>/dev/null; exit 3; }; '
+            f"sleep {ATTENTE_DELAI}; done; exit 1"
+        )
         return (
             "sh -c "
             + shlex.quote(
@@ -1160,9 +1178,13 @@ def _service(
                 )
                 + f" --port {port}"
                 + _ecoute(moteur, ecoute, port)
-                + ' >"$HOME/.apertus-mlx.log" 2>&1 & sleep 5'
+                + ' >"$HOME/.apertus-mlx.log" 2>&1 & p=$!; '
+                + attente
             ),
-            f"curl -fsS http://127.0.0.1:{port}{moteur.chemin}/models >/dev/null",
+            "sh -c "
+            + shlex.quote(
+                _le_notre(moteur, reference, port, f"curl -fsS {racine} >/dev/null")
+            ),
         )
     if moteur.cle == "localai":
         # LocalAI garde son port : un serveur qui y répond déjà sans être
@@ -1170,9 +1192,15 @@ def _service(
         # tient la place. Lancé quand même, LocalAI échouerait à écouter en
         # arrière-plan, et l'attente puis les contrôles passeraient sur
         # l'autre serveur.
+        #
+        # LocalAI range ses modèles et ses backends sous le répertoire
+        # COURANT. Sur la cible locale, la commande hérite de celui du CLI,
+        # la racine du dépôt : elle part donc du répertoire personnel, celui
+        # que mesure l'étape de place et celui où arrive une session ssh.
         return (
             "sh -c "
             + shlex.quote(
+                'cd "$HOME" || exit 1; '
                 f"if c=$({_catalogue(moteur, moteur.port, cle)}); then "
                 f'echo "{MARQUE_PORT_PRIS}: {moteur.port}, not {reference}"; '
                 'printf "%s\\n" "$c" | head -c 2000; echo; exit 1; fi; '
@@ -1252,11 +1280,16 @@ def _tirer(
                 + f"mlx_lm.generate --model {shlex.quote(reference)}"
                 + " --prompt ping --max-tokens 1 >/dev/null"
             ),
+            # Le répertoire du cache naît au premier octet reçu : un
+            # téléchargement coupé le laisse, ses blobs en « .incomplete ».
+            # Seul un instantané complet, sans blob inachevé, dit le modèle
+            # obtenu — et c'est ce test qui fait sauter l'étape de place.
             "sh -c "
             + shlex.quote(
-                'test -d "$HOME/.cache/huggingface/hub/models--'
+                'd="$HOME/.cache/huggingface/hub/models--'
                 + reference.replace("/", "--")
-                + '"'
+                + '"; ls "$d"/snapshots/*/config.json >/dev/null 2>&1'
+                + ' && ! ls "$d"/blobs/*.incomplete >/dev/null 2>&1'
             ),
         )
     if moteur.cle == "vllm":
@@ -1477,6 +1510,10 @@ def etapes(
                 'sh -c \'libre=$(df -Pk "$HOME" | awk "NR==2{print \\$4}"); '
                 f'test "$libre" -ge {-(-requis // 1024)}\''
             ),
+            # Le modèle déjà obtenu n'a plus à trouver sa place : une
+            # reprise ou une seconde installation exigerait sinon une
+            # seconde fois la taille de poids qui sont déjà sur le disque.
+            deja_fait=tirer_fait,
         ),
         Etape(
             cle="paquet",

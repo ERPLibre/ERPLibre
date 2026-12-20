@@ -403,6 +403,103 @@ class LOrdreDesEtapes(unittest.TestCase):
         self.assertNotEqual([0], self._joue(liste, env))
 
 
+class LesEtapesQuiAttendent(unittest.TestCase):
+    """Les étapes dont la commande ou le test de complétion dépend de ce
+    qui est déjà sur la cible."""
+
+    def _etape(self, moteur, cle, modele=apertus.MODELE_DEFAUT):
+        return [
+            e for e in apertus.etapes(moteur, modele, CIBLE_LOCALE) if e.cle == cle
+        ][0]
+
+    def test_la_place_se_saute_quand_le_modele_est_deja_la(self):
+        """Une reprise ou une seconde installation exigerait sinon une
+        seconde fois la taille de poids déjà sur le disque."""
+        for moteur in apertus.MOTEURS:
+            with self.subTest(moteur=moteur):
+                self.assertEqual(
+                    self._etape(moteur, "tirer").deja_fait,
+                    self._etape(moteur, "place").deja_fait,
+                )
+                self.assertTrue(self._etape(moteur, "place").deja_fait)
+
+    def test_mlx_attend_que_son_serveur_reponde(self):
+        """Le modèle passe avant le service sous MLX : rien d'autre
+        n'attend le chargement, et l'étape d'écoute qui suit échouerait sur
+        un serveur qui charge encore."""
+        commande = self._etape("mlx", "service").commande
+        self.assertIn(f"seq 1 {apertus.ATTENTE_SONDES}", commande)
+        self.assertIn(f"sleep {apertus.ATTENTE_DELAI}", commande)
+
+    def test_mlx_voit_mourir_son_serveur(self):
+        """Un serveur mort au chargement ne répondra jamais : l'attente sort
+        3 sous la marque de la mort, la fin du journal à la suite, au lieu
+        de patienter dix minutes."""
+        with tempfile.TemporaryDirectory() as racine:
+            racine = Path(racine)
+            bin_, maison = racine / "bin", racine / "compte-invente"
+            bin_.mkdir()
+            maison.mkdir()
+            for nom in ("sh", "tail", "seq"):
+                (bin_ / nom).symlink_to(shutil.which(nom))
+            for nom, corps in (
+                ("mlx_lm.server", "echo 'architecture inventee refusee'; exit 1"),
+                ("nohup", '"$@"'),
+                ("curl", "exit 7"),
+                ("sleep", "exit 0"),
+            ):
+                (bin_ / nom).write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+                (bin_ / nom).chmod(0o755)
+            fini = subprocess.run(
+                ["/bin/sh", "-c", self._etape("mlx", "service").commande],
+                env={"HOME": str(maison), "PATH": str(bin_)},
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        self.assertEqual(3, fini.returncode, fini.stdout + fini.stderr)
+        self.assertIn(apertus.MARQUE_MORT, fini.stdout)
+        self.assertIn("architecture inventee refusee", fini.stdout)
+
+    def test_mlx_ne_tient_pas_un_telechargement_coupe_pour_fait(self):
+        """Le répertoire du cache naît au premier octet : seul un instantané
+        complet, sans blob inachevé, fait sauter le téléchargement et la
+        place."""
+        reference = apertus.MODELES[apertus.MODELE_DEFAUT].reference["mlx"]
+        fait = self._etape("mlx", "tirer").deja_fait
+        with tempfile.TemporaryDirectory() as racine:
+            bin_, maison = Path(racine) / "bin", Path(racine) / "compte-invente"
+            bin_.mkdir()
+            for nom in ("sh", "ls"):
+                (bin_ / nom).symlink_to(shutil.which(nom))
+            depot = (
+                maison
+                / ".cache/huggingface/hub"
+                / ("models--" + reference.replace("/", "--"))
+            )
+            (depot / "blobs").mkdir(parents=True)
+            (depot / "snapshots/abc").mkdir(parents=True)
+            (depot / "blobs/poids.incomplete").write_text("", encoding="utf-8")
+            (depot / "snapshots/abc/config.json").write_text("{}", encoding="utf-8")
+
+            def code():
+                return subprocess.run(
+                    ["/bin/sh", "-c", fait],
+                    env={"HOME": str(maison), "PATH": str(bin_)},
+                    capture_output=True,
+                ).returncode
+
+            self.assertNotEqual(0, code())
+            (depot / "blobs/poids.incomplete").unlink()
+            self.assertEqual(0, code())
+
+    def test_localai_part_du_repertoire_personnel(self):
+        """LocalAI range ses modèles sous le répertoire courant, qui serait
+        sinon la racine du dépôt sur la cible locale."""
+        script = shlex.split(self._etape("localai", "service").commande)[-1]
+        self.assertTrue(script.startswith('cd "$HOME" || exit 1; '), script)
+
+
 class LeTexteDesCommandes(unittest.TestCase):
     def test_chaque_commande_parse_sous_bash(self):
         """Une citation ratée ne se voit qu'à l'exécution, sur la machine de
@@ -724,6 +821,26 @@ class LesVersions(unittest.TestCase):
                 self.assertEqual(code, fini.returncode, fini.stdout + fini.stderr)
                 self.assertEqual(f"b{numero}", fini.stdout.strip())
 
+    def test_sans_llama_le_controle_n_imprime_aucune_version(self):
+        """Aucun binaire llama.cpp sur le chemin : le contrôle n'imprime
+        rien et échoue. Un « b » seul ferait dire au diagnostic une version
+        trop ancienne là où le binaire manque."""
+        racine = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bin_ = racine / "bin"
+        bin_.mkdir()
+        for nom in ("sh", "grep", "head", "sort", "printf"):
+            if shutil.which(nom):
+                (bin_ / nom).symlink_to(shutil.which(nom))
+        fini = subprocess.run(
+            ["/bin/sh", "-c", apertus.MOTEURS["llamacpp"].version_test],
+            env={"HOME": str(racine), "PATH": str(bin_)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(0, fini.returncode)
+        self.assertEqual("", fini.stdout.strip())
+
     def test_chaque_moteur_atteint_son_propre_minimum(self):
         for cle, moteur in apertus.MOTEURS.items():
             with self.subTest(moteur=cle):
@@ -1000,6 +1117,58 @@ class UnEtatHorsDuDepot(unittest.TestCase):
         etat = apertus_state.lire(HOTE)
         self.assertTrue(etat["fin"])
         self.assertEqual(30, etat["secondes"])
+        self.assertFalse(apertus_state.a_reprendre(HOTE))
+
+    def test_des_ecrivains_concurrents_ne_s_ecrasent_pas(self):
+        """Le fil de l'écran plein et le fil principal écrivent parfois en
+        même temps : chaque cible écrite reste, et aucun fichier voisin ne
+        traîne."""
+        import threading
+
+        fils = [
+            threading.Thread(
+                target=apertus_state.commencer,
+                args=(f"cible-{rang}.invalid", "vllm", "8b-q4", 8),
+            )
+            for rang in range(12)
+        ]
+        for fil in fils:
+            fil.start()
+        for fil in fils:
+            fil.join()
+        for rang in range(12):
+            self.assertEqual(
+                "vllm", apertus_state.lire(f"cible-{rang}.invalid")["moteur"]
+            )
+        voisins = list(apertus_state._path().parent.glob("*.tmp"))
+        self.assertEqual([], voisins)
+
+    def test_une_ecriture_ratee_garde_le_journal_d_avant(self):
+        """Le fichier se remplace d'un bloc : une écriture qui échoue —
+        disque plein — laisse l'ancien journal entier, au lieu d'un JSON
+        tronqué qui se relirait vide pour toutes les cibles."""
+        apertus_state.ecrire(HOTE, etape_faite=3)
+        avant = self._fichier().read_text(encoding="utf-8")
+        with patch("os.replace", side_effect=OSError("disque plein")):
+            apertus_state.ecrire(HOTE, etape_faite=4)
+        self.assertEqual(avant, self._fichier().read_text(encoding="utf-8"))
+        self.assertEqual(3, apertus_state.lire(HOTE)["etape_faite"])
+        self.assertEqual([self._fichier().name], os.listdir(self._fichier().parent))
+
+    def test_un_champ_au_mauvais_type_se_lit_comme_absent(self):
+        """Un journal retouché à la main ou écrit par une autre version :
+        un nombre là où un texte est attendu revient à None, que chaque
+        lecteur traite comme un champ absent, au lieu de lever dans le
+        menu."""
+        apertus_state.ecrire(
+            HOTE, fin=5, etape_faite="3", tentatives=True, moteur="vllm"
+        )
+        etat = apertus_state.lire(HOTE)
+        self.assertIsNone(etat["fin"])
+        self.assertIsNone(etat["etape_faite"])
+        self.assertIsNone(etat["tentatives"])
+        self.assertEqual("vllm", etat["moteur"])
+        self.assertEqual("never run", apertus_state.resume("inconnu"))
         self.assertFalse(apertus_state.a_reprendre(HOTE))
 
     def test_le_modele_tire_ne_survit_qu_au_meme_moteur_et_au_meme_modele(self):

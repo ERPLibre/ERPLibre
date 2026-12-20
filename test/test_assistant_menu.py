@@ -4399,7 +4399,7 @@ class LeJournalFaitFoi(unittest.TestCase):
         from script.todo import apertus_form, textual_setup
         from script.todo.assistant import apertus as apt
 
-        def ferme_en_route(liste, depart, on_step=None):
+        def ferme_en_route(liste, depart, on_step=None, on_launch=None):
             on_step(1, liste[0].cle, 0, "", 0, False)
             on_step(2, liste[1].cle, 0, "", 0, True)
             return None
@@ -4618,6 +4618,66 @@ class LesGardesDuJournal(unittest.TestCase):
 
         return TODO()
 
+    def _tui(self, jouer):
+        """`_apertus_jouer_tui` sur Ollama, l'écran plein remplacé par
+        `jouer(liste, depart, on_step, on_launch)` ; rend (liste, rang)."""
+        from script.todo import apertus_form, textual_setup
+        from script.todo.assistant import apertus as apt
+
+        liste = apt.etapes("ollama", "8b-q4", {"kind": "local", "destination": ""})
+        _apertus_state.commencer("local", "ollama", "8b-q4", len(liste))
+        todo = self._todo()
+        with (
+            patch.object(textual_setup, "ensure", return_value=True),
+            patch.object(
+                apertus_form,
+                "run_apertus_progress",
+                side_effect=lambda l, d, on_step=None, on_launch=None: jouer(
+                    l, d, on_step, on_launch
+                ),
+            ),
+            patch.object(todo.execute, "exec_command_live", return_value=(1, [])),
+            patch("builtins.print"),
+        ):
+            rang = todo._apertus_jouer_tui(liste, "local", 1, "ollama")
+        return liste, rang
+
+    def test_l_ecran_ferme_apres_une_etape_ne_marque_pas_la_suivante(self):
+        """« q » laisse l'étape en cours finir : celle d'après n'a jamais
+        tourné, et ne se note ni tirée ni lancée."""
+
+        def jouer(liste, depart, on_step, on_launch):
+            for rang, etape in enumerate(liste[:6], 1):
+                on_step(rang, etape.cle, 0, "", 0, True)
+            return None
+
+        liste, rang = self._tui(jouer)
+        self.assertEqual("tirer", liste[rang - 1].cle)
+        etat = _apertus_state.lire("local")
+        self.assertFalse(etat.get("modele_tire"))
+        self.assertFalse(etat.get("service_lance"))
+        self.assertEqual("tirer", etat["etape_echouee"])
+
+    def test_un_ctrl_c_pendant_l_ecran_garde_ce_que_l_etape_a_pu_poser(self):
+        """Lancé, le téléchargement a pu tirer le modèle : la marque posée
+        au lancement reste, et ce que le fil note après l'interruption ne
+        l'efface pas."""
+        tard = {}
+
+        def jouer(liste, depart, on_step, on_launch):
+            for rang, etape in enumerate(liste[:6], 1):
+                on_step(rang, etape.cle, 0, "", 0, True)
+            on_launch(7, "tirer")
+            tard["note"] = on_step
+            raise KeyboardInterrupt
+
+        liste, rang = self._tui(jouer)
+        self.assertEqual(7, rang)
+        tard["note"](7, "tirer", -2, "", 0, False)
+        etat = _apertus_state.lire("local")
+        self.assertTrue(etat["modele_tire"])
+        self.assertEqual("tirer", etat["etape_echouee"])
+
     def test_un_installateur_en_echec_qui_a_lance_le_demon_reste_note(self):
         """L'installateur d'Ollama démarre son unité en sortant, même en
         erreur : le démon qui répond après l'échec est le sien, et la
@@ -4674,6 +4734,40 @@ class LesGardesDuJournal(unittest.TestCase):
         )
         self.assertIn(phrase % (reference, reference), sortie.getvalue())
 
+    def test_l_etiquette_d_un_journal_illisible_compte_zero(self):
+        _apertus_state.ecrire(
+            "local", moteur="vllm", etape_faite="3", etape_echouee="tirer"
+        )
+        todo = self._todo()
+        self.assertNotIn("None", todo._apertus_label())
+
+    def test_un_ctrl_c_pendant_une_etape_note_l_interruption(self):
+        """Un Ctrl+C pendant une étape ne ferme pas le CLI : l'étape coupée
+        est notée interrompue, et la reprise se propose à partir d'elle."""
+        from script.todo.assistant import apertus as apt
+
+        liste = apt.etapes("vllm", "8b-q4", {"kind": "local", "destination": ""})
+        _apertus_state.commencer("local", "vllm", "8b-q4", len(liste), port=8000)
+        appels = []
+
+        def lancer(commande, **kw):
+            appels.append(commande)
+            if commande == liste[2].commande:
+                raise KeyboardInterrupt
+            return 1 if commande in faits else 0, []
+
+        faits = {e.deja_fait for e in liste if e.deja_fait}
+        todo = self._todo()
+        with (
+            patch.object(todo.execute, "exec_command_live", side_effect=lancer),
+            patch("builtins.print"),
+        ):
+            rang = todo._apertus_jouer(liste, "local", 1, "vllm")
+        self.assertEqual(3, rang)
+        etat = _apertus_state.lire("local")
+        self.assertEqual(liste[2].cle, etat["etape_echouee"])
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+
     def test_le_modele_ollama_n_est_note_tire_que_si_l_etape_tourne(self):
         """Un modèle déjà là fait sauter le téléchargement : il n'est pas
         noté, et la désinstallation ne le retirera pas. Tiré par l'étape,
@@ -4705,6 +4799,59 @@ class LesGardesDuJournal(unittest.TestCase):
                 self.assertEqual(
                     attendu, bool(_apertus_state.lire("local").get("modele_tire"))
                 )
+
+    def test_reprendre_puis_renoncer_garde_l_echec(self):
+        """La reprise ne touche au journal qu'après le oui : renoncer au
+        plan garde l'étape en échec et son erreur, et la reprise se
+        propose encore."""
+        avant, reprise, invite = self._reprendre_puis(ui=None, reponse="n")
+        reprise.assert_called_once()
+        invite.assert_called_once()
+        self.assertEqual(avant, _apertus_state.lire("local"))
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+
+    def test_un_ctrl_c_au_choix_du_rendu_garde_l_echec(self):
+        """Le choix du rendu est la dernière question, et passe avant toute
+        écriture : un Ctrl+C à cette invite ne ferme pas le CLI et laisse
+        la reprise se proposer."""
+        avant, _, _ = self._reprendre_puis(ui=KeyboardInterrupt, reponse="o")
+        self.assertEqual(avant, _apertus_state.lire("local"))
+        self.assertTrue(_apertus_state.a_reprendre("local"))
+
+    def _reprendre_puis(self, ui, reponse):
+        """Une installation vLLM en échec à l'étape 6, reprise sur cette
+        machine ; rend (journal d'avant, reprise simulée, invite du plan).
+        `ui` est ce que lève la question du rendu, None pour ne pas
+        l'atteindre."""
+        from script.todo import todo_prefs
+        from script.todo.assistant import apertus as apt
+        from script.todo.todo import TODO
+
+        _apertus_state.commencer(
+            "local",
+            "vllm",
+            "8b-q4",
+            8,
+            port=8003,
+            reference=apt.MODELES["8b-q4"].reference["vllm"],
+        )
+        _apertus_state.avancer("local", 5)
+        _apertus_state.noter_echec("local", "tirer", "tirer", 1, "sortie")
+        avant = _apertus_state.lire("local")
+        todo = self._todo()
+        state = todo._apertus_state()
+        state["moteur"], state["modele"] = "vllm", "8b-q4"
+        with (
+            patch.object(TODO, "_apertus_reprise", return_value=6) as reprise,
+            patch("click.prompt", return_value=reponse) as invite,
+            patch.object(todo_prefs, "get", return_value="ask"),
+            patch("builtins.input", side_effect=ui or AssertionError),
+            patch.object(TODO, "_apertus_jouer") as jouer,
+            patch("builtins.print"),
+        ):
+            todo._apertus_installer()
+        jouer.assert_not_called()
+        return avant, reprise, invite
 
     def test_une_installation_posee_garde_son_ecoute_sans_la_sonde(self):
         """LocalAI ne reçoit pas de port, une cible sans pgrep ne se sonde

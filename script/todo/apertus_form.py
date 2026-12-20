@@ -35,7 +35,9 @@ import time
 from script.todo.todo_i18n import t
 
 
-def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
+def run_apertus_progress(
+    etapes, depart, on_step=None, run_app: bool = True, on_launch=None
+):
     """Joue `etapes` à partir du rang `depart`, un bloc repliable par étape.
 
     `etapes` est une liste d'objets portant `cle`, `label`, `commande`,
@@ -43,7 +45,10 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
     sautee)` est appelé après chaque étape, depuis le fil de travail, pour
     que la progression descende sur le disque au fur et à mesure plutôt qu'à
     la fermeture de l'écran. `sautee` est vrai quand le test de complétion a
-    répondu 0 et que la commande n'a pas tourné.
+    répondu 0 et que la commande n'a pas tourné. `on_launch(rang, cle)`,
+    du même fil, précède le lancement de la commande d'une étape — jamais
+    son test de complétion : ce qu'une étape a pu faire en route se note
+    là, avant qu'une fermeture ne la coupe.
 
     Rend le rang de l'étape critique en échec, 0 si la liste est allée à son
     terme, ou None si l'écran s'est fermé avant : l'appelant sait alors, par
@@ -180,6 +185,8 @@ def run_apertus_progress(etapes, depart, on_step=None, run_app: bool = True):
                         if on_step:
                             on_step(rang, etape.cle, 0, "", 0, True)
                         continue
+                if on_launch:
+                    on_launch(rang, etape.cle)
                 code, texte = lance(etape.commande)
                 secondes = int(time.time() - debut)
                 self._ui(self._ecrire, etape, texte)
