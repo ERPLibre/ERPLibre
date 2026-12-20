@@ -38,6 +38,9 @@ Ce que ces tests gardent :
   `cap run`, refuse un port déjà pris ou que Vite n'a pas pu prendre, abandonne
   passé LIVERELOAD_WAIT, et arrête ce serveur-là à sa sortie, Ctrl+C et
   SIGTERM compris ;
+- `--call-probe` passe CALL_SPIKE=1 à la seule compilation web et
+  `-PcallSpike` à gradle, construit par gradle même sans série, et se
+  combine avec `--bench` ; un argument inconnu arrête le script ;
 - `--bench` ajoute `-PtrustUserCa` à `-PlanCleartext` ; une application
   signée par une autre clé arrête le script en 3, sans rien désinstaller ni
   lancer, et un autre échec de l'installation sort en 1.
@@ -742,12 +745,14 @@ class LaCommandeDuMenu(unittest.TestCase):
         self.assertNotIn("BUNDLE_SKIP_REPOS", source)
 
 
-# Sur `--list`, le bouchon rend BOUCHON_LISTE : la liste des cibles que
+# Le bouchon note son nom et ses arguments, suivis de « [CALL_SPIKE=…] »
+# quand la variable lui parvient. Sur `--list`, il rend BOUCHON_LISTE : la
+# liste des cibles que
 # `npx cap run android --list --json` imprime. La commande qui commence par
 # BOUCHON_ECHEC écrit BOUCHON_SORTIE sur l'erreur standard, comme adb dit
 # son refus, et sort en 3.
 BOUCHON = """#!/usr/bin/env bash
-echo "$(basename "$0") $*" >> "{journal}"
+echo "$(basename "$0") $*${{CALL_SPIKE:+ [CALL_SPIKE=$CALL_SPIKE]}}" >> "{journal}"
 if [[ "$(basename "$0") $1" == "npx vite" && -n "${{BOUCHON_VITE:-}}" ]]; then
   exec python3 "$BOUCHON_VITE" "{journal}" "$@"
 fi
@@ -851,6 +856,7 @@ class BancDeScript(unittest.TestCase):
                     "FAUX_VITE_ECHEC",
                     "LIVERELOAD_WAIT",
                     "ALL_ABIS",
+                    "CALL_SPIKE",
                 )
             }
             environ.update(env)
@@ -889,7 +895,10 @@ class BancDeScript(unittest.TestCase):
                     interrompre,
                 )
             self.assertEqual(code, retour, erreur + sortie)
-            lignes = journal.read_text().splitlines()
+            # Un script arrêté avant tout bouchon n'écrit pas le journal.
+            lignes = (
+                journal.read_text().splitlines() if journal.exists() else []
+            )
         return lignes, sortie
 
     @staticmethod
@@ -1082,6 +1091,59 @@ class LeScriptDeCompilation(BancDeScript):
         self.assertTrue(
             adb[1].startswith(f"adb -s {SERIE_USB} shell monkey "), adb
         )
+
+    def test_call_probe_reaches_the_web_build_and_gradle(self):
+        """--bench --call-probe : CALL_SPIKE=1 pour la seule compilation
+        web, -PcallSpike après les propriétés du banc, et la pose par
+        `adb -s`."""
+        lignes, sortie = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
+            ["--bench", "--call-probe"],
+        )
+        self.assertIn("npm run build [CALL_SPIKE=1]", lignes)
+        self.assertIn("npm install", lignes)
+        self.assertIn(
+            "gradlew :app:assembleDebug -PlanCleartext -PtrustUserCa"
+            " -PcallSpike",
+            lignes,
+        )
+        self.assertIn("-PcallSpike", sortie)
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertTrue(
+            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb
+        )
+
+    def test_call_probe_alone_builds_through_gradle(self):
+        """Sans série ni banc, --call-probe construit quand même par gradle :
+        `npx cap run android` ne passerait pas la propriété."""
+        lignes, sortie = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1"}, ["--call-probe"]
+        )
+        self.assertIn("gradlew :app:assembleDebug -PcallSpike", lignes)
+        self.assertFalse(
+            any(ligne.startswith("npx cap run") for ligne in lignes)
+        )
+        self.assertNotIn("DEMONSTRATION", sortie)
+        adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
+        self.assertTrue(adb[0].startswith("adb install -r "), adb)
+
+    def test_without_call_probe_nothing_carries_the_probe(self):
+        lignes, _ = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
+            ["--bench"],
+        )
+        self.assertIn("npm run build", lignes)
+        self.assertFalse(any("CALL_SPIKE" in ligne for ligne in lignes))
+        self.assertFalse(any("-PcallSpike" in ligne for ligne in lignes))
+
+    def test_an_unknown_argument_stops_before_any_build(self):
+        """Une faute de frappe sur l'option produirait sinon un APK sans
+        la sonde en croyant l'avoir demandée."""
+        lignes, sortie = self._lancer(
+            {"BUNDLE_SKIP_REPOS": "1"}, ["--bench", "--call-prob"], code=1
+        )
+        self.assertIn("argument inconnu : --call-prob", sortie)
+        self.assertEqual([], lignes)
 
     def test_another_signature_exits_3_and_never_uninstalls(self):
         """Une application signée par une autre clé ne s'installe qu'après
