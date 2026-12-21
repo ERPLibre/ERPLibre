@@ -176,6 +176,7 @@ class TestScriptDeConstruction(unittest.TestCase):
         self.depot = self.dossier / "depot"
         for relatif in (
             "script/docker/docker_build_migration.sh",
+            "script/docker/lib_docker_host.sh",
             "docker/Dockerfile.migration",
             "docker/entrypoint_migration.sh",
             "conf/supported_version_erplibre.json",

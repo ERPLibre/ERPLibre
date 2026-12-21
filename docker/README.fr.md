@@ -110,9 +110,17 @@ qu'une construction en échec reprend à la version fautive.
 
 ```bash
 make docker_build_migration
-EL_MIGRATION_BACKUPS=/chemin/des/sauvegardes \
-  docker compose -f docker/docker-compose_migration.yml run --rm --service-ports migration
+./script/docker/docker_run_migration.sh --backups=/chemin/des/sauvegardes
 ```
+
+Les deux scripts trouvent le socket de Docker rootless quand `DOCKER_HOST`
+n'est pas posé. Sous Docker rootless, le compte de l'image n'est pas l'uid
+de l'hôte qui l'a construite : l'uid N du conteneur y est le N-ième uid
+subordonné du compte du démon (`/etc/subuid`). `docker_run_migration.sh`
+donne alors à cet uid, et à lui seul, la lecture du dossier des sauvegardes
+par une ACL (`setfacl u:<uid>:rX`, récursive et par défaut), l'annonce
+d'abord et dit comment la retirer ; `--no-acl` s'en passe. Le compte ne
+peut pas être root : PostgreSQL refuse d'y tourner.
 
 Les sauvegardes sont en lecture seule sous `/backups`, lues par un compte à
 l'uid de qui a construit l'image : une sauvegarde en 0600 d'un autre compte

@@ -28,6 +28,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+# shellcheck source=script/docker/lib_docker_host.sh
+. ./script/docker/lib_docker_host.sh
 
 Red='\033[0;31m'
 Color_Off='\033[0m'
@@ -125,6 +127,8 @@ fi
 if [ -n "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
   echo "Avertissement : les modifications non commitées et les fichiers non suivis ne seront PAS dans l'image."
 fi
+
+[ "${DRY_RUN}" = true ] || el_docker_host
 
 if [ "${DRY_RUN}" = false ] && [ "${MIN_FREE_GB}" -gt 0 ]; then
   racine="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"

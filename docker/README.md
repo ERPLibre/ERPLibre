@@ -108,9 +108,17 @@ version, so a failed build resumes at the failed version.
 
 ```bash
 make docker_build_migration
-EL_MIGRATION_BACKUPS=/path/of/backups \
-  docker compose -f docker/docker-compose_migration.yml run --rm --service-ports migration
+./script/docker/docker_run_migration.sh --backups=/path/of/backups
 ```
+
+Both scripts find the socket of rootless Docker when `DOCKER_HOST` is not
+set. Under rootless Docker, the image's account is not the host uid that
+built it: container uid N is the N-th subordinate uid of the daemon's
+account (`/etc/subuid`). `docker_run_migration.sh` then grants that uid, and
+it alone, read access to the backups folder with an ACL (`setfacl
+u:<uid>:rX`, recursive and default), says so first and prints how to remove
+it; `--no-acl` skips it. The account cannot be root: PostgreSQL refuses to
+run as root.
 
 The backups are read-only under `/backups`, read by an account with the uid
 of whoever built the image: a backup in mode 0600 owned by another host

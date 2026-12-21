@@ -144,9 +144,17 @@ version, so a failed build resumes at the failed version.
 
 ```bash
 make docker_build_migration
-EL_MIGRATION_BACKUPS=/path/of/backups \
-  docker compose -f docker/docker-compose_migration.yml run --rm --service-ports migration
+./script/docker/docker_run_migration.sh --backups=/path/of/backups
 ```
+
+Both scripts find the socket of rootless Docker when `DOCKER_HOST` is not
+set. Under rootless Docker, the image's account is not the host uid that
+built it: container uid N is the N-th subordinate uid of the daemon's
+account (`/etc/subuid`). `docker_run_migration.sh` then grants that uid, and
+it alone, read access to the backups folder with an ACL (`setfacl
+u:<uid>:rX`, recursive and default), says so first and prints how to remove
+it; `--no-acl` skips it. The account cannot be root: PostgreSQL refuses to
+run as root.
 
 The backups are read-only under `/backups`, read by an account with the uid
 of whoever built the image: a backup in mode 0600 owned by another host
@@ -241,9 +249,17 @@ qu'une construction en échec reprend à la version fautive.
 
 ```bash
 make docker_build_migration
-EL_MIGRATION_BACKUPS=/chemin/des/sauvegardes \
-  docker compose -f docker/docker-compose_migration.yml run --rm --service-ports migration
+./script/docker/docker_run_migration.sh --backups=/chemin/des/sauvegardes
 ```
+
+Les deux scripts trouvent le socket de Docker rootless quand `DOCKER_HOST`
+n'est pas posé. Sous Docker rootless, le compte de l'image n'est pas l'uid
+de l'hôte qui l'a construite : l'uid N du conteneur y est le N-ième uid
+subordonné du compte du démon (`/etc/subuid`). `docker_run_migration.sh`
+donne alors à cet uid, et à lui seul, la lecture du dossier des sauvegardes
+par une ACL (`setfacl u:<uid>:rX`, récursive et par défaut), l'annonce
+d'abord et dit comment la retirer ; `--no-acl` s'en passe. Le compte ne
+peut pas être root : PostgreSQL refuse d'y tourner.
 
 Les sauvegardes sont en lecture seule sous `/backups`, lues par un compte à
 l'uid de qui a construit l'image : une sauvegarde en 0600 d'un autre compte
