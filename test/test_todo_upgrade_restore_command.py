@@ -15,7 +15,7 @@ import shlex
 import unittest
 
 from script.database.db_restore import chemin_image
-from script.todo.todo_upgrade import TodoUpgrade
+from script.todo.todo_upgrade import PYTHON_BIN, TodoUpgrade
 
 
 def valeur(lst, option):
@@ -46,7 +46,7 @@ class TestRestoreCommand(unittest.TestCase):
 
     def test_existing_options_are_kept(self):
         lst = self.args("/srv/a.zip", neutralize=True)
-        self.assertEqual(lst[0], "./script/database/db_restore.py")
+        self.assertEqual(lst[:2], [PYTHON_BIN, "./script/database/db_restore.py"])
         self.assertIn("--ignore_cache", lst)
         self.assertIn("--neutralize", lst)
         self.assertEqual(valeur(lst, "--filestore_json"), "/var/tmp/etat/restore.json")

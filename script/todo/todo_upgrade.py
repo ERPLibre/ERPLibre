@@ -2895,12 +2895,22 @@ class TodoUpgrade:
                 self.restore_command(
                     database_name, self.file_path, filestore_json, neutralize
                 ),
-                single_source_odoo=True,
             )
             self.record_restore_filestore(database_name, filestore_json)
-            if not status:
-                self.dct_progression["state_1_restore_database"] = True
-                self.write_config()
+            if status:
+                # Rien ne se poursuit sans la base : la commande suivante
+                # lancerait Odoo sur un nom inexistant, qu'Odoo crée vide,
+                # et la migration porterait sur cette base vide.
+                print(f"❌ -> {t('Restore the database')}")
+                print(
+                    t(
+                        "The restore failed: the migration stops, the next"
+                        " steps would run on an empty database Odoo creates."
+                    )
+                )
+                return
+            self.dct_progression["state_1_restore_database"] = True
+            self.write_config()
 
         print(f"✅ -> {t('Restore the database')}")
         # La référence du rapport de sûreté des envois : ce que la base
@@ -4380,9 +4390,8 @@ class TodoUpgrade:
         )
         if answer in ("", "y"):
             status, _cmd = self.todo_upgrade_execute(
-                "./script/database/db_archive_outbound.py"
+                f"{PYTHON_BIN} ./script/database/db_archive_outbound.py"
                 f" -d {database_name} --apply",
-                single_source_odoo=True,
             )
             if status:
                 return
@@ -5474,9 +5483,13 @@ class TodoUpgrade:
         « / » est lu tel quel par db_restore.py et n'entre pas en cache.
         Chaque valeur est citée par shlex.quote, car la ligne passe par
         bash : une espace ou une apostrophe dans le chemin reste dans
-        l'argument.
+        l'argument. Le script tourne sous PYTHON_BIN et non sous le venv
+        de la version restaurée, Python 2.7 à 3.8 d'Odoo 8 à 15 : il ne
+        parle à la base que par psql et ./odoo_bin.sh, qui active lui-même
+        le venv d'Odoo.
         """
         cmd = [
+            PYTHON_BIN,
             "./script/database/db_restore.py",
             "--database",
             shlex.quote(database_name),

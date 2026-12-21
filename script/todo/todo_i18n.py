@@ -17313,6 +17313,10 @@ TRANSLATIONS = {
         "fr": "Restauration de la base",
         "en": "Restore the database",
     },
+    "The restore failed: the migration stops, the next steps would run on an empty database Odoo creates.": {
+        "fr": "La restauration a échoué : la migration s'arrête, les étapes suivantes porteraient sur une base vide créée par Odoo.",
+        "en": "The restore failed: the migration stops, the next steps would run on an empty database Odoo creates.",
+    },
     "Update all addons before neutralizing (already": {
         "fr": "Mettre à jour tous les modules avant la neutralisation (déjà",
         "en": "Update all addons before neutralizing (already",
