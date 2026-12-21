@@ -631,7 +631,8 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
     par Wi-Fi, journaux, compilation de l'application, tests uiautomator,
     diagnostic Gradle, classement RAM et CPU et ports réseau des
     applications, banc d'essai, émulateurs, application sur un émulateur,
-    instantanés et simulation, en dix sections."""
+    instantanés et simulation, vérification des types de l'application, en
+    onze sections."""
 
     SOURCE = TODO_DIR / "mobile_menu.py"
     ENTRY = "def prompt_execute_mobile(self):"
@@ -674,6 +675,7 @@ class TestMobileMenuNumbering(MenuCoherence, unittest.TestCase):
         "WebView of an emulator": "_mobile_emulator_webview",
         "Snapshots of an emulator": "_mobile_emulator_snapshots",
         "Simulate network and battery": "_mobile_emulator_simulate",
+        "Mobile - Check the types": "_mobile_typecheck",
     }
 
 

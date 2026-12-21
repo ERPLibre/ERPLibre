@@ -35582,6 +35582,35 @@ TRANSLATIONS = {
         "fr": "📶 Simuler réseau et batterie sur un émulateur",
         "en": "📶 Simulate network and battery on an emulator",
     },
+    # Mobile : vérification des types de l'application
+    "Mobile - Check the types (npm run typecheck)": {
+        "fr": "🔎 Mobile - Vérifier les types (npm run typecheck)",
+        "en": "🔎 Mobile - Check the types (npm run typecheck)",
+    },
+    "No typecheck script in {path}: mobile app not cloned, or its branch predates the type check.": {
+        "fr": "Aucun script typecheck dans {path} : application mobile non clonée, ou sa branche précède la vérification des types.",
+        "en": "No typecheck script in {path}: mobile app not cloned, or its branch predates the type check.",
+    },
+    "node_modules is missing in {path}: run npm ci in the mobile app first.": {
+        "fr": "node_modules manque dans {path} : lancer d'abord npm ci dans l'application mobile.",
+        "en": "node_modules is missing in {path}: run npm ci in the mobile app first.",
+    },
+    "Checks the types of the app and its tests in strict mode; nothing is built or installed.": {
+        "fr": "Vérifie les types de l'application et de ses tests en mode strict ; rien n'est construit ni installé.",
+        "en": "Checks the types of the app and its tests in strict mode; nothing is built or installed.",
+    },
+    "Type check interrupted (Ctrl+C).": {
+        "fr": "Vérification des types interrompue (Ctrl+C).",
+        "en": "Type check interrupted (Ctrl+C).",
+    },
+    "No type error in the app or its tests.": {
+        "fr": "Aucune erreur de type dans l'application ni dans ses tests.",
+        "en": "No type error in the app or its tests.",
+    },
+    "Type check failed with code {code}: each error above names its file and line.": {
+        "fr": "La vérification des types a échoué avec le code {code} : chaque erreur ci-dessus nomme son fichier et sa ligne.",
+        "en": "Type check failed with code {code}: each error above names its file and line.",
+    },
     "The snapshots could not be read:": {
         "fr": "Les instantanés n'ont pas pu être lus :",
         "en": "The snapshots could not be read:",
