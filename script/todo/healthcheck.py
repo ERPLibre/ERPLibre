@@ -164,6 +164,7 @@ TITRES = {
     "verifier_manifeste": "Addons against the manifest",
     "verifier_branches": "Repo branches",
     "verifier_hooks": "Git hooks",
+    "verifier_hooks_mobile": "Mobile app git hooks",
     "verifier_venv": "Odoo venv",
     "verifier_dependances_venvs": "Venv dependencies",
     "verifier_disque": "Free disk space",
@@ -192,6 +193,7 @@ ICONES_VERIFICATIONS = {
     "verifier_manifeste": "🧩",
     "verifier_branches": "🌿",
     "verifier_hooks": "🪝",
+    "verifier_hooks_mobile": "📱",
     "verifier_venv": "🧪",
     "verifier_dependances_venvs": "📦",
     "verifier_disque": "💾",
@@ -1838,6 +1840,15 @@ def verifier_branches(ctx):
     )
 
 
+def _resultat_hooks(nom, ligne, resolution):
+    """Le Resultat d'une ligne d'état de hooks de todo_etat, non vide : OK
+    sous la coche, sinon une alerte qui offre `resolution`."""
+    icone, _, texte = ligne.partition(" ")
+    if icone == todo_etat.OK:
+        return Resultat(nom, OK, texte.strip())
+    return Resultat(nom, ALERTE, texte.strip(), resolutions=[resolution])
+
+
 def verifier_hooks(ctx):
     nom = titre(verifier_hooks)
     ctx.noter("git -C . config --get core.hooksPath")
@@ -1851,28 +1862,51 @@ def verifier_hooks(ctx):
     ligne = todo_etat.ligne_hooks_git(ctx.racine)
     if not ligne:
         return Resultat(nom, SAUTE, t("not a git checkout"))
-    icone, _, texte = ligne.partition(" ")
-    if icone == todo_etat.OK:
-        return Resultat(nom, OK, texte.strip())
-    return Resultat(
+    return _resultat_hooks(
         nom,
-        ALERTE,
-        texte.strip(),
-        resolutions=[
-            Resolution(
-                HOOKS_GIT,
-                f"🪝 {t('Install the git hooks')}",
-                [
-                    t(
-                        "core.hooksPath points at script/git/hooks and each hook gets its execution bit, as Execute › Git repository › Settings does."
-                    )
-                ],
-            )
-        ],
+        ligne,
+        Resolution(
+            HOOKS_GIT,
+            f"🪝 {t('Install the git hooks')}",
+            [
+                t(
+                    "core.hooksPath points at script/git/hooks and each hook gets its execution bit, as Execute › Git repository › Settings does."
+                )
+            ],
+        ),
     )
 
 
 HOOKS_GIT = "hooks_git"
+
+
+def verifier_hooks_mobile(ctx):
+    """Les hooks git de l'application mobile, lus dans SON dépôt : sautée
+    quand l'application est absente ou que sa branche extraite n'a pas de
+    dossier de hooks, une alerte qui offre de les installer sinon."""
+    nom = titre(verifier_hooks_mobile)
+    app = todo_etat.APP_MOBILE
+    ctx.noter(f"git -C {app} config --get core.hooksPath")
+    ctx.noter(f"test -x {os.path.join(app, todo_etat.CHEMIN_HOOKS_MOBILE, '*')}")
+    ligne = todo_etat.ligne_hooks_mobile(ctx.racine)
+    if not ligne:
+        return Resultat(nom, SAUTE, t("no mobile app, or its branch has no git hooks"))
+    return _resultat_hooks(
+        nom,
+        ligne,
+        Resolution(
+            HOOKS_MOBILE,
+            f"📱 {t('Install the mobile app git hooks')}",
+            [
+                t(
+                    "core.hooksPath of the mobile app's repository points at its .githooks, and each hook gets its execution bit; ERPLibre's own settings are not touched."
+                )
+            ],
+        ),
+    )
+
+
+HOOKS_MOBILE = "hooks_mobile"
 
 
 # ── Environnement ───────────────────────────────────────────────────────
@@ -2812,6 +2846,7 @@ VERIFICATIONS = (
     ("code", verifier_manifeste),
     ("code", verifier_branches),
     ("code", verifier_hooks),
+    ("code", verifier_hooks_mobile),
     ("environnement", verifier_venv),
     ("environnement", verifier_dependances_venvs),
     ("environnement", verifier_disque),
@@ -2832,6 +2867,7 @@ VERIFICATIONS = (
 # balaie les dépôts n'a pas sa place ici.
 VERIFICATIONS_IMMEDIATES = (
     verifier_hooks,
+    verifier_hooks_mobile,
     verifier_commandes_claude,
     verifier_skills_odoo,
     verifier_hooks_telemetrie,
@@ -3036,6 +3072,8 @@ def executer_resolution(
         return _regenerer_surveillance(sortie, regenerer_surveillance)
     if resolution.cle == HOOKS_GIT:
         return _installer_hooks(ctx, demander, sortie)
+    if resolution.cle == HOOKS_MOBILE:
+        return _installer_hooks_mobile(ctx, demander, sortie)
     if resolution.cle == SKILLS_ODOO:
         return _installer_skills_odoo(ctx, sortie)
     if resolution.cle == TELEMETRIE:
@@ -3181,23 +3219,54 @@ def _redemarrer_postgresql(ctx, demander, sortie, lancer=None):
 def _installer_hooks(ctx, demander, sortie):
     """Pose les hooks git par todo_etat.installer_hooks_git. Une autre
     valeur de core.hooksPath n'est remplacée que sur un oui."""
-    actuel = todo_etat._git(ctx.racine, "config", "--get", "core.hooksPath")
-    if actuel and not todo_etat.chemin_hooks_du_depot(ctx.racine, actuel):
+    return _installer_jeu_de_hooks(
+        ctx,
+        ctx.racine,
+        todo_etat.CHEMIN_HOOKS_GIT,
+        todo_etat.installer_hooks_git,
+        demander,
+        sortie,
+        (t("Git hooks installed!"), t("Git hooks not installed.")),
+    )
+
+
+def _installer_hooks_mobile(ctx, demander, sortie):
+    """Pose les hooks de l'application mobile par
+    todo_etat.installer_hooks_mobile, dans le dépôt de l'application. Une
+    autre valeur de son core.hooksPath n'est remplacée que sur un oui."""
+    return _installer_jeu_de_hooks(
+        ctx,
+        todo_etat.depot_app_mobile(ctx.racine),
+        todo_etat.CHEMIN_HOOKS_MOBILE,
+        todo_etat.installer_hooks_mobile,
+        demander,
+        sortie,
+        (
+            t("Mobile app git hooks installed!"),
+            t("Mobile app git hooks not installed."),
+        ),
+    )
+
+
+def _installer_jeu_de_hooks(ctx, depot, dossier, installer, demander, sortie, bilans):
+    """Lance `installer(ctx.racine, noter)` après avoir demandé, si le
+    core.hooksPath du dépôt `depot` pointe déjà ailleurs que sur `dossier`,
+    s'il faut le remplacer ; un non ne change rien. `depot` None saute la
+    question et laisse l'installateur dire ce qui manque. `bilans` donne la
+    ligne finale d'une réussite et celle d'un échec. Rend la réussite."""
+    actuel = depot and todo_etat._git(depot, "config", "--get", "core.hooksPath")
+    if actuel and not todo_etat.chemin_hooks_du_depot(depot, actuel, dossier):
         sortie(f"{t('Another hooks path is already set: ')}{actuel}")
         if not _oui(demander, f"💬 {t('Replace it? (y/N): ')}"):
             sortie(t("Nothing changed."))
             return False
-    reussi, lignes = todo_etat.installer_hooks_git(
+    reussi, lignes = installer(
         ctx.racine,
         noter=lambda commande: sortie(f"   $ {commande.replace(ctx.racine, '.')}"),
     )
     for ligne in lignes:
         sortie(f"   {ligne}")
-    sortie(
-        f"✅ {t('Git hooks installed!')}"
-        if reussi
-        else f"❌ {t('Git hooks not installed.')}"
-    )
+    sortie(f"✅ {bilans[0]}" if reussi else f"❌ {bilans[1]}")
     return reussi
 
 

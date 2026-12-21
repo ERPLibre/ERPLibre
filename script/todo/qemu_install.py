@@ -2631,6 +2631,22 @@ class QemuInstallMixin:
             '"build-tools;$v.0.0"\' && '
         )
 
+    def _qemu_mobile_hooks_cmd(self, el_dir):
+        """Pose core.hooksPath dans le dépôt de l'application mobile quand sa
+        branche porte un dossier .githooks ; rien sur une branche qui n'en a
+        pas.
+
+        « git -C » vise le dépôt de l'application, pas celui d'ERPLibre qui
+        l'entoure : ses hooks ne tournent qu'une fois ce réglage posé chez
+        lui. Le bloc rend toujours 0 et nomme un échec : un hook est un
+        confort du développeur, pas une condition de la compilation."""
+        app = f"{el_dir}/mobile/erplibre_home_mobile"
+        return (
+            f"if [ -d {app}/.githooks ]; then "
+            f"git -C {app} config core.hooksPath .githooks "
+            f'|| echo "   ⚠ {t("mobile app: git hooks not set")}"; fi'
+        )
+
     def _qemu_mobile_build_steps(self, el_dir):
         """Étapes de compilation de l'application mobile, puis ses tests.
 
@@ -2679,6 +2695,7 @@ class QemuInstallMixin:
             "fi; fi; "
             f'mstep "{t("npm dependencies")}" '
             f"'cd {el_dir}/mobile/erplibre_home_mobile && npm ci' && "
+            f"{self._qemu_mobile_hooks_cmd(el_dir)} && "
             f'mstep "{t("web bundle (vite build)")}" '
             f"'cd {el_dir}/mobile/erplibre_home_mobile && npm run build' && "
             # Le transfert des dépôts du manifeste DANS l'application est

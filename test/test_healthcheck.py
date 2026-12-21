@@ -2699,6 +2699,85 @@ class TestHooks(DepotJetable):
         self.assertEqual(self.hooks_path(), "script/git/hooks")
 
 
+class TestHooksMobile(DepotJetable):
+    """Les hooks de l'application mobile : sautés sans application ou sans
+    dossier de hooks, offerts à l'installation sinon, posés dans le dépôt
+    de l'application et jamais dans celui d'ERPLibre."""
+
+    def poser_app(self, hooks=True):
+        self.app = os.path.join(self.racine, h.todo_etat.APP_MOBILE)
+        os.makedirs(self.app)
+        git(self.app, "init", "-q")
+        if hooks:
+            ecrire(self.app, ".githooks/pre-commit", "#!/bin/sh\n")
+
+    def hooks_path(self, depot):
+        return git(
+            depot, "config", "--get", "core.hooksPath", check=False
+        ).stdout.strip()
+
+    def test_without_the_app_the_check_is_skipped(self):
+        resultat = h.verifier_hooks_mobile(self.ctx())
+        self.assertEqual(resultat.statut, h.SAUTE)
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_a_branch_without_hooks_is_skipped(self):
+        self.poser_app(hooks=False)
+        self.assertEqual(h.verifier_hooks_mobile(self.ctx()).statut, h.SAUTE)
+
+    def test_missing_hooks_offer_their_installation(self):
+        self.poser_app()
+        resultat = h.verifier_hooks_mobile(self.ctx())
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertEqual([r.cle for r in resultat.resolutions], [h.HOOKS_MOBILE])
+
+    def test_it_is_a_code_check_run_at_menu_opening(self):
+        """Il ne lit qu'un réglage git et des fichiers : sa place est dans
+        la passe d'ouverture du menu."""
+        self.assertIn(("code", h.verifier_hooks_mobile), h.VERIFICATIONS)
+        self.assertIn(h.verifier_hooks_mobile, h.VERIFICATIONS_IMMEDIATES)
+        self.poser_app()
+        with mock.patch("builtins.print") as imprime:
+            resultats = h.verifier_en_silence(self.ctx(), [h.verifier_hooks_mobile])
+        imprime.assert_not_called()
+        self.assertEqual([r.cle for r in resultats[0].resolutions], [h.HOOKS_MOBILE])
+
+    def test_the_resolution_writes_into_the_app_repository(self):
+        self.poser_app()
+        lignes = []
+        resolution = h.verifier_hooks_mobile(self.ctx()).resolutions[0]
+        self.assertTrue(
+            h.executer_resolution(self.ctx(), resolution, lambda _q: "", lignes.append)
+        )
+        self.assertEqual(self.hooks_path(self.app), ".githooks")
+        self.assertEqual(self.hooks_path(self.racine), "")
+        self.assertTrue(
+            os.access(os.path.join(self.app, ".githooks/pre-commit"), os.X_OK)
+        )
+        self.assertIn(
+            "   $ git -C ./mobile/erplibre_home_mobile config core.hooksPath .githooks",
+            lignes,
+        )
+        self.assertEqual(lignes[-1], f"✅ {t('Mobile app git hooks installed!')}")
+        resultat = h.verifier_hooks_mobile(self.ctx())
+        self.assertEqual(resultat.statut, h.OK)
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_another_hooks_path_is_replaced_only_on_a_yes(self):
+        self.poser_app()
+        git(self.app, "config", "core.hooksPath", "ailleurs/hooks")
+        resolution = h.verifier_hooks_mobile(self.ctx()).resolutions[0]
+        with mock.patch("builtins.print"):
+            self.assertFalse(
+                h.executer_resolution(self.ctx(), resolution, lambda _q: "", print)
+            )
+            self.assertEqual(self.hooks_path(self.app), "ailleurs/hooks")
+            self.assertTrue(
+                h.executer_resolution(self.ctx(), resolution, lambda _q: "o", print)
+            )
+        self.assertEqual(self.hooks_path(self.app), ".githooks")
+
+
 class TestCommandesClaude(unittest.TestCase):
     """Les commandes Claude manquantes ou périmées : offertes au
     déploiement, sans jamais écrire dans le vrai ~/.claude."""

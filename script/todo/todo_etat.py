@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-from script.todo import auto_ask
+from script.todo import auto_ask, mobile_uia
 from script.todo.todo_i18n import t
 
 DELAI_GIT = 3
@@ -23,6 +23,12 @@ DELAI_GIT = 3
 # Les hooks que le dépôt fournit, et l'endroit où core.hooksPath doit pointer.
 HOOKS_GIT = ("commit-msg", "pre-commit")
 CHEMIN_HOOKS_GIT = os.path.join("script", "git", "hooks")
+
+# Le dépôt de l'application mobile, relatif à la racine, et le dossier de ses
+# hooks, relatif au dépôt de l'application. Une branche de l'application qui
+# précède ses hooks n'a pas ce dossier ; chacun de ses fichiers est un hook.
+APP_MOBILE = str(mobile_uia.APP_MOBILE)
+CHEMIN_HOOKS_MOBILE = ".githooks"
 
 # Les versions d'Odoo installées et leur Python : l'état d'ERPLibre d'abord,
 # la liste de .repo/ à défaut ; le catalogue donne le Python d'une version que
@@ -168,17 +174,52 @@ def lignes_versions(racine):
     return lignes
 
 
-def chemin_hooks_du_depot(racine, chemin):
+def chemin_hooks_du_depot(racine, chemin, dossier=CHEMIN_HOOKS_GIT):
     """Vrai si `chemin`, la valeur de core.hooksPath, désigne le dossier
-    script/git/hooks du checkout `racine`. Un chemin relatif se lit depuis
-    la racine, comme git le lit pour un dépôt non nu ; un chemin absolu vers
-    le même dossier, qu'écrit par exemple une installation par un chemin
-    complet, est le même réglage. Un « ~ » en tête se développe comme git le
-    fait, alors que `git config --get` le rend tel quel."""
+    `dossier` (script/git/hooks par défaut) du dépôt `racine`. Un chemin
+    relatif se lit depuis la racine, comme git le lit pour un dépôt non nu ;
+    un chemin absolu vers le même dossier, qu'écrit par exemple une
+    installation par un chemin complet, est le même réglage. Un « ~ » en tête
+    se développe comme git le fait, alors que `git config --get` le rend tel
+    quel."""
     chemin = os.path.expanduser(chemin)
     return os.path.realpath(os.path.join(racine, chemin)) == os.path.realpath(
-        os.path.join(racine, CHEMIN_HOOKS_GIT)
+        os.path.join(racine, dossier)
     )
+
+
+def _hooks_du_dossier(absolu):
+    """Les fichiers ordinaires du dossier `absolu`, triés : les hooks d'un
+    dépôt qui ne les énumère pas. [] si le dossier est illisible."""
+    try:
+        noms = os.listdir(absolu)
+    except OSError:
+        return []
+    return sorted(nom for nom in noms if os.path.isfile(os.path.join(absolu, nom)))
+
+
+def _ligne_hooks(depot, dossier, hooks, phrases):
+    """L'état des hooks du dépôt git `depot`, une ligne avec son icône.
+
+    `dossier` est le dossier des hooks relatif à `depot`, `hooks` les noms
+    qui doivent y être exécutables (None : chacun de ses fichiers).
+    `phrases` donne, traduits, les libellés « manquants », « pointent
+    ailleurs : », « non exécutables : » et « installés »."""
+    manquants, ailleurs, non_executables, installes = phrases
+    chemin = _git(depot, "config", "--get", "core.hooksPath")
+    if not chemin:
+        return f"{ALERTE} {manquants}"
+    if not chemin_hooks_du_depot(depot, chemin, dossier):
+        return f"{ALERTE} {ailleurs}{chemin}"
+    absolu = os.path.join(depot, dossier)
+    if hooks is None:
+        hooks = _hooks_du_dossier(absolu)
+    inertes = [
+        hook for hook in hooks if not os.access(os.path.join(absolu, hook), os.X_OK)
+    ]
+    if inertes:
+        return f"{ALERTE} {non_executables}{', '.join(inertes)}"
+    return f"{OK} {installes}"
 
 
 def ligne_hooks_git(racine):
@@ -191,18 +232,89 @@ def ligne_hooks_git(racine):
     """
     if _git(racine, "rev-parse", "--git-dir") is None:
         return ""
-    chemin = _git(racine, "config", "--get", "core.hooksPath")
-    if not chemin:
-        return f"{ALERTE} {t('Git hooks missing')}"
-    if not chemin_hooks_du_depot(racine, chemin):
-        return f"{ALERTE} {t('Git hooks point elsewhere: ')}{chemin}"
-    absolu = os.path.join(racine, CHEMIN_HOOKS_GIT)
-    inertes = [
-        hook for hook in HOOKS_GIT if not os.access(os.path.join(absolu, hook), os.X_OK)
-    ]
-    if inertes:
-        return f"{ALERTE} {t('Git hooks not executable: ')}{', '.join(inertes)}"
-    return f"{OK} {t('Git hooks installed')}"
+    return _ligne_hooks(
+        racine,
+        CHEMIN_HOOKS_GIT,
+        HOOKS_GIT,
+        (
+            t("Git hooks missing"),
+            t("Git hooks point elsewhere: "),
+            t("Git hooks not executable: "),
+            t("Git hooks installed"),
+        ),
+    )
+
+
+def depot_app_mobile(racine):
+    """Le dépôt de l'application mobile sous `racine` quand sa branche
+    extraite porte des hooks (CHEMIN_HOOKS_MOBILE), sinon None.
+
+    Le dossier doit être la racine de son propre dépôt git : un dossier
+    APP_MOBILE qui n'en est pas un appartient au dépôt d'ERPLibre, et
+    « git -C » y lirait et y écrirait la configuration d'ERPLibre."""
+    app = os.path.join(racine, APP_MOBILE)
+    if not os.path.isdir(os.path.join(app, CHEMIN_HOOKS_MOBILE)):
+        return None
+    haut = _git(app, "rev-parse", "--show-toplevel")
+    if not haut or os.path.realpath(haut) != os.path.realpath(app):
+        return None
+    return app
+
+
+def ligne_hooks_mobile(racine):
+    """L'état des hooks git de l'application mobile, une ligne avec son
+    icône, lue dans le dépôt de l'application et non dans celui d'ERPLibre.
+
+    Chaque fichier de CHEMIN_HOOKS_MOBILE est un hook qui doit porter le bit
+    d'exécution. "" quand l'application est absente ou que sa branche
+    extraite n'a pas de hooks : la question ne se pose pas."""
+    app = depot_app_mobile(racine)
+    if app is None:
+        return ""
+    return _ligne_hooks(
+        app,
+        CHEMIN_HOOKS_MOBILE,
+        None,
+        (
+            t("Mobile app git hooks missing"),
+            t("Mobile app git hooks point elsewhere: "),
+            t("Mobile app git hooks not executable: "),
+            t("Mobile app git hooks installed"),
+        ),
+    )
+
+
+def _poser_hooks(racine, sous_depot, dossier, hooks, etat, noter):
+    """Pose les hooks du dépôt `sous_depot` (relatif à `racine`, "" pour
+    la racine elle-même) : le bit d'exécution de chaque hook de `dossier`
+    (`hooks`, ou chacun de ses fichiers si None), puis core.hooksPath. Rend
+    (réussi, [lignes à afficher]) ; réussi veut dire que `etat(racine)`
+    commence ensuite par OK, sinon la dernière ligne dit pourquoi.
+
+    core.hooksPath s'écrit par « git -C <dépôt> » : depuis un dépôt imbriqué,
+    git l'écrirait dans ce dépôt-là. `noter(commande)` reçoit chaque
+    commande avant qu'elle tourne, ses chemins relatifs à `racine`."""
+    noter = noter or (lambda commande: None)
+    depot = os.path.join(racine, sous_depot) if sous_depot else racine
+    absolu = os.path.join(depot, dossier)
+    if not os.path.isdir(absolu):
+        return False, [f"{t('Hooks directory is missing: ')}{absolu}"]
+    if hooks is None:
+        hooks = _hooks_du_dossier(absolu)
+    lignes = []
+    for hook in hooks:
+        chemin = os.path.join(absolu, hook)
+        if os.path.isfile(chemin) and not os.access(chemin, os.X_OK):
+            noter(f"chmod +x {os.path.join(sous_depot, dossier, hook)}")
+            os.chmod(chemin, os.stat(chemin).st_mode | 0o111)
+            lignes.append(f"{t('Execution bit added: ')}{hook}")
+    noter(f"git -C {depot} config core.hooksPath {dossier}")
+    if _git(depot, "config", "core.hooksPath", dossier) is None:
+        return False, lignes + [f"{t('Error installing hooks: ')}git config"]
+    ligne = etat(racine)
+    if not ligne.startswith(OK):
+        return False, lignes + [ligne]
+    return True, lignes
 
 
 def installer_hooks_git(racine, noter=None):
@@ -217,41 +329,43 @@ def installer_hooks_git(racine, noter=None):
     demander avant. `noter(commande)` reçoit chaque commande avant qu'elle
     tourne. Réussi veut dire que ligne_hooks_git dit ensuite les hooks
     installés ; sinon la dernière ligne dit pourquoi."""
-    noter = noter or (lambda commande: None)
-    absolu = os.path.join(racine, CHEMIN_HOOKS_GIT)
-    if not os.path.isdir(absolu):
+    return _poser_hooks(racine, "", CHEMIN_HOOKS_GIT, HOOKS_GIT, ligne_hooks_git, noter)
+
+
+def installer_hooks_mobile(racine, noter=None):
+    """Pose les hooks de l'application mobile dans SON dépôt : le bit
+    d'exécution de chaque fichier de CHEMIN_HOOKS_MOBILE, puis
+    « git -C <application> config core.hooksPath .githooks », qui n'écrit
+    rien dans la configuration d'ERPLibre. Une valeur qui pointait ailleurs
+    est remplacée : c'est à l'appelant de demander avant. Rend (réussi,
+    [lignes à afficher]), comme installer_hooks_git."""
+    if depot_app_mobile(racine) is None:
+        absolu = os.path.join(racine, APP_MOBILE, CHEMIN_HOOKS_MOBILE)
         return False, [f"{t('Hooks directory is missing: ')}{absolu}"]
-    lignes = []
-    for hook in HOOKS_GIT:
-        chemin = os.path.join(absolu, hook)
-        if os.path.isfile(chemin) and not os.access(chemin, os.X_OK):
-            noter(f"chmod +x {os.path.join(CHEMIN_HOOKS_GIT, hook)}")
-            os.chmod(chemin, os.stat(chemin).st_mode | 0o111)
-            lignes.append(f"{t('Execution bit added: ')}{hook}")
-    noter(f"git -C {racine} config core.hooksPath {CHEMIN_HOOKS_GIT}")
-    if _git(racine, "config", "core.hooksPath", CHEMIN_HOOKS_GIT) is None:
-        return False, lignes + [f"{t('Error installing hooks: ')}git config"]
-    etat = ligne_hooks_git(racine)
-    if not etat.startswith(OK):
-        return False, lignes + [etat]
-    return True, lignes
+    return _poser_hooks(
+        racine, APP_MOBILE, CHEMIN_HOOKS_MOBILE, None, ligne_hooks_mobile, noter
+    )
 
 
 def bilan(racine):
     """Les lignes du bilan d'ouverture, dans l'ordre d'affichage. Une
     alerte des hooks nomme la résolution du bilan de santé, qui les
     installe d'un choix, que le chemin soit absent, autre ou inerte."""
+    resolutions = {
+        ligne_hooks_git: t("Install the git hooks"),
+        ligne_hooks_mobile: t("Install the mobile app git hooks"),
+    }
     lignes = []
-    for verification in (lignes_versions, ligne_hooks_git):
+    for verification in (lignes_versions, ligne_hooks_git, ligne_hooks_mobile):
         try:
             sortie = verification(racine)
         except Exception:
             sortie = ""
         if isinstance(sortie, str):
             sortie = [sortie]
-        if verification is ligne_hooks_git:
+        if verification in resolutions:
             sortie = [
-                f"{ligne} → {t('Healthcheck')} › {t('Install the git hooks')}"
+                f"{ligne} → {t('Healthcheck')} › {resolutions[verification]}"
                 if ligne.startswith(ALERTE)
                 else ligne
                 for ligne in sortie
