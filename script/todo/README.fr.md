@@ -197,7 +197,20 @@ réseau. Les ports connus portent leur nom (5555 adb par TCP, 5353 mDNS,
 443 HTTPS, 8069 Odoo…). Des avis suivent : adb par TCP à l'écoute sur
 5555, et un processus root ou system qui expose un socket à l'écoute, ce
 que déconseillent les bonnes pratiques de sécurité réseau d'Android.
-Entrée relit, 0 revient.
+
+Un tableau par appli vient d'abord, les plus exposées d'abord : une ligne
+par paquet (les paquets d'un uid partagé ensemble), par uid du système ou
+par uid inconnu, avec ses uid, ses ports à l'écoute, ceux exposés, ses
+connexions établies et ses hôtes distants distincts. Les sockets dans un
+état que le téléphone ne nomme pas (`UNKNOWN` de netstat, un code hors des
+états TCP du noyau dans `/proc/net`) restent hors des tableaux des
+ports : le tableau par appli les compte par propriétaire dans une colonne
+`État sans nom`, montrée seulement quand il y en a, et une ligne en donne
+le total sous les tableaux. Entrée relit, `u`, offert seulement quand il y en a, les
+liste à partir du même relevé, une ligne par protocole, adresse locale,
+état brut, uid et appli, les ports en plages ; 0 revient. La dernière
+ligne donne la durée de lecture des ports et de la liste des paquets ;
+chaque commande adb a son délai, et un délai dépassé vaut un refus.
 
 ## Banc d'essai mobile
 

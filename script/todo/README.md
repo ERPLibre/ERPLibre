@@ -188,8 +188,22 @@ reachable from the phone alone, by any app allowed to use the network.
 Known ports carry their name (5555 adb over TCP, 5353 mDNS, 443 HTTPS,
 8069 Odoo…). Advice lines follow: adb over TCP listening on 5555, and a
 root or system process exposing a listening socket, which Android's
-network security best practices advise against. Enter reads again, 0
-goes back.
+network security best practices advise against.
+
+A table by app comes first, the most exposed first: one row per package
+(the packages of a shared uid together), per system uid or per unknown
+uid, with its uids, its listening ports, the ones exposed, its
+established connections and its distinct remote hosts. Sockets in a state
+the phone does not name (`UNKNOWN` from netstat, a code outside the
+kernel's TCP states from `/proc/net`) stay out of the port tables: the
+table by app counts them per owner in an `Unnamed state` column, shown
+only when there are any, and a line under the tables gives their total.
+Enter reads again, `u`, offered only when there are
+such sockets, lists them from the same reading, one row per protocol,
+local address, raw state, uid and app with the ports as ranges; 0 goes
+back. The last line gives how long the ports and the package list took
+to read; each adb command has its timeout, and one that expires counts
+as a refusal.
 
 ## Mobile test bench
 

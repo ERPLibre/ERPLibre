@@ -21,8 +21,14 @@ Ce que ces tests gardent :
   hexadécimal, un fichier absent ignoré ;
 - les paquets : uid partagé, uid d'un autre utilisateur ramené à l'appId ;
 - l'exposition, le propriétaire, le service et l'ordre : exposés d'abord ;
+- le résumé par appli : un propriétaire par ligne, uid partagé réuni,
+  hôtes distants comptés une fois, IPv4 dans IPv6 ramenée à IPv4, les plus
+  exposées d'abord ;
+- les sockets à l'état sans nom : gardés à part, regroupés, leurs ports en
+  plages, montrés par la lettre u sans relire le téléphone ;
 - la lecture : ss d'abord, netstat puis /proc/net en repli seulement, cmd
-  puis pm pour les paquets, un appareil non autorisé sans liste de paquets ;
+  puis pm pour les paquets, un appareil non autorisé sans liste de paquets,
+  la durée de chaque lecture ;
 - l'entrée : aucun appareil prêt, les deux tableaux, les avis que les
   sockets justifient, le français, l'entrée [19] du menu.
 """
@@ -99,6 +105,16 @@ PAQUETS = """package:com.exemple.notes uid:10123
 package:org.exemple.cartes uid:10077
 package:com.exemple.partage uid:10200
 package:com.exemple.partage.extension uid:10200
+"""
+
+# Des sockets que netstat écrit UNKNOWN : un code d'état hors de sa table.
+INCONNUS = """tcp        0      0 0.0.0.0:50002           0.0.0.0:*               UNKNOWN     1001       40011       -
+tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -
+tcp        0      0 0.0.0.0:50003           0.0.0.0:*               UNKNOWN     1001       40012       -
+tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40013       -
+tcp        0      0 0.0.0.0:50007           0.0.0.0:*               UNKNOWN     1001       40014       -
+udp        0      0 0.0.0.0:42000           0.0.0.0:*               UNKNOWN     1001       40015       -
+tcp6       0      0 :::50004                :::*                    UNKNOWN     10123      40016       -
 """
 
 SS_ABSENT = "/system/bin/sh: ss: inaccessible or not found\n"
@@ -248,7 +264,9 @@ class ProcNet(unittest.TestCase):
             ("ESTABLISHED", "198.51.100.7:443", 443),
             (connexion.state, connexion.remote, connexion.remote_port),
         )
-        self.assertEqual("0x06", sockets[3].state)
+        # Chaque code de tcp_states.h porte son nom.
+        self.assertEqual("TIME_WAIT", sockets[3].state)
+        self.assertFalse(ports.unnamed_state(sockets[3]))
         self.assertEqual(
             ("tcp", "::1", 9000),
             (sockets[4].proto, sockets[4].address, sockets[4].port),
@@ -261,6 +279,16 @@ class ProcNet(unittest.TestCase):
 
     def test_no_section_reads_nothing(self):
         self.assertIsNone(ports.parse_proc_net(NON_AUTORISE))
+
+    def test_a_code_out_of_the_table_stays_hexadecimal(self):
+        # 0x8A : le code de LISTEN avec un bit de plus.
+        texte = (
+            f"## tcp\n{_TCP}\n"
+            f"   0: 00000000:C350 00000000:0000 8A {_SUITE}  1001        0 40020 1\n"
+        )
+        (socket,) = ports.parse_proc_net(texte)
+        self.assertEqual("0x8A", socket.state)
+        self.assertTrue(ports.unnamed_state(socket))
 
 
 class LesPaquets(unittest.TestCase):
@@ -326,6 +354,122 @@ class LExposition(unittest.TestCase):
         self.assertNotIn("TIME_WAIT", [s.state for s in sockets])
 
 
+class LeResumeParAppli(unittest.TestCase):
+    def test_one_row_per_owner_most_exposed_first(self):
+        sockets = ports.keep(ports.parse_ss(SS))
+        # Une deuxième connexion de la même appli vers le même hôte, écrit
+        # en IPv4 : un seul hôte distant ; une autre vers un autre hôte.
+        sockets += [
+            ports.Socket(
+                "tcp",
+                "192.0.2.10",
+                41010,
+                "ESTABLISHED",
+                "198.51.100.7:443",
+                443,
+                1010123,
+            ),
+            ports.Socket(
+                "tcp",
+                "192.0.2.10",
+                41011,
+                "ESTABLISHED",
+                "[2001:db8::5]:443",
+                443,
+                10123,
+            ),
+        ]
+        resumes = ports.by_app(sockets, ports.parse_packages(PAQUETS))
+        self.assertEqual(
+            [
+                ("package", "org.exemple.cartes", [10077], 1, 1, 0, 0),
+                ("system", "root", [0], 1, 1, 0, 0),
+                ("system", "shell", [2000], 1, 1, 0, 0),
+                ("package", "com.exemple.notes", [10123, 1010123], 1, 0, 3, 2),
+                (
+                    "package",
+                    "com.exemple.partage, com.exemple.partage.extension",
+                    [10200],
+                    1,
+                    0,
+                    0,
+                    0,
+                ),
+            ],
+            [
+                (
+                    r.kind,
+                    r.name,
+                    r.uids,
+                    r.listening,
+                    r.exposed,
+                    r.established,
+                    len(r.remotes),
+                )
+                for r in resumes
+            ],
+        )
+        self.assertEqual({"198.51.100.7", "2001:db8::5"}, resumes[3].remotes)
+
+    def test_unknown_uids_stay_apart(self):
+        sockets = [
+            ports.Socket("tcp", "0.0.0.0", 7001, "LISTEN", uid=10998),
+            ports.Socket("tcp", "0.0.0.0", 7002, "LISTEN", uid=10999),
+            ports.Socket("tcp", "0.0.0.0", 7003, "LISTEN", uid=None),
+        ]
+        resumes = ports.by_app(sockets, {})
+        self.assertEqual([[], [10998], [10999]], [r.uids for r in resumes])
+        self.assertEqual({"unknown"}, {r.kind for r in resumes})
+
+    def test_unnamed_sockets_counted_by_owner(self):
+        retenus = ports.keep(ports.parse_ss(SS))
+        sans_nom = ports.parse_netstat("Proto\n" + INCONNUS)
+        paquets = ports.parse_packages(PAQUETS)
+        self.assertEqual({0}, {r.unnamed for r in ports.by_app(retenus, paquets)})
+        resumes = ports.by_app(retenus, paquets, unnamed=sans_nom)
+        # 1001 ne tient que des sockets sans nom d'état : sa ligne vient en
+        # dernier, aucun autre compteur ne les prend.
+        self.assertEqual(
+            ("system", [1001], 0, 0, 0, 6),
+            (
+                resumes[-1].kind,
+                resumes[-1].uids,
+                resumes[-1].listening,
+                resumes[-1].exposed,
+                resumes[-1].established,
+                resumes[-1].unnamed,
+            ),
+        )
+        notes = next(r for r in resumes if r.name == "com.exemple.notes")
+        self.assertEqual((1, 1, 1), (notes.listening, notes.established, notes.unnamed))
+
+
+class LesEtatsSansNom(unittest.TestCase):
+    def test_port_ranges(self):
+        self.assertEqual(
+            "7-9, 50012-50014, 50020, http",
+            ports.port_ranges([50013, 8, "http", 50012, 7, 50020, 9, 50014, 8]),
+        )
+        self.assertEqual("", ports.port_ranges([]))
+
+    def test_groups_by_proto_address_state_and_uid(self):
+        sockets = [
+            s
+            for s in ports.parse_netstat("Proto\n" + INCONNUS)
+            if ports.unnamed_state(s)
+        ]
+        groupes = ports.group_unnamed(sockets)
+        self.assertEqual(
+            [
+                ("tcp", "0.0.0.0", "UNKNOWN", 1001, [50001, 50002, 50003, 50007], 5),
+                ("tcp", "::", "UNKNOWN", 10123, [50004], 1),
+                ("udp", "0.0.0.0", "UNKNOWN", 1001, [42000], 1),
+            ],
+            [(g.proto, g.address, g.state, g.uid, g.ports, g.count) for g in groupes],
+        )
+        self.assertEqual("50001-50003, 50007", ports.port_ranges(groupes[0].ports))
+
+
 class LaLecture(unittest.TestCase):
     def test_ss_first(self):
         run = FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})
@@ -374,14 +518,42 @@ class LaLecture(unittest.TestCase):
         self.assertEqual("netstat", releve.source)
         self.assertTrue(all(s.uid is not None for s in releve.sockets))
 
-    def test_unnamed_states_are_counted_not_listed(self):
-        # netstat écrit UNKNOWN pour un code d'état TCP hors de la liste.
-        inconnu = "tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -\n"
-        run = FauxRun({CLE_SS: (127, "", SS_ABSENT), CLE_NETSTAT: (0, NETSTAT + inconnu), CLE_CMD: (0, PAQUETS)})
+    def test_unnamed_states_are_kept_apart(self):
+        run = FauxRun(
+            {
+                CLE_SS: (127, "", SS_ABSENT),
+                CLE_NETSTAT: (0, NETSTAT + INCONNUS),
+                CLE_CMD: (0, PAQUETS),
+            }
+        )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual(1, releve.unnamed)
+        self.assertEqual(7, len(releve.unnamed))
+        self.assertEqual({"UNKNOWN"}, {s.state for s in releve.unnamed})
+        self.assertEqual(
+            [42000, 50001, 50001, 50002, 50003, 50004, 50007],
+            [s.port for s in releve.unnamed],
+        )
         self.assertNotIn(50001, [s.port for s in releve.sockets])
-        self.assertEqual(0, ports.read(SERIE, adb=ADB, run=FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})).unnamed)
+        run = FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})
+        self.assertEqual([], ports.read(SERIE, adb=ADB, run=run).unnamed)
+
+    def test_each_read_is_timed(self):
+        run = FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})
+        horloge = iter([10.0, 11.5, 12.0, 12.25]).__next__
+        releve = ports.read(SERIE, adb=ADB, run=run, horloge=horloge)
+        self.assertEqual((1.5, 0.25), (releve.ports_s, releve.packages_s))
+        run = FauxRun(
+            {
+                CLE_SS: (124, "timeout"),
+                CLE_NETSTAT: (124, "timeout"),
+                CLE_PROC: (124, "timeout"),
+            }
+        )
+        horloge = iter([0.0, 90.0]).__next__
+        releve = ports.read(SERIE, adb=ADB, run=run, horloge=horloge)
+        self.assertEqual((90.0, 0.0), (releve.ports_s, releve.packages_s))
+        self.assertIsNone(releve.source)
+        self.assertEqual("timeout", releve.error)
 
     def test_a_raw_state_reads_unknown(self):
         partiel = (
@@ -521,19 +693,91 @@ class LEntree(Base):
         self.assertNotIn("5555", sortie)
         self.assertIn("The package list could not be read", sortie)
 
-    def test_unnamed_sockets_are_announced(self):
-        inconnu = "tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -\n"
+    def test_unnamed_sockets_behind_the_letter_u(self):
         run = FauxRun(
             {
                 "devices -l": (0, DEVICES),
                 CLE_SS: (127, "", SS_ABSENT),
-                CLE_NETSTAT: (0, NETSTAT + inconnu),
+                CLE_NETSTAT: (0, NETSTAT + INCONNUS),
                 CLE_CMD: (0, PAQUETS),
             }
         )
-        sortie, _run, rendu = self.jouer(["0"], run)
+        sortie, run, rendu = self.jouer(["u", "0"], run)
         self.assertEqual("netstat", rendu.source)
-        self.assertIn("1 socket(s) in a state the phone does not name (UNKNOWN) are left out.", sortie)
+        # u montre le relevé affiché : ni ss, ni netstat, ni paquets relus.
+        self.assertEqual(["devices -l", CLE_SS, CLE_NETSTAT, CLE_CMD], run.commandes())
+        self.assertIn(
+            "7 socket(s) in a state the phone does not name are left out of "
+            "the tables (u lists them).",
+            sortie,
+        )
+        avant, _, tableau = sortie.partition(
+            "Sockets in a state the phone does not name, left out of the tables:"
+        )
+        self.assertNotIn("50001", avant)
+        # Le tableau par appli les compte par propriétaire, en dernière
+        # colonne.
+        self.assertRegex(avant, r"Remote hosts\s+Unnamed state\n")
+        self.assertRegex(avant, r"system \(radio\)\s+1001\s+0\s+0\s+0\s+0\s+6\n")
+        self.assertRegex(avant, r"com\.exemple\.notes\s+10123\s+1\s+0\s+1\s+1\s+1\n")
+        self.assertRegex(
+            tableau,
+            r"tcp\s+0\.0\.0\.0\s+5\s+UNKNOWN\s+1001\s+system \(radio\)"
+            r"\s+50001-50003, 50007\n",
+        )
+        self.assertRegex(
+            tableau, r"tcp\s+::\s+1\s+UNKNOWN\s+10123\s+com\.exemple\.notes\s+50004"
+        )
+
+    def test_the_prompt_offers_u_only_with_unnamed_sockets(self):
+        for netstat, invite in (
+            (
+                NETSTAT + INCONNUS,
+                "Enter: read again, u: sockets in an unnamed state, 0: back: ",
+            ),
+            (NETSTAT, "Enter: read again, 0: back: "),
+        ):
+            with self.subTest(invite=invite):
+                run = FauxRun(
+                    {
+                        "devices -l": (0, DEVICES),
+                        CLE_SS: (127, "", SS_ABSENT),
+                        CLE_NETSTAT: (0, netstat),
+                        CLE_CMD: (0, PAQUETS),
+                    }
+                )
+                with (
+                    mock.patch.object(mobile_adb, "adb_path", return_value=ADB),
+                    mock.patch.object(mobile_adb.subprocess, "run", run),
+                    mock.patch("builtins.input", side_effect=["u", "0"]) as saisie,
+                    contextlib.redirect_stdout(io.StringIO()) as sortie,
+                ):
+                    self.todo._mobile_app_ports()
+                self.assertEqual(invite, saisie.call_args_list[0][0][0])
+                if netstat == NETSTAT:
+                    self.assertIn("Unknown choice: u", sortie.getvalue())
+
+    def test_summary_comes_first_with_the_durations(self):
+        run = FauxRun(
+            {"devices -l": (0, DEVICES), CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)}
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        resume = sortie.index("By app, the most exposed first:")
+        self.assertLess(resume, sortie.index("Listening ports, exposed first:"))
+        lignes = sortie[resume:].splitlines()
+        self.assertRegex(
+            lignes[1],
+            r"App or process\s+UID\s+Listening\s+Exposed\s+Established\s+Remote hosts",
+        )
+        self.assertRegex(lignes[2], r"org\.exemple\.cartes\s+10077\s+1\s+1\s+0\s+0$")
+        self.assertRegex(lignes[3], r"system \(root\)\s+0\s+1\s+1\s+0\s+0$")
+        self.assertRegex(lignes[5], r"com\.exemple\.notes\s+10123\s+1\s+0\s+1\s+1$")
+        # Sans socket à l'état sans nom, pas de colonne pour eux.
+        self.assertNotIn("Unnamed state", sortie)
+        self.assertRegex(
+            sortie,
+            r"⏱ Read on the phone in \d+\.\d s for the ports and \d+\.\d s for the packages\.",
+        )
 
     def test_french_labels_and_no_reading(self):
         todo_i18n._current_lang = "fr"
@@ -548,6 +792,8 @@ class LEntree(Base):
         sortie, _run, _rendu = self.jouer(["0"], run)
         self.assertIn("Aucune lecture des ports", sortie)
         self.assertIn("⚠ adb: error: device unauthorized.", sortie)
+        self.assertRegex(sortie, r"⏱ Lu sur le téléphone en \d+\.\d s\.")
+        self.assertNotIn("Par appli", sortie)
 
     def test_french_table(self):
         todo_i18n._current_lang = "fr"
@@ -556,6 +802,11 @@ class LEntree(Base):
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
         self.assertIn("Ports à l'écoute, les exposés d'abord :", sortie)
+        self.assertRegex(
+            sortie,
+            r"Appli ou processus\s+UID\s+À l'écoute\s+Exposés\s+Établies"
+            r"\s+Hôtes distants",
+        )
         self.assertIn("réseau : toutes les adresses", sortie)
         self.assertIn("ce téléphone seul (boucle locale)", sortie)
         self.assertIn("système (shell)", sortie)

@@ -3082,13 +3082,17 @@ class MobileMenuMixin:
         n'est lu."""
         return self._mobile_reread(mobile_app_top.read, self._mobile_app_top_show)
 
-    def _mobile_reread(self, lire, montrer):
+    def _mobile_reread(self, lire, montrer, options=None):
         """`montrer(lire(serial, adb=adb))` sur un appareil prêt, relu sur
         Entrée jusqu'à 0 ; rend la dernière lecture, ou None quand aucun
         appareil n'est lu.
 
         Seuls les appareils prêts sont proposés, le seul d'office ; les
-        autres sont nommés avec le geste qui les rend prêts."""
+        autres sont nommés avec le geste qui les rend prêts.
+
+        `options(lecture)` rend des (lettre, libellé, action) que l'invite
+        propose entre Entrée et 0 : la lettre lance `action(lecture)` sur la
+        lecture affichée, sans relire, puis l'invite revient."""
         adb = self._mobile_adb()
         if not adb:
             return None
@@ -3105,10 +3109,26 @@ class MobileMenuMixin:
         while True:
             lecture = lire(appareil.serial, adb=adb)
             montrer(lecture)
+            choix = {
+                lettre: (libelle, action)
+                for lettre, libelle, action in (options(lecture) if options else [])
+            }
+            if choix:
+                invite = t("Enter: read again, {choices}, 0: back: ").format(
+                    choices=", ".join(
+                        t("{letter}: {label}").format(letter=lettre, label=libelle)
+                        for lettre, (libelle, _a) in choix.items()
+                    )
+                )
+            else:
+                invite = t("Enter: read again, 0: back: ")
             while True:
-                reponse = input(t("Enter: read again, 0: back: ")).strip()
+                reponse = input(invite).strip()
                 if reponse in ("", "0"):
                     break
+                if reponse in choix:
+                    choix[reponse][1](lecture)
+                    continue
                 print(t("Unknown choice: {choice}").format(choice=reponse))
             if reponse == "0":
                 return lecture
@@ -3194,30 +3214,133 @@ class MobileMenuMixin:
     def _mobile_app_ports(self):
         """Les ports réseau d'un appareil prêt et l'application qui tient
         chacun (mobile_app_ports.read), relus sur Entrée jusqu'à 0 ; rend
-        le dernier Releve, ou None quand aucun appareil n'est lu."""
+        le dernier Releve, ou None quand aucun appareil n'est lu.
+
+        La lettre u de l'invite, offerte quand des sockets ont un état sans
+        nom, en montre le tableau sans relire le téléphone."""
+
+        def options(releve):
+            if not releve.unnamed:
+                return []
+            return [
+                (
+                    "u",
+                    t("sockets in an unnamed state"),
+                    self._mobile_app_ports_unnamed,
+                )
+            ]
+
         return self._mobile_reread(
-            mobile_app_ports.read, self._mobile_app_ports_show
+            mobile_app_ports.read, self._mobile_app_ports_show, options
         )
 
     @staticmethod
-    def _mobile_app_ports_app(socket, paquets):
-        """La cellule Appli d'un socket : ses paquets, « système (nom) » ou
-        « uid inconnu », suivie du processus que donne -p, entre crochets."""
-        genre, nom = mobile_app_ports.owner(socket.uid, paquets)
+    def _mobile_app_ports_owner(genre, nom):
+        """Le libellé d'un propriétaire rendu par mobile_app_ports.owner :
+        ses paquets, « système (nom) » ou « uid inconnu »."""
         if genre == "package":
-            cellule = nom
-        elif genre == "system":
-            cellule = t("system") + (f" ({nom})" if nom else "")
-        else:
-            cellule = t("unknown uid")
+            return nom
+        if genre == "system":
+            return t("system") + (f" ({nom})" if nom else "")
+        return t("unknown uid")
+
+    @classmethod
+    def _mobile_app_ports_app(cls, socket, paquets):
+        """La cellule Appli d'un socket : son propriétaire, suivi du
+        processus que donne -p, entre crochets."""
+        cellule = cls._mobile_app_ports_owner(
+            *mobile_app_ports.owner(socket.uid, paquets)
+        )
         if socket.program:
             cellule += f" [{socket.program}]"
         return cellule
 
+    def _mobile_app_ports_summary(self, releve):
+        """Le tableau par appli (mobile_app_ports.by_app) : une ligne par
+        propriétaire, ses uid, ses ports à l'écoute, exposés, ses connexions
+        établies et ses hôtes distants distincts, puis ses sockets à l'état
+        sans nom dans une dernière colonne, montrée seulement quand le
+        relevé en a."""
+        resumes = mobile_app_ports.by_app(
+            releve.sockets, releve.packages, unnamed=releve.unnamed
+        )
+        if not resumes:
+            return
+        sans_nom = any(r.unnamed for r in resumes)
+        print(f"  📋 {t('By app, the most exposed first:')}")
+        lignes = [
+            [
+                t("App or process"),
+                "UID",
+                t("Listening"),
+                t("Exposed"),
+                t("Established"),
+                t("Remote hosts"),
+            ]
+            + ([t("Unnamed state")] if sans_nom else [])
+        ]
+        for r in resumes:
+            lignes.append(
+                [
+                    self._mobile_app_ports_owner(r.kind, r.name),
+                    ", ".join(str(u) for u in r.uids) or "?",
+                    str(r.listening),
+                    str(r.exposed),
+                    str(r.established),
+                    str(len(r.remotes)),
+                ]
+                + ([str(r.unnamed)] if sans_nom else [])
+            )
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        print()
+
+    def _mobile_app_ports_unnamed(self, releve):
+        """Le tableau des sockets dont l'état n'a pas de nom
+        (mobile_app_ports.group_unnamed) : un groupe par protocole,
+        adresse, état brut, uid et processus, ses ports en plages dans la
+        dernière colonne, dont la longueur ne décale pas les autres."""
+        print()
+        print(
+            f"  ❔ {t('Sockets in a state the phone does not name, left out of the tables:')}"
+        )
+        lignes = [
+            [
+                t("Proto"),
+                t("Local address"),
+                t("Sockets"),
+                t("Raw state"),
+                "UID",
+                t("App or process"),
+                t("Ports"),
+            ]
+        ]
+        for g in mobile_app_ports.group_unnamed(releve.unnamed):
+            proprietaire = self._mobile_app_ports_owner(
+                *mobile_app_ports.owner(g.uid, releve.packages)
+            )
+            if g.program:
+                proprietaire += f" [{g.program}]"
+            lignes.append(
+                [
+                    g.proto,
+                    g.address,
+                    str(g.count),
+                    g.state,
+                    "?" if g.uid is None else str(g.uid),
+                    proprietaire,
+                    mobile_app_ports.port_ranges(g.ports),
+                ]
+            )
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        print()
+
     def _mobile_app_ports_show(self, releve):
-        """Les sockets à l'écoute, exposés d'abord, puis les connexions
-        établies, chacun avec son uid et son application, suivis du
-        décompte et des avis que les sockets lus justifient."""
+        """Le tableau par appli, puis les sockets à l'écoute, exposés
+        d'abord, puis les connexions établies, chacun avec son uid et son
+        application, suivis du décompte, des avis que les sockets lus
+        justifient et de la durée des lectures."""
         print()
         if releve.source is None:
             print(
@@ -3225,6 +3348,8 @@ class MobileMenuMixin:
             )
             if releve.error:
                 print(f"  ⚠ adb: {releve.error.splitlines()[0]}")
+            message = t("Read on the phone in {ports} s.")
+            print(f"  ⏱ {message.format(ports=f'{releve.ports_s:.1f}')}")
             return
         expositions = {
             "all": t("network: every address"),
@@ -3241,6 +3366,7 @@ class MobileMenuMixin:
                 return f"[{socket.address}]:{socket.port}"
             return f"{socket.address}:{socket.port}"
 
+        self._mobile_app_ports_summary(releve)
         ecoute = [s for s in releve.sockets if s.listening]
         connexions = [s for s in releve.sockets if not s.listening]
         if ecoute:
@@ -3315,8 +3441,8 @@ class MobileMenuMixin:
             print(
                 "  "
                 + t(
-                    "{count} socket(s) in a state the phone does not name (UNKNOWN) are left out."
-                ).format(count=releve.unnamed)
+                    "{count} socket(s) in a state the phone does not name are left out of the tables (u lists them)."
+                ).format(count=len(releve.unnamed))
             )
         if exposes:
             print(
@@ -3354,3 +3480,9 @@ class MobileMenuMixin:
         }
         message = t("Read with {source}.")
         print(f"  {message.format(source=sources[releve.source])}")
+        message = t(
+            "Read on the phone in {ports} s for the ports and {packages} s for the packages."
+        )
+        print(
+            f"  ⏱ {message.format(ports=f'{releve.ports_s:.1f}', packages=f'{releve.packages_s:.1f}')}"
+        )

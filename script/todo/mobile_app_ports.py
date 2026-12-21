@@ -34,14 +34,22 @@ les adresses (`0.0.0.0`, `::`, `*`), la boucle locale seule (`127.0.0.0/8`,
 `::1`, et leur forme IPv4 dans IPv6), ou une adresse précise du téléphone.
 Seule la boucle locale reste hors du réseau.
 
-Les fonctions `parse_*`, `exposure`, `owner`, `service` et `sort_key`
-travaillent sur des chaînes, sans I/O ; `read` passe par mobile_adb et son
-exécuteur injectable. Aucune phrase affichée : mobile_menu traduit.
+Le résumé par appli (`by_app`) réunit les sockets retenus sous leur
+propriétaire : un paquet (ou les paquets d'un uid partagé), un appId du
+système, ou un uid inconnu ; les sockets dont l'état n'a pas de nom
+(`unnamed_state`) se regroupent à part (`group_unnamed`), leurs ports
+réduits en plages (`port_ranges`).
+
+Les fonctions `parse_*`, `exposure`, `owner`, `service`, `sort_key`,
+`by_app`, `group_unnamed` et `port_ranges` travaillent sur des chaînes et
+des Socket, sans I/O ; `read` passe par mobile_adb et son exécuteur
+injectable. Aucune phrase affichée : mobile_menu traduit.
 """
 
 import dataclasses
 import ipaddress
 import re
+import time
 
 from script.todo import mobile_adb
 
@@ -111,7 +119,23 @@ SERVICES = {
 #: Le port d'adb en TCP, celui de `adb tcpip` par défaut.
 ADB_TCP_PORT = 5555
 
-_TCP_STATES_HEX = {0x01: ESTABLISHED, 0x0A: LISTEN}
+# Les codes de include/net/tcp_states.h du noyau Linux ; un code hors de
+# cette table (un bit de plus que pose un noyau de constructeur, par
+# exemple) reste en hexadécimal et compte parmi les états sans nom.
+_TCP_STATES_HEX = {
+    0x01: ESTABLISHED,
+    0x02: "SYN_SENT",
+    0x03: "SYN_RECV",
+    0x04: "FIN_WAIT1",
+    0x05: "FIN_WAIT2",
+    0x06: "TIME_WAIT",
+    0x07: "CLOSE",
+    0x08: "CLOSE_WAIT",
+    0x09: "LAST_ACK",
+    0x0A: LISTEN,
+    0x0B: "CLOSING",
+    0x0C: "NEW_SYN_RECV",
+}
 _UDP_STATES_HEX = {0x01: ESTABLISHED, 0x07: UNCONN}
 # ss et netstat nomment les états autrement que /proc ; ramenés à un nom.
 _STATE_NAMES = {
@@ -155,15 +179,53 @@ class Releve:
     """Un relevé des ports. `source` vaut "ss", "netstat", "proc" ou None
     quand aucune n'a rendu de liste ; `packages` associe un appId à ses
     paquets, None quand la liste n'a pas pu se lire. `error` porte le
-    dernier message d'adb d'un relevé qui n'a rien donné. `unnamed` compte
-    les sockets laissés de côté parce que le téléphone ne nomme pas leur
-    état (UNKNOWN de netstat, code hors liste de /proc)."""
+    dernier message d'adb d'un relevé qui n'a rien donné. `unnamed` liste
+    les sockets laissés hors de `sockets` parce que le téléphone ne nomme
+    pas leur état (UNKNOWN de netstat, code hors table de /proc), dans
+    l'ordre de sort_key. `ports_s` et `packages_s` sont les durées des
+    deux lectures, en secondes."""
 
     source: str = None
     sockets: list = dataclasses.field(default_factory=list)
     packages: dict = None
     error: str = ""
+    unnamed: list = dataclasses.field(default_factory=list)
+    ports_s: float = 0.0
+    packages_s: float = 0.0
+
+
+@dataclasses.dataclass
+class AppSummary:
+    """Les sockets retenus d'un propriétaire. `kind` et `name` sont ceux
+    d'`owner` ; `uids` liste les uid lus, triés ; `remotes` est l'ensemble
+    des adresses distantes des connexions établies, la forme IPv4 dans IPv6
+    ramenée à IPv4 ; `unnamed` compte ses sockets à l'état sans nom
+    (unnamed_state), qu'aucun autre compteur ne prend."""
+
+    kind: str
+    name: str
+    uids: list = dataclasses.field(default_factory=list)
+    listening: int = 0
+    exposed: int = 0
+    established: int = 0
+    remotes: set = dataclasses.field(default_factory=set)
     unnamed: int = 0
+
+
+@dataclasses.dataclass
+class UnnamedGroup:
+    """Les sockets sans nom d'état qui partagent protocole, adresse locale,
+    état brut, uid et processus ; `ports` liste leurs ports, triés et sans
+    doublon, `count` compte les sockets (deux sockets peuvent partager un
+    port)."""
+
+    proto: str
+    address: str
+    state: str
+    uid: int
+    program: str
+    ports: list = dataclasses.field(default_factory=list)
+    count: int = 0
 
 
 def _port(texte):
@@ -427,6 +489,112 @@ def sort_key(socket):
     return (groupe, port, socket.proto, socket.address, socket.remote)
 
 
+def remote_host(socket):
+    """L'adresse distante d'un socket sans son port, une IPv4 dans IPv6
+    (`::ffff:a.b.c.d`) ramenée à `a.b.c.d`."""
+    adresse, _port_distant = split_endpoint(socket.remote)
+    try:
+        ip = ipaddress.ip_address(adresse)
+    except ValueError:
+        return adresse
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ip)
+
+
+def _owner_key(uid, paquets):
+    """(clé de regroupement, genre, nom) : un paquet se regroupe par ses
+    noms, un uid du système par son appId, un uid inconnu par lui-même."""
+    genre, nom = owner(uid, paquets)
+    if genre == "package":
+        return (genre, nom), genre, nom
+    if genre == "system":
+        return (genre, uid % PER_USER_RANGE), genre, nom
+    return (genre, uid), genre, nom
+
+
+def by_app(sockets, paquets, unnamed=()):
+    """[AppSummary] des sockets retenus et des sockets `unnamed` à l'état
+    sans nom, un par propriétaire : le plus de ports exposés d'abord, puis
+    le plus de ports à l'écoute, de connexions, d'hôtes distants et de
+    sockets sans nom d'état, le nom départageant les égalités."""
+    resumes = {}
+    for socket in list(sockets) + list(unnamed):
+        cle, genre, nom = _owner_key(socket.uid, paquets)
+        resume = resumes.get(cle)
+        if resume is None:
+            resume = resumes[cle] = AppSummary(genre, nom)
+        if socket.uid is not None and socket.uid not in resume.uids:
+            resume.uids.append(socket.uid)
+        if socket.listening:
+            resume.listening += 1
+            resume.exposed += 1 if exposed(socket) else 0
+        elif socket.state == ESTABLISHED:
+            resume.established += 1
+            resume.remotes.add(remote_host(socket))
+        elif unnamed_state(socket):
+            resume.unnamed += 1
+    for resume in resumes.values():
+        resume.uids.sort()
+    return sorted(
+        resumes.values(),
+        key=lambda r: (
+            -r.exposed,
+            -r.listening,
+            -r.established,
+            -len(r.remotes),
+            -r.unnamed,
+            r.kind,
+            r.name,
+            r.uids,
+        ),
+    )
+
+
+def port_ranges(ports):
+    """Les ports entiers en plages : [1, 2, 3, 7] → "1-3, 7" ; un port qui
+    n'est pas un entier suit, tel quel."""
+    entiers = sorted({p for p in ports if isinstance(p, int)})
+    autres = sorted({str(p) for p in ports if not isinstance(p, int)})
+    plages = []
+    for port in entiers:
+        if plages and port == plages[-1][1] + 1:
+            plages[-1][1] = port
+        else:
+            plages.append([port, port])
+    textes = [str(a) if a == b else f"{a}-{b}" for a, b in plages]
+    return ", ".join(textes + autres)
+
+
+def group_unnamed(sockets):
+    """[UnnamedGroup] des sockets sans nom d'état : le plus de sockets
+    d'abord, puis par protocole, adresse et uid."""
+    groupes = {}
+    for socket in sockets:
+        cle = (socket.proto, socket.address, socket.state, socket.uid, socket.program)
+        groupe = groupes.get(cle)
+        if groupe is None:
+            groupe = groupes[cle] = UnnamedGroup(*cle)
+        groupe.count += 1
+        if socket.port not in groupe.ports:
+            groupe.ports.append(socket.port)
+    for groupe in groupes.values():
+        groupe.ports.sort(
+            key=lambda p: (0, p, "") if isinstance(p, int) else (1, 0, str(p))
+        )
+    return sorted(
+        groupes.values(),
+        key=lambda g: (
+            -g.count,
+            g.proto,
+            g.address,
+            -1 if g.uid is None else g.uid,
+            g.state,
+            g.program,
+        ),
+    )
+
+
 def _packages(serial, adb, run):
     for args in PACKAGES_ARGS:
         code, sortie = mobile_adb.lancer(
@@ -438,15 +606,19 @@ def _packages(serial, adb, run):
     return None
 
 
-def read(serial, adb="adb", run=None):
+def read(serial, adb="adb", run=None, horloge=None):
     """Un Releve de `serial` : ss, sinon netstat, sinon /proc/net, puis la
     liste des paquets quand une source a répondu ; ss et netstat ne
     servent que s'ils listent au moins un socket, et ss jamais quand il dit
     n'avoir pas accès à netlink (NETLINK_DENIED). Un appareil qui refuse
     adb rend un relevé vide, sans source, et le message d'adb dans
-    `error`."""
+    `error`. Chaque commande adb a le délai de mobile_adb.lancer ; un délai
+    dépassé vaut un refus. `horloge` (défaut time.monotonic) sert les
+    tests."""
+    horloge = horloge or time.monotonic
     releve = Releve()
     erreur = ""
+    debut = horloge()
     for source, args, parse in (
         ("ss", SS_ARGS, parse_ss),
         ("netstat", NETSTAT_ARGS, parse_netstat),
@@ -464,11 +636,16 @@ def read(serial, adb="adb", run=None):
         if sockets or (sockets is not None and source == "proc"):
             releve.source = source
             releve.sockets = sorted(keep(sockets), key=sort_key)
-            releve.unnamed = sum(1 for s in sockets if unnamed_state(s))
+            releve.unnamed = sorted(
+                (s for s in sockets if unnamed_state(s)), key=sort_key
+            )
             break
         erreur = sortie.strip() or erreur
+    releve.ports_s = horloge() - debut
     if releve.source is None:
         releve.error = erreur
         return releve
+    debut = horloge()
     releve.packages = _packages(serial, adb, run)
+    releve.packages_s = horloge() - debut
     return releve

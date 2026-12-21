@@ -34473,9 +34473,65 @@ TRANSLATIONS = {
         "fr": "ce téléphone seul (boucle locale)",
         "en": "this phone only (loopback)",
     },
-    "{count} socket(s) in a state the phone does not name (UNKNOWN) are left out.": {
-        "fr": "{count} socket(s) dans un état que le téléphone ne nomme pas (UNKNOWN) sont laissés de côté.",
-        "en": "{count} socket(s) in a state the phone does not name (UNKNOWN) are left out.",
+    "{count} socket(s) in a state the phone does not name are left out of the tables (u lists them).": {
+        "fr": "{count} socket(s) dans un état que le téléphone ne nomme pas sont laissés hors des tableaux (u les liste).",
+        "en": "{count} socket(s) in a state the phone does not name are left out of the tables (u lists them).",
+    },
+    "Enter: read again, {choices}, 0: back: ": {
+        "fr": "Entrée : relire, {choices}, 0 : retour : ",
+        "en": "Enter: read again, {choices}, 0: back: ",
+    },
+    "{letter}: {label}": {
+        "fr": "{letter} : {label}",
+        "en": "{letter}: {label}",
+    },
+    "sockets in an unnamed state": {
+        "fr": "sockets à l'état sans nom",
+        "en": "sockets in an unnamed state",
+    },
+    "Sockets in a state the phone does not name, left out of the tables:": {
+        "fr": "Sockets dans un état que le téléphone ne nomme pas, laissés hors des tableaux :",
+        "en": "Sockets in a state the phone does not name, left out of the tables:",
+    },
+    "Sockets": {
+        "fr": "Sockets",
+        "en": "Sockets",
+    },
+    "Unnamed state": {
+        "fr": "État sans nom",
+        "en": "Unnamed state",
+    },
+    "Raw state": {
+        "fr": "État brut",
+        "en": "Raw state",
+    },
+    "By app, the most exposed first:": {
+        "fr": "Par appli, les plus exposées d'abord :",
+        "en": "By app, the most exposed first:",
+    },
+    "Listening": {
+        "fr": "À l'écoute",
+        "en": "Listening",
+    },
+    "Exposed": {
+        "fr": "Exposés",
+        "en": "Exposed",
+    },
+    "Established": {
+        "fr": "Établies",
+        "en": "Established",
+    },
+    "Remote hosts": {
+        "fr": "Hôtes distants",
+        "en": "Remote hosts",
+    },
+    "Read on the phone in {ports} s for the ports and {packages} s for the packages.": {
+        "fr": "Lu sur le téléphone en {ports} s pour les ports et {packages} s pour les paquets.",
+        "en": "Read on the phone in {ports} s for the ports and {packages} s for the packages.",
+    },
+    "Read on the phone in {ports} s.": {
+        "fr": "Lu sur le téléphone en {ports} s.",
+        "en": "Read on the phone in {ports} s.",
     },
     "Listening ports, exposed first:": {
         "fr": "Ports à l'écoute, les exposés d'abord :",
