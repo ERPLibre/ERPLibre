@@ -564,6 +564,8 @@ class TestInstallation(Base):
         self.assertEqual(apt[0], ["sudo", "apt-get", "update"])
         self.assertNotIn("curl", apt[1])
         self.assertIn("postgresql", apt[1])
+        # Node 26 se lie à libatomic.so.1, absent d'une image minimale.
+        self.assertIn("libatomic1", apt[1])
 
     def test_essai_a_blanc_ecrit_rien(self):
         code, runner = self.installer(dry_run=True)

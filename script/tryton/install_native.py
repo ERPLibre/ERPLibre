@@ -92,8 +92,18 @@ ROOT = new_path
 
 # Paquets du système. Aucun en-tête de compilation : uv pip n'installe que
 # des roues (--only-binary), et psycopg en pur Python n'a besoin que de
-# libpq. xz-utils ouvre l'archive de Node que nvm télécharge.
-APT_PACKAGES = ("postgresql", "libpq5", "curl", "ca-certificates", "xz-utils")
+# libpq. xz-utils ouvre l'archive de Node que nvm télécharge ; libatomic1
+# est une dépendance dynamique du binaire de Node 26, absente de l'image
+# cloud minimale d'Ubuntu (node s'arrête alors au chargement de
+# libatomic.so.1).
+APT_PACKAGES = (
+    "postgresql",
+    "libpq5",
+    "curl",
+    "ca-certificates",
+    "xz-utils",
+    "libatomic1",
+)
 
 # Faisceau de certificats du système Debian et Ubuntu, où le déploiement
 # QEMU dépose l'autorité du cache de téléchargement.
