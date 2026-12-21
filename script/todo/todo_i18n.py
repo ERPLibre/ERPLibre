@@ -16332,6 +16332,90 @@ TRANSLATIONS = {
         "fr": "Changements à chaque version",
         "en": "Changes at each version",
     },
+    "Attempts": {
+        "fr": "Tentatives",
+        "en": "Attempts",
+    },
+    "Deprecated active_id": {
+        "fr": "active_id déprécié",
+        "en": "Deprecated active_id",
+    },
+    "Distinct": {
+        "fr": "Distincts",
+        "en": "Distinct",
+    },
+    "Invalid action": {
+        "fr": "Action invalide",
+        "en": "Invalid action",
+    },
+    "Kind": {
+        "fr": "Type",
+        "en": "Kind",
+    },
+    "Logged by Odoo during each migration hop": {
+        "fr": "Journalisés par Odoo pendant chaque palier de migration",
+        "en": "Logged by Odoo during each migration hop",
+    },
+    "Message": {
+        "fr": "Message",
+        "en": "Message",
+    },
+    "Missing field": {
+        "fr": "Champ manquant",
+        "en": "Missing field",
+    },
+    "Missing group": {
+        "fr": "Groupe manquant",
+        "en": "Missing group",
+    },
+    "No migration step log found.": {
+        "fr": "Aucun journal d'étape de migration trouvé.",
+        "en": "No migration step log found.",
+    },
+    "Not found in the parent view": {
+        "fr": "Introuvable dans la vue parente",
+        "en": "Not found in the parent view",
+    },
+    "Private method on a button": {
+        "fr": "Méthode privée sur un bouton",
+        "en": "Private method on a button",
+    },
+    "View problems": {
+        "fr": "Problèmes de vues",
+        "en": "View problems",
+    },
+    "View problems at each version": {
+        "fr": "Problèmes de vues à chaque version",
+        "en": "View problems at each version",
+    },
+    "attrs and states no longer used": {
+        "fr": "attrs et states abandonnés",
+        "en": "attrs and states no longer used",
+    },
+    "more distinct problems not shown.": {
+        "fr": "autres problèmes distincts non affichés.",
+        "en": "more distinct problems not shown.",
+    },
+    "no step log": {
+        "fr": "aucun journal d'étape",
+        "en": "no step log",
+    },
+    "not logged by OpenUpgrade": {
+        "fr": "non journalisé par OpenUpgrade",
+        "en": "not logged by OpenUpgrade",
+    },
+    "problems": {
+        "fr": "problèmes",
+        "en": "problems",
+    },
+    "distinct (problems)": {
+        "fr": "distincts",
+        "en": "distinct",
+    },
+    "without stopping it: views to check after the migration.": {
+        "fr": "sans l'arrêter : vues à vérifier après la migration.",
+        "en": "without stopping it: views to check after the migration.",
+    },
     "Each version compared with the one before:": {
         "fr": "Chaque version comparée à la précédente :",
         "en": "Each version compared with the one before:",

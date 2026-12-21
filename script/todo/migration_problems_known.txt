@@ -13,7 +13,7 @@
 
 # --- OpenUpgrade ---------------------------------------------------------
 ^OpenUpgrade: Module \S+: Not dropping the column of field    # OpenUpgrade garde les colonnes obsolètes pour ne perdre aucune donnée ; la purge les traite après
-^odoo\.addons\.openupgrade_framework\.odoo_patch\.odoo\.addons\.base\.models\.ir_ui_view: Can't render custom view    # OpenUpgrade suspend le rendu des vues pendant le palier ; les contrôles des vues COW et le rapport le vérifient
+^odoo\.addons\.openupgrade_framework\.odoo_patch\.odoo\.addons\.base\.models\.ir_ui_view: Can't render custom view    # OpenUpgrade suspend le rendu des vues pendant le palier ; le rapport de migration les compte et les liste par palier, et les contrôles des vues COW les vérifient
 ^(odoo\.upgrade\.base\.[N.]+\.pre-migration|OpenUpgrade): Couldn't find (column|table) for (field|model) .* - not updating translations    # traductions d'un champ ou d'un modèle dont la colonne ou la table n'existe déjà plus
 ^OpenUpgrade: Failed to clean transient table    # vidage d'une table d'assistant, sans donnée durable
 ^OpenUpgrade: …: There.s some misconfiguration, or simply that another module    # champ déjà créé par un autre module, qu'OpenUpgrade réutilise

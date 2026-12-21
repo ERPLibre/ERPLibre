@@ -603,6 +603,43 @@ class TestTheHtml(unittest.TestCase):
             "redirects": [("/a", "/", "removed")],
             "command": "cmd",
             "command_redirects": "cmd --apply-redirects",
+            "hops": ["13.0", "14.0"],
+            "view_errors": {
+                "13.0": {
+                    "total": 7,
+                    "distinct": 2,
+                    "by_kind": {"not_located": 5, "field_missing": 2},
+                    "attempts": 2,
+                    "rows": [
+                        {
+                            "kind": "not_located",
+                            "view": "base.vue_inventee",
+                            "model": "res.partner",
+                            "message": "Element '<xpath expr=\"//x\">'"
+                            " cannot be located in parent view",
+                            "count": 5,
+                        },
+                        {
+                            "kind": "field_missing",
+                            "view": None,
+                            "model": None,
+                            "message": "Field `champ_invente` does not exist",
+                            "count": 2,
+                        },
+                    ],
+                    "dropped": 0,
+                    "logged": True,
+                },
+                "14.0": {
+                    "total": 0,
+                    "distinct": 0,
+                    "by_kind": {},
+                    "attempts": 0,
+                    "rows": [],
+                    "dropped": 0,
+                    "logged": False,
+                },
+            },
         }
 
     def test_customer_content_is_escaped(self):
@@ -632,6 +669,79 @@ class TestTheHtml(unittest.TestCase):
         self.assertIn("data-state='removed'", sortie)
         self.assertIn("class='review'", sortie)
         self.assertIn("/pied", sortie)
+
+    def test_view_problems_are_counted_per_hop(self):
+        entries = report.compare_pages([page("/a", text=LONG)], [page("/a")])
+        sortie = report.render(self.rapport(entries))
+        self.assertIn("id='view-errors'", sortie)
+        self.assertIn("href='#view-errors'", sortie)
+        # 13.0 : total, distincts, par type (not_located puis field_missing,
+        # dans l'ordre des types), tentatives.
+        self.assertIn(
+            "<tr><td>13.0</td><td>7</td><td>2</td><td>5</td><td>2</td>"
+            "<td>2</td></tr>",
+            sortie,
+        )
+        self.assertIn("OpenUpgrade 14", sortie)
+        # 19.0, la cible, n'a pas de journal lu.
+        self.assertIn("<tr><td>19.0</td><td colspan='5'>", sortie)
+        self.assertIn("base.vue_inventee", sortie)
+        self.assertNotIn('<xpath expr="//x">', sortie)
+        self.assertIn("&lt;xpath expr=&quot;//x&quot;&gt;", sortie)
+
+    def test_the_hop_detail_agrees_with_problems_in_french(self):
+        from script.todo import todo_i18n
+
+        entries = report.compare_pages([page("/a", text=LONG)], [page("/a")])
+        rapport = self.rapport(entries)
+        with mock.patch.object(todo_i18n, "_current_lang", "fr"):
+            sortie = report.view_errors_by_hop_html(rapport)
+        self.assertIn("Odoo 13.0 — 7 problèmes, 2 distincts</summary>", sortie)
+
+    def test_a_report_without_view_problems_renders(self):
+        entries = report.compare_pages([page("/a", text=LONG)], [page("/a")])
+        rapport = self.rapport(entries)
+        del rapport["view_errors"]
+        del rapport["hops"]
+        sortie = report.render(rapport)
+        self.assertIn("id='view-errors'", sortie)
+
+    def test_the_step_logs_come_from_the_progression_checkout(self):
+        racine = os.path.join(os.sep, "x", "checkout_invente")
+        self.assertEqual(
+            report.step_log_dir(
+                "base_inventee", os.path.join(racine, report.PROGRESSION_FILE)
+            ),
+            os.path.join(
+                racine,
+                "private",
+                "odoo",
+                "migration",
+                "base_inventee",
+                "step_log",
+            ),
+        )
+        archive = os.path.join(
+            racine,
+            "private",
+            "odoo",
+            "migration",
+            "base_inventee",
+            "migration_log",
+            "a.json",
+        )
+        self.assertEqual(
+            report.step_log_dir("base_inventee", archive),
+            os.path.join(
+                racine,
+                "private",
+                "odoo",
+                "migration",
+                "base_inventee",
+                "step_log",
+            ),
+        )
+        self.assertIsNone(report.step_log_dir("base_inventee", None))
 
     def test_a_screenshot_is_linked_full_size(self):
         avec = page("/a", text=LONG)

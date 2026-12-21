@@ -76,6 +76,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import outbound_report  # noqa: E402
 import smoke_internal_ui as internal  # noqa: E402
 import smoke_public_url as smoke  # noqa: E402
+import view_error_log  # noqa: E402
 from obsolete_model_refs import KIND_LABEL, REASON_LABEL  # noqa: E402
 
 from script import lib_processus  # noqa: E402
@@ -3047,6 +3048,31 @@ def migration_state(source_database, racine=".", checkout=None):
     return {}, [], None
 
 
+def step_log_dir(source_database, progression_path):
+    """Le répertoire des journaux d'étapes du checkout dont vient
+    <progression_path>, celui que `migration_state` a retenu.
+
+    Une progression courante, <checkout>/PROGRESSION_FILE, donne
+    <checkout>/private/odoo/migration/<base>/step_log ; une progression
+    archivée, <...>/<base>/migration_log/<fichier>.json, le step_log voisin.
+    None sans progression : aucun autre checkout n'est deviné.
+    """
+    if not progression_path:
+        return None
+    chemin = os.path.abspath(progression_path)
+    suffixe = os.sep + PROGRESSION_FILE
+    if chemin.endswith(suffixe):
+        return os.path.join(
+            chemin[: -len(suffixe)],
+            "private",
+            "odoo",
+            "migration",
+            source_database,
+            "step_log",
+        )
+    return os.path.join(os.path.dirname(os.path.dirname(chemin)), "step_log")
+
+
 def reinstalled_rows(progression, target_modules=()):
     """Les modules retirés faute de code en chemin, une ligne chacun.
 
@@ -5691,6 +5717,110 @@ def changes_by_hop_html(report):
     return "".join(out)
 
 
+def view_error_kind_label(kind):
+    """Le libellé traduit d'un type de problème de vue."""
+    return {
+        "not_located": t("Not found in the parent view"),
+        "field_missing": t("Missing field"),
+        "attrs_states": t("attrs and states no longer used"),
+        "invalid_action": t("Invalid action"),
+        "private_action": t("Private method on a button"),
+        "group_missing": t("Missing group"),
+        "deprecated_active_id": t("Deprecated active_id"),
+    }.get(kind) or t("Other")
+
+
+def view_errors_by_hop_html(report):
+    """Les problèmes de vues journalisés par OpenUpgrade, palier par
+    palier : un tableau des comptes, puis le détail de chaque palier.
+
+    Lit report["view_errors"] ({version: résumé} de
+    view_error_log.scan_step_logs), absent d'un rapport plus ancien. Une
+    version sans résumé n'a pas de journal lu ; une version que la
+    migration ne journalise pas le dit au lieu d'afficher 0.
+    """
+    donnees = report.get("view_errors") or {}
+    out = [
+        f"<h3 id='view-errors'>{esc(t('View problems at each version'))}</h3>"
+        f"<p class='sub'>{esc(t('Logged by Odoo during each migration hop'))}"
+        f" {esc(t('without stopping it: views to check after the migration.'))}"
+        "</p>"
+    ]
+    if not donnees:
+        out.append(f"<p>{esc(t('No migration step log found.'))}</p>")
+        return "".join(out)
+    versions = list(report.get("hops") or [])
+    cible = (report.get("target") or {}).get("version")
+    if cible:
+        versions.append(cible)
+    versions += [v for v in donnees if v not in versions]
+    versions.sort(
+        key=lambda v: float(v) if re.match(r"^\d+(\.\d+)?$", v) else 0
+    )
+    kinds = [
+        k
+        for k in view_error_log.KIND_ORDER
+        if any((d.get("by_kind") or {}).get(k) for d in donnees.values())
+    ]
+    colonnes = 3 + len(kinds)
+    out.append(
+        f"<table><tr><th>{esc(t('Version'))}</th>"
+        f"<th>{esc(t('Total'))}</th><th>{esc(t('Distinct'))}</th>"
+        + "".join(f"<th>{esc(view_error_kind_label(k))}</th>" for k in kinds)
+        + f"<th>{esc(t('Attempts'))}</th></tr>"
+    )
+    for version in versions:
+        d = donnees.get(version)
+        if d is None:
+            out.append(
+                f"<tr><td>{esc(version)}</td><td colspan='{colonnes}'>"
+                f"{esc(t('no step log'))}</td></tr>"
+            )
+        elif not d.get("logged", True):
+            out.append(
+                f"<tr><td>{esc(version)}</td><td colspan='{colonnes}'>"
+                f"{esc(t('not logged by OpenUpgrade'))}"
+                f" {esc(version.split('.')[0])}</td></tr>"
+            )
+        else:
+            par_kind = d.get("by_kind") or {}
+            out.append(
+                f"<tr><td>{esc(version)}</td><td>{esc(d.get('total', 0))}</td>"
+                f"<td>{esc(d.get('distinct', 0))}</td>"
+                + "".join(f"<td>{esc(par_kind.get(k, 0))}</td>" for k in kinds)
+                + f"<td>{esc(d.get('attempts', 0))}</td></tr>"
+            )
+    out.append("</table>")
+    for version in versions:
+        d = donnees.get(version) or {}
+        if not d.get("rows"):
+            continue
+        out.append(
+            f"<details><summary>Odoo {esc(version)} — {esc(d.get('total', 0))}"
+            f" {esc(t('problems'))}, {esc(d.get('distinct', 0))}"
+            f" {esc(t('distinct (problems)'))}</summary>"
+            f"<table><tr><th>{esc(t('View'))}</th><th>{esc(t('Model'))}</th>"
+            f"<th>{esc(t('Kind'))}</th><th>{esc(t('Message'))}</th>"
+            f"<th>{esc(t('Count'))}</th></tr>"
+        )
+        for row in d["rows"]:
+            out.append(
+                f"<tr><td><code>{esc(row.get('view') or '—')}</code></td>"
+                f"<td><code>{esc(row.get('model') or '—')}</code></td>"
+                f"<td>{esc(view_error_kind_label(row.get('kind')))}</td>"
+                f"<td><code>{esc(row.get('message'))}</code></td>"
+                f"<td>{esc(row.get('count', 0))}</td></tr>"
+            )
+        out.append("</table>")
+        if d.get("dropped"):
+            out.append(
+                f"<p class='sub'>{esc(d['dropped'])}"
+                f" {esc(t('more distinct problems not shown.'))}</p>"
+            )
+        out.append("</details>")
+    return "".join(out)
+
+
 def render(report):
     """Le HTML complet du rapport, d'un seul tenant."""
     src, tgt = report["source"], report["target"]
@@ -5731,6 +5861,7 @@ def render(report):
         f"<a href='#reinstalled'>{esc(t('Modules reinstalled'))}</a>"
         f"<a href='#decisions'>{esc(t('Decisions'))}</a>"
         f"<a href='#migration'>{esc(t('Migration details'))}</a>"
+        f"<a href='#view-errors'>{esc(t('View problems'))}</a>"
         "</div></nav>",
         "<main class='wrap'>",
         f"<h2 id='summary'>{esc(t('Summary'))}</h2><div class='tiles'>",
@@ -5911,6 +6042,7 @@ def render(report):
         "</table>"
     )
     out.append(changes_by_hop_html(report))
+    out.append(view_errors_by_hop_html(report))
     out.append(
         f"<h3>{esc(t('Modules without successor'))} ({len(perdus)})</h3>"
         f"<p class='sub'>{esc(t('Installed before, absent after, and not'))}"
@@ -6130,6 +6262,9 @@ def build(config, log=print):
         "languages": lst_lang,
         "entries": entries,
         "hops": [h["version"] for h in hops],
+        "view_errors": view_error_log.scan_step_logs(
+            step_log_dir(config.source, progression_path)
+        ),
         "sitewide": sitewide,
         "menus": compare_menus(source["menus"], target["menus"]),
         "apps": compare_apps(source.get("apps"), target.get("apps")),
