@@ -62,4 +62,10 @@ case "${FAMILLE}" in
     ;;
 esac
 
-./.venv.erplibre/bin/python ./script/database/migration_cluster.py bindir
+# La vérification lit les binaires posés. Le venv des outils n'existe pas
+# encore sur une machine neuve, où ce script peut précéder la première
+# installation d'Odoo : « bindir » ne demande que la bibliothèque standard,
+# et le python3 du système le fait tourner.
+PYTHON_OUTILS=./.venv.erplibre/bin/python
+[ -x "${PYTHON_OUTILS}" ] || PYTHON_OUTILS=python3
+"${PYTHON_OUTILS}" ./script/database/migration_cluster.py bindir

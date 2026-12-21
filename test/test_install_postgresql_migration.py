@@ -88,6 +88,14 @@ class TestDebian(Base):
         self.assertIn("pgdg/apt.postgresql.org.sh -y", trace)
         self.assertIn("apt-get install -y postgresql-16", trace)
 
+    def test_sans_venv_des_outils_le_python3_du_systeme_verifie(self):
+        # Machine neuve : ce script peut précéder la création du venv.
+        shutil.rmtree(os.path.join(self.racine, ".venv.erplibre"))
+        self.commande("python3", f'echo "python3 $*" >> "{self.trace}"')
+        done, trace = self.lancer("ID=debian\n")
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("python3 ./script/database/migration_cluster.py bindir", trace)
+
 
 class TestLeReste(Base):
     def test_fedora_s_arrete_en_le_disant(self):
