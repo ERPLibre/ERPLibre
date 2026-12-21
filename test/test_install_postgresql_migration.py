@@ -88,6 +88,17 @@ class TestDebian(Base):
         self.assertIn("pgdg/apt.postgresql.org.sh -y", trace)
         self.assertIn("apt-get install -y postgresql-16", trace)
 
+    def test_le_version_d_os_release_n_ecrase_pas_celle_de_postgresql(self):
+        # Debian définit VERSION dans os-release ; sourcé tel quel, il
+        # remplaçait le 16 du script.
+        done, trace = self.lancer(
+            'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nVERSION_ID="13"\n'
+            'VERSION="13 (trixie)"\nVERSION_CODENAME=trixie\nID=debian\n'
+        )
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("apt-get install -y postgresql-16", trace)
+        self.assertNotIn("postgresql-13", trace)
+
     def test_sans_venv_des_outils_le_python3_du_systeme_verifie(self):
         # Machine neuve : ce script peut précéder la création du venv.
         shutil.rmtree(os.path.join(self.racine, ".venv.erplibre"))

@@ -27,9 +27,14 @@ set -euo pipefail
 
 VERSION=16
 OS_RELEASE="${EL_OS_RELEASE:-/etc/os-release}"
+# os-release est lu dans un sous-shell : sourcé ici, son propre VERSION
+# (« 13 (trixie) » sur Debian) écraserait celle de PostgreSQL, et apt
+# chercherait le paquet « postgresql-13 (trixie) ». Seuls ID et ID_LIKE
+# en sortent.
 # shellcheck disable=SC1090
-. "${OS_RELEASE}"
-FAMILLE=" ${ID:-} ${ID_LIKE:-} "
+ID="$(. "${OS_RELEASE}" && echo "${ID:-}")"
+# shellcheck disable=SC1090
+FAMILLE="$(. "${OS_RELEASE}" && echo " ${ID:-} ${ID_LIKE:-} ")"
 
 case "${FAMILLE}" in
   *" arch "*)
