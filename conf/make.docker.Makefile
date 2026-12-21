@@ -65,6 +65,12 @@ docker_exec_erplibre_privilege:
 	./script/docker/docker_exec.sh --privilege
 
 # build docker
+# Every Odoo version of the catalogue in one image, for the migration:
+# docker/Dockerfile.migration, see docker/README.md.
+.PHONY: docker_build_migration
+docker_build_migration:
+	./script/docker/docker_build_migration.sh
+
 .PHONY: docker_build_odoo_20
 docker_build_odoo_20:
 	./script/docker/docker_build.sh --odoo_20

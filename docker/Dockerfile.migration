@@ -1,0 +1,206 @@
+# syntax=docker/dockerfile:1
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+#
+# L'image de migration : TOUTES les versions d'Odoo du catalogue dans un seul
+# checkout, comme sur un poste où « make install_odoo_all_version » a tourné,
+# pour monter une base de version en version avec TODO › Migration.
+#
+# Construite par script/docker/docker_build_migration.sh, jamais directement :
+# le script fournit le code du commit HEAD sous forme de git bundle, ce qui
+# laisse dehors tout ce que git ne suit pas — private/, tasks/, les
+# sauvegardes de clients, les venvs du poste.
+#
+# Rien ici ne réécrit l'installation : ce sont les installateurs du dépôt qui
+# tournent, sur une Debian, sous un compte non root qui a sudo, exactement
+# comme sur un hôte. L'image vaut donc aussi pour éprouver ces installateurs.
+#
+# Une couche par version d'Odoo : la construction reprend à la version en
+# échec, et non au début. La version par défaut du catalogue s'installe en
+# dernier et reste la version active.
+
+ARG DEBIAN_NAME=trixie
+FROM debian:${DEBIAN_NAME}
+
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    DEBIAN_FRONTEND=noninteractive \
+    EL_NON_INTERACTIVE=1 \
+    EL_INSTALL_MISE=1
+
+# EL_INSTALL_MISE=1 : sans terminal, lib_python_provider.sh ne pose mise que
+# si on le lui dit, et sans mise aucun interpréteur n'existe pour le venv des
+# outils, dont la version n'est pas celle de Debian. mise fournit les CPython
+# précompilés de 3.8 et plus ; pyenv compile encore 2.7 et 3.7.
+
+# Posée par BuildKit selon la plateforme construite ; dpkg la donne sous le
+# même nom quand un constructeur sans BuildKit la tait.
+ARG TARGETARCH
+
+# Le strict nécessaire pour que les installateurs du dépôt démarrent : sudo
+# et un python3, le reste est leur affaire. firefox-esr et geckodriver
+# servent au rapport HTML de la migration (report_migration.py), qui pilote
+# Firefox par Selenium : dans l'espace réseau coupé de la migration, Selenium
+# Manager ne peut rien télécharger, le navigateur et son pilote doivent donc
+# être là avant. util-linux porte unshare, par lequel la migration coupe le
+# réseau des processus d'Odoo.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    firefox-esr \
+    git \
+    gnupg \
+    iproute2 \
+    lsb-release \
+    make \
+    postgresql-common \
+    procps \
+    python3 \
+    python3-venv \
+    sudo \
+    util-linux \
+    xz-utils \
+    && if [ ! -e /usr/bin/firefox ]; then ln -s /usr/bin/firefox-esr /usr/local/bin/firefox; fi \
+    && rm -rf /var/lib/apt/lists/*
+
+# geckodriver, à la version épinglée ; l'empreinte de chaque archive est
+# vérifiée avant de l'extraire, une page d'erreur s'extrairait sinon.
+ARG GECKODRIVER_VERSION=0.36.0
+RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
+    && case "${arch}" in \
+         amd64) gd_arch=linux64 \
+           && gd_sha256=0bde38707eb0a686a20c6bd50f4adcc7d60d4f73c60eb83ee9e0db8f65823e04 ;; \
+         arm64) gd_arch=linux-aarch64 \
+           && gd_sha256=b5fd13fc8f05ca99292700896d43fa986747a01b5fdc77f7bfc88a3707dc4241 ;; \
+         *) echo "geckodriver : aucun build pour ${arch}." >&2 ; exit 1 ;; \
+       esac \
+    && curl -fsSL -o /tmp/geckodriver.tar.gz \
+         "https://github.com/mozilla/geckodriver/releases/download/v${GECKODRIVER_VERSION}/geckodriver-v${GECKODRIVER_VERSION}-${gd_arch}.tar.gz" \
+    && echo "${gd_sha256} /tmp/geckodriver.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/geckodriver.tar.gz -C /usr/local/bin geckodriver \
+    && rm /tmp/geckodriver.tar.gz \
+    && geckodriver --version | head -1
+
+# PostgreSQL 18, du dépôt PGDG, que pose le script de postgresql-common.
+# Installé ICI et non par install_debian_dependency.sh, qui le poserait
+# lui-même : ce script crée aussitôt le rôle de l'utilisateur, ce qui exige
+# un cluster EN MARCHE, et seule l'étape suivante peut le démarrer avant de
+# l'appeler. Il retrouve ensuite le 18 déjà posé et passe.
+RUN /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-18 postgresql-client-18 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Le compte de la migration. Son uid est celui de l'hôte qui construit
+# (EL_UID) : un volume monté depuis l'hôte reste lisible des deux côtés.
+# Jamais 0 : useradd refuserait l'uid de root, et un compte root ferait
+# tourner Odoo avec tous les droits.
+#
+# sudo sans mot de passe, parce que les installateurs l'appellent comme sur
+# un hôte ; ces variables traversent sudo, qui sinon les retire, et apt
+# poserait des questions à une construction sans terminal.
+ARG EL_UID=1000
+RUN if [ "${EL_UID}" = 0 ]; then echo "EL_UID=0 : le compte de la migration ne peut pas être root." >&2 ; exit 1 ; fi \
+    && useradd --create-home --uid "${EL_UID}" --shell /bin/bash erplibre \
+    && printf '%s\n' \
+         'erplibre ALL=(ALL) NOPASSWD:ALL' \
+         'Defaults env_keep += "DEBIAN_FRONTEND EL_NON_INTERACTIVE EL_INSTALL_MISE"' \
+         > /etc/sudoers.d/erplibre \
+    && chmod 0440 /etc/sudoers.d/erplibre \
+    && visudo -cf /etc/sudoers.d/erplibre
+
+USER erplibre
+# Docker pose HOME pour USER, pas USER ni LOGNAME. Les installateurs lisent
+# ${USER} : vide, le rôle PostgreSQL serait créé sans nom, ce que
+# PostgreSQL refuse, et config.conf recevrait un db_user vide.
+ENV USER=erplibre \
+    LOGNAME=erplibre \
+    EL_HOME=/home/erplibre/ERPLibre
+WORKDIR ${EL_HOME}
+
+# Les dossiers que le compose monte en volumes nommés, créés ICI sous le
+# compte : un volume nommé vide reprend, à son premier montage, le contenu
+# et le propriétaire du dossier de l'image ; sans lui, il naît à root et
+# rien ne peut y écrire. Les préférences du TODO, puis le filestore d'Odoo.
+RUN mkdir -p "${HOME}/.erplibre" "${HOME}/.local/share/Odoo"
+
+# Le code, depuis le bundle que fournit docker_build_migration.sh : un seul
+# commit, sans historique, sur la branche EL_GIT_BRANCH, que la génération du
+# manifeste local lit pour « repo init ». Monté le temps de la commande
+# seulement, le bundle ne reste dans aucune couche. L'origine redevient le
+# dépôt public, d'où « repo » et git tireront.
+ARG EL_GIT_BRANCH=master
+ARG EL_GIT_REMOTE=https://github.com/ERPLibre/ERPLibre.git
+RUN --mount=type=bind,source=erplibre.bundle,target=/tmp/erplibre.bundle \
+    git clone --quiet --branch "${EL_GIT_BRANCH}" /tmp/erplibre.bundle "${EL_HOME}" \
+    && git -C "${EL_HOME}" remote set-url origin "${EL_GIT_REMOTE}" \
+    && git -C "${EL_HOME}" symbolic-ref --short HEAD \
+    && git -C "${EL_HOME}" log -1 --format='%s'
+
+# Les dépendances du système, comme « make install_os », et les binaires de
+# PostgreSQL 16 du cluster de migration (migration_cluster.py). Le cluster
+# 18 tourne le temps de la commande : le rôle de l'utilisateur s'y crée.
+RUN sudo pg_ctlcluster 18 main start \
+    && ./script/install/install_debian_dependency.sh \
+    && ./script/install/install_postgresql_migration.sh \
+    && sudo pg_ctlcluster 18 main stop \
+    && sudo rm -rf /var/lib/apt/lists/*
+
+# Les versions d'Odoo à installer, une couche chacune, par la commande des
+# cibles « make install_odoo_<N> ». La liste par défaut est le catalogue
+# entier (conf/supported_version_erplibre.json), dans l'ordre de
+# « install_odoo_versions.py --all » : de la plus récente à la plus
+# ancienne, la version par défaut en dernier, qui reste donc la version
+# active. Le lot lui-même n'est pas appelé : après chaque installation, il
+# rebascule vers la version active AVANT elle. docker_build_migration.sh
+# --versions restreint la liste pour une construction d'essai ; une version
+# absente garde sa couche, vide, et la dernière installée reste active.
+#
+# Chaque couche vide ensuite les caches de pip et de Poetry, qui doubleraient
+# sinon le poids de l'image sans servir à la migration.
+#
+# EL_FREEZE=1 clone chaque dépôt sur le commit de son freeze-revision, comme
+# l'image de production : deux constructions du même commit d'ERPLibre
+# migrent avec le même code. Un ARG est dans l'environnement de chaque RUN
+# qui le suit.
+ARG EL_FREEZE=1
+ARG EL_ODOO_VERSIONS="20.0 19.0 17.0 16.0 15.0 14.0 13.0 12.0 11.0 10.0 9.0 8.0 18.0"
+RUN v=20.0 e=odoo20.0_python3.14.7; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=19.0 e=odoo19.0_python3.12.10; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=17.0 e=odoo17.0_python3.10.18; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=16.0 e=odoo16.0_python3.10.18; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=15.0 e=odoo15.0_python3.8.20; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=14.0 e=odoo14.0_python3.8.20; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=13.0 e=odoo13.0_python3.7.17; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=12.0 e=odoo12.0_python3.7.17; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=11.0 e=odoo11.0_python3.7.17; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=10.0 e=odoo10.0_python2.7.18; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=9.0 e=odoo9.0_python2.7.18; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=8.0 e=odoo8.0_python2.7.18; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+RUN v=18.0 e=odoo18.0_python3.12.16; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
+    && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv
+
+# Le bilan de ce que l'image porte, lu à chaque démarrage par l'entrypoint.
+RUN ls -d odoo*.0 .venv.odoo* | tee "${HOME}/erplibre_migration_versions.txt"
+
+COPY --chown=root:root --chmod=0755 entrypoint_migration.sh /usr/local/bin/entrypoint_migration.sh
+
+# Le serveur Odoo d'une base migrée, pour la regarder depuis l'hôte.
+EXPOSE 8069
+
+ENTRYPOINT ["/usr/local/bin/entrypoint_migration.sh"]
+CMD ["bash"]

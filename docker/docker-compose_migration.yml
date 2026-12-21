@@ -1,0 +1,53 @@
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+#
+# L'image de migration, toutes versions d'Odoo (docker/Dockerfile.migration).
+#
+#   EL_MIGRATION_BACKUPS=/chemin/des/sauvegardes \
+#     docker compose -f docker/docker-compose_migration.yml run --rm --service-ports migration
+#
+# Les sauvegardes sont lues en lecture seule sous /backups : le compte du
+# conteneur porte l'uid de qui a construit l'image, et une sauvegarde en
+# 0600 d'un autre compte de l'hôte lui reste illisible.
+#
+# Ce que la migration produit survit au conteneur, dans des volumes nommés :
+# rapports, archives et cluster PostgreSQL 16 (private/), bases archivées
+# (image_db/), bases restaurées (PostgreSQL), leur filestore, et les
+# préférences du TODO. Les checkouts de travail (~/erplibre_worktree), eux,
+# ne durent qu'une session : leur administration git vit dans le .git de
+# l'image, qui ne persiste pas.
+services:
+  migration:
+    image: ${EL_MIGRATION_IMAGE:-technolibre/erplibre-migration:1.8.0}
+    stdin_open: true
+    tty: true
+    # Firefox, qui capture les pages du rapport HTML, manque de mémoire
+    # partagée avec les 64 Mo que Docker donne par défaut.
+    shm_size: 2gb
+    # La migration coupe le réseau des processus d'Odoo par
+    # « unshare --user --net » (script/odoo/outbound_guard/netns.py). Le
+    # profil seccomp de Docker refuse de créer un espace de noms à un
+    # processus sans CAP_SYS_ADMIN, et AppArmor fait de même sur les hôtes
+    # qui l'activent. Ubuntu 23.10 et suivantes restreignent en plus les
+    # espaces de noms utilisateur par le noyau : il y faut aussi, sur l'hôte,
+    # « sysctl kernel.apparmor_restrict_unprivileged_userns=0 ». L'entrypoint
+    # dit au démarrage si la coupure est possible.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    ports:
+      - "127.0.0.1:${EL_MIGRATION_PORT:-8069}:8069"
+    volumes:
+      - ${EL_MIGRATION_BACKUPS:?EL_MIGRATION_BACKUPS names the folder of the backups}:/backups:ro
+      - migration_private:/home/erplibre/ERPLibre/private
+      - migration_image_db:/home/erplibre/ERPLibre/image_db
+      - migration_postgresql:/var/lib/postgresql
+      - migration_odoo_data:/home/erplibre/.local/share/Odoo
+      - migration_prefs:/home/erplibre/.erplibre
+
+volumes:
+  migration_private:
+  migration_image_db:
+  migration_postgresql:
+  migration_odoo_data:
+  migration_prefs:

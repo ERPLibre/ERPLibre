@@ -118,6 +118,48 @@ version's extra manifest, as the production install of TODO with extra
 modules does. `docker_build.sh --without_extra`, or the standard install in
 the build menu of TODO, leaves them out.
 
+### Migration image, every Odoo version
+
+`script/docker/docker_build_migration.sh` builds `docker/Dockerfile.migration`:
+one Debian trixie checkout that holds every Odoo version of the catalogue,
+8.0 to 20.0, to move a database up version by version with the migration of
+TODO. The repository's own installers run in it, under an account with sudo,
+as on a host where `make install_odoo_all_version` ran; one layer per
+version, so a failed build resumes at the failed version.
+
+- The code is the tree of the commit `HEAD`, as a single commit without
+  history on the current branch, passed as a git bundle: an uncommitted
+  change is not in the image, nothing git does not track — `private/`,
+  `tasks/`, a customer backup — can enter it, and a file removed by a past
+  commit does not come back through the history. A file tracked under
+  `private/`, other than its three public files, stops the build.
+- Each repository is cloned on its `freeze-revision`.
+- `--versions="12.0 18.0"` builds a trial image with those versions only;
+  `--dry-run` prints the docker command.
+- The full image weighs 25 to 40 GB, and the build writes as much in
+  intermediate layers: the script stops below 100 GB free under Docker's
+  root, which `--min-free-gb=<N>` changes.
+- Firefox ESR and geckodriver are in it for the HTML report, the migration
+  cutting the network of Odoo's processes.
+
+```bash
+make docker_build_migration
+EL_MIGRATION_BACKUPS=/path/of/backups \
+  docker compose -f docker/docker-compose_migration.yml run --rm --service-ports migration
+```
+
+The backups are read-only under `/backups`, read by an account with the uid
+of whoever built the image: a backup in mode 0600 owned by another host
+account stays unreadable. Reports, archives, restored databases and their
+filestore, and the TODO preferences stay in named volumes; working checkouts
+last one session only. The compose relaxes seccomp and AppArmor, without
+which `unshare` cannot cut the network of the migration; on Ubuntu 23.10 and
+later the host also needs
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0`, and the container
+says at start-up whether the cut works. Odoo answers on the host's
+`127.0.0.1:8069` only; Odoo 20 needs `--http-interface=0.0.0.0` to be
+reached from the host.
+
 ### Running ERPLibre using Docker-Compose
 
 Go at the root of this git project.
@@ -170,6 +212,49 @@ L'image porte aussi les modules extra, CybroOdoo et le reste du manifeste
 extra de la version, comme l'installation de production du TODO avec modules
 extra. `docker_build.sh --without_extra`, ou l'installation standard dans le
 menu de construction du TODO, les laisse de côté.
+
+### Image de migration, toutes les versions d'Odoo
+
+`script/docker/docker_build_migration.sh` construit
+`docker/Dockerfile.migration` : un seul checkout sur Debian trixie qui porte
+toutes les versions d'Odoo du catalogue, de 8.0 à 20.0, pour monter une base
+de version en version avec la migration du TODO. Les installateurs du dépôt
+y tournent eux-mêmes, sous un compte qui a sudo, comme sur un hôte où
+`make install_odoo_all_version` a tourné ; une couche par version, si bien
+qu'une construction en échec reprend à la version fautive.
+
+- Le code est l'arbre du commit `HEAD`, en un seul commit sans historique
+  sur la branche courante, passé en git bundle : une modification non
+  commitée n'est pas dans l'image, rien de ce que git ne suit pas —
+  `private/`, `tasks/`, une sauvegarde de client — ne peut y entrer, et un
+  fichier retiré par un commit passé n'y revient pas par l'historique. Un
+  fichier suivi sous `private/`, hors de ses trois fichiers publics, arrête
+  la construction.
+- Chaque dépôt est cloné sur son `freeze-revision`.
+- `--versions="12.0 18.0"` construit une image d'essai avec ces seules
+  versions ; `--dry-run` affiche la commande docker.
+- L'image complète pèse de 25 à 40 Go, et la construction en écrit autant en
+  couches intermédiaires : le script s'arrête sous 100 Go libres sous la
+  racine de Docker, seuil que change `--min-free-gb=<N>`.
+- Firefox ESR et geckodriver y sont pour le rapport HTML, la migration
+  coupant le réseau des processus d'Odoo.
+
+```bash
+make docker_build_migration
+EL_MIGRATION_BACKUPS=/chemin/des/sauvegardes \
+  docker compose -f docker/docker-compose_migration.yml run --rm --service-ports migration
+```
+
+Les sauvegardes sont en lecture seule sous `/backups`, lues par un compte à
+l'uid de qui a construit l'image : une sauvegarde en 0600 d'un autre compte
+de l'hôte lui reste illisible. Rapports, archives, bases restaurées et leur
+filestore, préférences du TODO restent dans des volumes nommés ; les
+checkouts de travail ne durent qu'une session. Le compose assouplit seccomp
+et AppArmor, sans quoi `unshare` ne peut pas couper le réseau de la
+migration ; Ubuntu 23.10 et suivantes demandent en plus, sur l'hôte,
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0`, et le conteneur dit
+au démarrage si la coupure fonctionne. Odoo ne répond qu'au `127.0.0.1:8069`
+de l'hôte ; Odoo 20 demande `--http-interface=0.0.0.0` pour y être joint.
 
 ### Exécuter ERPLibre avec Docker-Compose
 
