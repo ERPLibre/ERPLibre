@@ -66,16 +66,23 @@ adresse de multidiffusion) ou Internet. Aucun nom d'hôte : TODO ne fait
 aucune requête DNS, et le service dnsresolver, qui tient le cache DNS
 d'Android, n'en livre aucune entrée à un shell adb.
 
+Les processus viennent de PROCESS_ARGS (ps de toybox) : leur uid, et le
+nom que le téléphone donne à cet uid, qui nomme les uid du système absents
+de SYSTEM_UIDS. Sous un uid du système, plusieurs démons peuvent tenir un
+socket : la liste de ses processus (`processes_by_uid`) dit lesquels
+tournent, quand ni ss ni netstat ne donnent le processus.
+
 Le résumé par appli (`by_app`) réunit les sockets retenus sous leur
 propriétaire : un paquet (ou les paquets d'un uid partagé), un appId du
 système, ou un uid inconnu ; les sockets dont l'état n'a pas de nom
 (`unnamed_state`) se regroupent à part (`group_unnamed`), leurs ports
 réduits en plages (`port_ranges`).
 
-Les fonctions `parse_*`, `network_kind`, `interface_kind`, `interfaces`,
-`local_networks`, `remote_kind`, `exposure`, `address_interface`,
-`exposed`, `owner`, `service`, `sort_key`, `by_app`, `traffic_by_app`,
-`group_unnamed` et `port_ranges` travaillent sur des chaînes et des Socket, sans I/O ; `read` passe par mobile_adb et son exécuteur
+Les fonctions `parse_*`, `uid_names`, `network_kind`, `interface_kind`,
+`interfaces`, `local_networks`, `remote_kind`, `exposure`,
+`address_interface`, `exposed`, `owner`, `service`, `sort_key`, `by_app`,
+`traffic_by_app`, `processes_by_uid`, `group_unnamed` et `port_ranges`
+travaillent sur des chaînes et des Socket, sans I/O ; `read` passe par mobile_adb et son exécuteur
 injectable. Aucune phrase affichée : mobile_menu traduit.
 """
 
@@ -111,6 +118,10 @@ NETWORK_ARGS = [
     " ip -4 route show table all; ip -6 route show table all",
 ]
 CONNECTIVITY_ARGS = ["shell", "dumpsys", "connectivity"]
+# ps de toybox (Android 8 et suivants) : -A pour tous les processus, -o
+# pour l'uid en nombre, le nom d'utilisateur que getpwuid donne et le nom
+# du processus en dernier, seule colonne qui peut porter un blanc.
+PROCESS_ARGS = ["shell", "ps", "-A", "-o", "UID,PID,USER,NAME"]
 PACKAGES_ARGS = (
     ["shell", "cmd", "package", "list", "packages", "-U"],
     ["shell", "pm", "list", "packages", "-U"],
@@ -123,15 +134,131 @@ ESTABLISHED = "ESTABLISHED"
 #: de connexion.
 KEPT_STATES = (LISTEN, UNCONN, ESTABLISHED)
 
-#: Les uid du système nommés par android_filesystem_config.h (AID_*).
+#: Les uid du système et leur nom : les AID_* d'android_filesystem_config.h
+#: (system/core, libcutils/include/private) d'android-15.0.0_r1, hors des
+#: plages *_START/*_END. Le nom est celui que getpwuid rend : le
+#: suffixe du #define en minuscules, sauf mediadrm, mediaex et mediacodec
+#: que fs_config_generator.py garde sans le souligné. Le nom que ps
+#: donne au téléphone l'emporte (uid_names) : il nomme aussi les uid
+#: absents de la table, ceux des plages réservées au constructeur (OEM,
+#: ODM, vendor…) et ceux d'une version d'Android plus récente.
 SYSTEM_UIDS = {
     0: "root",
+    1: "daemon",
+    2: "bin",
+    3: "sys",
     1000: "system",
     1001: "radio",
     1002: "bluetooth",
+    1003: "graphics",
+    1004: "input",
+    1005: "audio",
+    1006: "camera",
+    1007: "log",
+    1008: "compass",
+    1009: "mount",
     1010: "wifi",
+    1011: "adb",
+    1012: "install",
     1013: "media",
+    1014: "dhcp",
+    1015: "sdcard_rw",
+    1016: "vpn",
+    1017: "keystore",
+    1018: "usb",
+    1019: "drm",
+    1020: "mdnsr",
+    1021: "gps",
+    1022: "unused1",
+    1023: "media_rw",
+    1024: "mtp",
+    1025: "unused2",
+    1026: "drmrpc",
+    1027: "nfc",
+    1028: "sdcard_r",
+    1029: "clat",
+    1030: "loop_radio",
+    1031: "mediadrm",
+    1032: "package_info",
+    1033: "sdcard_pics",
+    1034: "sdcard_av",
+    1035: "sdcard_all",
+    1036: "logd",
+    1037: "shared_relro",
+    1038: "dbus",
+    1039: "tlsdate",
+    1040: "mediaex",
+    1041: "audioserver",
+    1042: "metrics_coll",
+    1043: "metricsd",
+    1044: "webserv",
+    1045: "debuggerd",
+    1046: "mediacodec",
+    1047: "cameraserver",
+    1048: "firewall",
+    1049: "trunks",
+    1050: "nvram",
+    1051: "dns",
+    1052: "dns_tether",
+    1053: "webview_zygote",
+    1054: "vehicle_network",
+    1055: "media_audio",
+    1056: "media_video",
+    1057: "media_image",
+    1058: "tombstoned",
+    1059: "media_obb",
+    1060: "ese",
+    1061: "ota_update",
+    1062: "automotive_evs",
+    1063: "lowpan",
+    1064: "hsm",
+    1065: "reserved_disk",
+    1066: "statsd",
+    1067: "incidentd",
+    1068: "secure_element",
+    1069: "lmkd",
+    1070: "llkd",
+    1071: "iorapd",
+    1072: "gpu_service",
+    1073: "network_stack",
+    1074: "gsid",
+    1075: "fsverity_cert",
+    1076: "credstore",
+    1077: "external_storage",
+    1078: "ext_data_rw",
+    1079: "ext_obb_rw",
+    1080: "context_hub",
+    1081: "virtualizationservice",
+    1082: "artd",
+    1083: "uwb",
+    1084: "thread_network",
+    1085: "diced",
+    1086: "dmesgd",
+    1087: "jc_weaver",
+    1088: "jc_strongbox",
+    1089: "jc_identitycred",
+    1090: "sdk_sandbox",
+    1091: "security_log_writer",
+    1092: "prng_seeder",
+    1093: "uprobestats",
     2000: "shell",
+    2001: "cache",
+    2002: "diag",
+    3001: "net_bt_admin",
+    3002: "net_bt",
+    3003: "inet",
+    3004: "net_raw",
+    3005: "net_admin",
+    3006: "net_bw_stats",
+    3007: "net_bw_acct",
+    3009: "readproc",
+    3010: "wakelock",
+    3011: "uhid",
+    3012: "readtracefs",
+    3013: "virtualmachine",
+    9997: "everybody",
+    9998: "misc",
+    9999: "nobody",
 }
 #: Les uid négatifs de NetworkStats : le trafic des applis désinstallées
 #: et celui du partage de connexion.
@@ -256,6 +383,7 @@ _RE_SS_UID = re.compile(r"\buid:(\d+)")
 _RE_SS_INO = re.compile(r"\bino:\d+")
 _RE_SS_USERS = re.compile(r'users:\(\("([^"]+)"')
 _RE_SECTION_PROC = re.compile(r"^## (\w+)$")
+_PS_HEADER = ["UID", "PID", "USER", "NAME"]
 
 
 @dataclasses.dataclass
@@ -294,7 +422,9 @@ class Releve:
     None quand dumpsys netstats n'a pas pu se lire, et `traffic_s` la
     durée de sa lecture. `interfaces` est ce que rend `interfaces`, None
     quand ip n'a listé aucune adresse ; `connectivity` ce que rend
-    parse_connectivity ; `network_s` la durée des deux lectures."""
+    parse_connectivity ; `network_s` la durée des deux lectures.
+    `processes` est ce que rend parse_ps, None quand ps n'a pas pu se
+    lire, et `processes_s` la durée de sa lecture."""
 
     source: str = None
     sockets: list = dataclasses.field(default_factory=list)
@@ -310,6 +440,13 @@ class Releve:
     # avant 3.14 évalue l'annotation à la définition de la classe.
     connectivity: "Connectivity" = None
     network_s: float = 0.0
+    processes: list = None
+    processes_s: float = 0.0
+
+    @property
+    def names(self):
+        """Les noms d'uid du système que ps donne (uid_names)."""
+        return uid_names(self.processes)
 
 
 @dataclasses.dataclass
@@ -375,6 +512,38 @@ class AppTraffic:
     @property
     def total(self):
         return sum(self.bytes.values())
+
+
+@dataclasses.dataclass
+class Process:
+    """Un processus que ps liste : son uid, son pid, le nom d'utilisateur
+    imprimé (l'uid en chiffres quand le téléphone ne le nomme pas) et son
+    nom ; un fil du noyau a son nom entre crochets."""
+
+    uid: int
+    pid: int
+    user: str
+    name: str
+
+    @property
+    def kernel(self):
+        return self.name.startswith("[") and self.name.endswith("]")
+
+
+@dataclasses.dataclass
+class UidProcesses:
+    """Les processus d'un propriétaire du système ou d'un uid inconnu.
+    `kind` et `name` sont ceux d'`owner` ; `uids` liste les uid lus,
+    triés ; `processes` les noms des processus hors fils du noyau, triés,
+    un nom répété autant de fois qu'il tourne ; `kernel` compte les fils
+    du noyau ; `sockets` les sockets retenus du même propriétaire."""
+
+    kind: str
+    name: str
+    uids: list = dataclasses.field(default_factory=list)
+    processes: list = dataclasses.field(default_factory=list)
+    kernel: int = 0
+    sockets: int = 0
 
 
 @dataclasses.dataclass
@@ -587,6 +756,33 @@ def parse_packages(texte):
     for noms in paquets.values():
         noms.sort()
     return paquets
+
+
+def parse_ps(texte):
+    """[Process] lus dans la sortie de PROCESS_ARGS, None sans sa ligne
+    d'en-tête (`UID PID USER NAME`), ce que rend un ps qui ignore -o (la
+    toolbox d'avant Android 8) ou un refus."""
+    processus = None
+    for ligne in (texte or "").splitlines():
+        if processus is None:
+            if ligne.split() == _PS_HEADER:
+                processus = []
+            continue
+        mots = ligne.strip().split(None, 3)
+        if len(mots) < 4 or not mots[0].isdigit() or not mots[1].isdigit():
+            continue
+        processus.append(Process(int(mots[0]), int(mots[1]), mots[2], mots[3]))
+    return processus
+
+
+def uid_names(processus):
+    """{appId: nom} des uid du système de l'utilisateur 0 que ps nomme ;
+    un nom que ps écrit en chiffres n'en est pas un."""
+    noms = {}
+    for p in processus or ():
+        if p.uid < FIRST_APP_ID and not p.user.isdigit():
+            noms.setdefault(p.uid, p.user)
+    return noms
 
 
 def _network_type(nom):
@@ -870,10 +1066,11 @@ def exposed(socket, liste=None):
     return True
 
 
-def owner(uid, paquets):
+def owner(uid, paquets, noms=None):
     """(genre, nom) du propriétaire d'un uid : ("package", "a, b"),
-    ("system", nom AID ou ""), ("removed", "") et ("tethering", "") pour
-    les uid négatifs de NetworkStats, ou ("unknown", "")."""
+    ("system", nom ou ""), ("removed", "") et ("tethering", "") pour les
+    uid négatifs de NetworkStats, ou ("unknown", ""). Le nom d'un uid du
+    système est celui de `noms` (uid_names), sinon de SYSTEM_UIDS."""
     if uid is None:
         return "unknown", ""
     if uid < 0:
@@ -881,7 +1078,8 @@ def owner(uid, paquets):
         return genre.get(uid, "unknown"), ""
     app_id = uid % PER_USER_RANGE
     if app_id < FIRST_APP_ID:
-        return "system", SYSTEM_UIDS.get(app_id, "")
+        nom = (noms or {}).get(app_id) or SYSTEM_UIDS.get(app_id, "")
+        return "system", nom
     if app_id <= LAST_APP_ID and paquets and app_id in paquets:
         return "package", ", ".join(paquets[app_id])
     return "unknown", ""
@@ -933,10 +1131,10 @@ def remote_host(socket):
     return str(ip)
 
 
-def _owner_key(uid, paquets):
+def _owner_key(uid, paquets, noms=None):
     """(clé de regroupement, genre, nom) : un paquet se regroupe par ses
     noms, un uid du système par son appId, un uid inconnu par lui-même."""
-    genre, nom = owner(uid, paquets)
+    genre, nom = owner(uid, paquets, noms)
     if genre == "package":
         return (genre, nom), genre, nom
     if genre == "system":
@@ -944,15 +1142,15 @@ def _owner_key(uid, paquets):
     return (genre, uid), genre, nom
 
 
-def by_app(sockets, paquets, unnamed=(), interfaces=None):
+def by_app(sockets, paquets, noms=None, unnamed=(), interfaces=None):
     """[AppSummary] des sockets retenus et des sockets `unnamed` à l'état
     sans nom, un par propriétaire : le plus de ports exposés d'abord, puis
     le plus de ports à l'écoute, de connexions, d'hôtes distants et de
-    sockets sans nom d'état, le nom départageant les égalités.
-    `interfaces` est la liste d'exposed."""
+    sockets sans nom d'état, le nom départageant les égalités. `noms` est
+    celui d'owner, `interfaces` la liste d'exposed."""
     resumes = {}
     for socket in list(sockets) + list(unnamed):
-        cle, genre, nom = _owner_key(socket.uid, paquets)
+        cle, genre, nom = _owner_key(socket.uid, paquets, noms)
         resume = resumes.get(cle)
         if resume is None:
             resume = resumes[cle] = AppSummary(genre, nom)
@@ -983,20 +1181,26 @@ def by_app(sockets, paquets, unnamed=(), interfaces=None):
     )
 
 
-def traffic_by_app(trafic, paquets, sockets=()):
+def _sockets_by_owner(sockets, paquets, noms):
+    """{clé de _owner_key: nombre de sockets}."""
+    nombres = {}
+    for socket in sockets:
+        cle = _owner_key(socket.uid, paquets, noms)[0]
+        nombres[cle] = nombres.get(cle, 0) + 1
+    return nombres
+
+
+def traffic_by_app(trafic, paquets, sockets=(), noms=None):
     """[AppTraffic] du trafic de parse_netstats, un par propriétaire
     regroupé comme by_app, chacun avec le nombre de `sockets` du même
     propriétaire : le plus d'octets d'abord, le nom départageant les
     égalités. Un propriétaire sans octet n'y figure pas."""
-    nombres = {}
-    for socket in sockets:
-        cle = _owner_key(socket.uid, paquets)[0]
-        nombres[cle] = nombres.get(cle, 0) + 1
+    nombres = _sockets_by_owner(sockets, paquets, noms)
     resumes = {}
     for uid, comptes in (trafic or {}).items():
         if not any(comptes.values()):
             continue
-        cle, genre, nom = _owner_key(uid, paquets)
+        cle, genre, nom = _owner_key(uid, paquets, noms)
         resume = resumes.get(cle)
         if resume is None:
             resume = resumes[cle] = AppTraffic(genre, nom, sockets=nombres.get(cle, 0))
@@ -1007,6 +1211,35 @@ def traffic_by_app(trafic, paquets, sockets=()):
     for resume in resumes.values():
         resume.uids.sort()
     return sorted(resumes.values(), key=lambda r: (-r.total, r.kind, r.name, r.uids))
+
+
+def processes_by_uid(processus, paquets, sockets=(), noms=None):
+    """[UidProcesses] des processus de parse_ps qui tournent sous un uid
+    du système ou un uid inconnu, regroupés comme by_app, chacun avec le
+    nombre de `sockets` du même propriétaire : le plus de sockets
+    d'abord, puis par uid. Les processus d'un paquet n'y figurent pas :
+    le paquet les nomme déjà."""
+    nombres = _sockets_by_owner(sockets, paquets, noms)
+    groupes = {}
+    for p in processus or ():
+        cle, genre, nom = _owner_key(p.uid, paquets, noms)
+        if genre not in ("system", "unknown"):
+            continue
+        groupe = groupes.get(cle)
+        if groupe is None:
+            groupe = groupes[cle] = UidProcesses(
+                genre, nom, sockets=nombres.get(cle, 0)
+            )
+        if p.uid not in groupe.uids:
+            groupe.uids.append(p.uid)
+        if p.kernel:
+            groupe.kernel += 1
+        else:
+            groupe.processes.append(p.name)
+    for groupe in groupes.values():
+        groupe.uids.sort()
+        groupe.processes.sort()
+    return sorted(groupes.values(), key=lambda g: (-g.sockets, g.uids))
 
 
 def port_ranges(ports):
@@ -1066,8 +1299,8 @@ def _packages(serial, adb, run):
 
 def read(serial, adb="adb", run=None, horloge=None):
     """Un Releve de `serial` : ss, sinon netstat, sinon /proc/net, puis la
-    liste des paquets, le trafic, les interfaces et dumpsys connectivity
-    quand une source a répondu ; ss et netstat ne servent que s'ils listent
+    liste des paquets, le trafic, les interfaces, dumpsys connectivity et
+    les processus quand une source a répondu ; ss et netstat ne servent que s'ils listent
     au moins un socket, et ss jamais quand il dit n'avoir pas accès à
     netlink (NETLINK_DENIED). Un appareil qui refuse
     adb rend un relevé vide, sans source, et le message d'adb dans
@@ -1128,4 +1361,10 @@ def read(serial, adb="adb", run=None, horloge=None):
         # l'ordre de sort_key se refait une fois les interfaces lues.
         releve.sockets.sort(key=lambda s: sort_key(s, releve.interfaces))
     releve.network_s = horloge() - debut
+    debut = horloge()
+    code, sortie = mobile_adb.lancer(
+        adb, ["-s", serial] + PROCESS_ARGS, run=run, erreurs=False
+    )
+    releve.processes = parse_ps(sortie) if code == 0 else None
+    releve.processes_s = horloge() - debut
     return releve

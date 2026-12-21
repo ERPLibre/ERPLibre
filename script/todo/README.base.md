@@ -186,6 +186,9 @@ connection, the uid and the app that owns it. The list comes from `ss
 source. The uid leads to its package through `cmd package list packages
 -U`, else `pm list packages -U`: an app id under 10000 is a system uid
 (`root`, `system`, `shell`…), an app uid no package holds stays unknown.
+A system uid carries its name: the one `ps` gives on the phone, else the
+`AID_*` list of AOSP's `android_filesystem_config.h` as of
+`android-15.0.0_r1` (`mdnsr`, `network_stack`, `mediacodec`…).
 A listening socket bound to every address (`0.0.0.0`, `::`, `*`) or to
 one of the phone's addresses is exposed (a link-local one only on a
 shared link, see below): other machines on that network can try to
@@ -252,10 +255,21 @@ hosts keep their address, without a name: TODO makes no DNS query, and
 Android keeps its DNS cache in the `dnsresolver` service, which gives
 none of its entries to an adb shell.
 
-The last line gives how long the ports, the package list, the traffic
-and the interfaces took to read; each adb command has its timeout, and
-one that expires counts as a refusal: the traffic or the interfaces are
-then not read, and the screen says so without stopping. Without
+The processes come from `ps -A -o UID,PID,USER,NAME`: a line under the
+tables counts the system and unknown uids that run one and their
+processes, and `p` lists them from the same reading, the uids that hold
+sockets first. Each block gives the uids, the owner, the number of
+processes and sockets, then the process names, `×n` for a name that runs
+n times, and the number of kernel threads. Under a system uid several
+daemons can hold a socket: the list says which run, when neither `ss` nor
+`netstat` names the process. The processes of a package stay out, its
+name already says whose they are.
+
+The last line gives how long the ports, the package list, the traffic,
+the interfaces and the processes took to read; each adb command has its
+timeout, and one that expires counts as a refusal: the traffic, the
+interfaces or the processes are then not read, and the screen says so
+without stopping. Without
 `dumpsys connectivity`, the DNS column reads `?`.
 
 ## Mobile test bench
@@ -649,7 +663,10 @@ sinon du `netstat -tuanWep` de toybox, sinon de `/proc/net/tcp`, `tcp6`,
 source. L'uid mène à son paquet par `cmd package list packages -U`, sinon
 `pm list packages -U` : un appId sous 10000 est un uid du système
 (`root`, `system`, `shell`…), un uid d'application qu'aucun paquet ne
-porte reste inconnu. Un socket à l'écoute lié à toutes les adresses
+porte reste inconnu. Un uid du système porte son nom : celui que `ps`
+donne sur le téléphone, sinon la liste `AID_*` du
+`android_filesystem_config.h` d'AOSP à `android-15.0.0_r1` (`mdnsr`,
+`network_stack`, `mediacodec`…). Un socket à l'écoute lié à toutes les adresses
 (`0.0.0.0`, `::`, `*`) ou à l'une des adresses du téléphone est exposé
 (une adresse de lien local seulement sur un lien partagé, voir plus bas) :
 les autres machines de ce réseau peuvent tenter de s'y connecter ; un
@@ -718,10 +735,21 @@ distincts de chacun. Les hôtes distants gardent leur adresse, sans nom :
 TODO ne fait aucune requête DNS, et Android tient son cache DNS dans le
 service `dnsresolver`, qui n'en livre aucune entrée à un shell adb.
 
+Les processus viennent de `ps -A -o UID,PID,USER,NAME` : une ligne sous
+les tableaux compte les uid du système et inconnus qui en font tourner et
+leurs processus, et `p` les liste à partir du même relevé, les uid qui
+tiennent des sockets d'abord. Chaque bloc donne les uid, le propriétaire,
+le nombre de processus et de sockets, puis les noms des processus, `×n`
+pour un nom qui tourne n fois, et le nombre de fils du noyau. Sous un uid
+du système, plusieurs démons peuvent tenir un socket : la liste dit
+lesquels tournent, quand ni `ss` ni `netstat` ne nomment le processus. Les
+processus d'un paquet n'y figurent pas, son nom dit déjà à qui ils sont.
+
 La dernière ligne donne la durée de lecture des ports, de la liste des
-paquets, du trafic et des interfaces ; chaque commande adb a son délai, et
-un délai dépassé vaut un refus : le trafic ou les interfaces ne sont alors
-pas lus, et l'écran le dit sans s'arrêter. Sans `dumpsys connectivity`,
+paquets, du trafic, des interfaces et des processus ; chaque commande adb
+a son délai, et un délai dépassé vaut un refus : le trafic, les
+interfaces ou les processus ne sont alors pas lus, et l'écran le dit sans
+s'arrêter. Sans `dumpsys connectivity`,
 la colonne DNS porte `?`.
 
 ## Banc d'essai mobile

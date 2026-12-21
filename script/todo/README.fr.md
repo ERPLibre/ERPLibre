@@ -188,7 +188,10 @@ sinon du `netstat -tuanWep` de toybox, sinon de `/proc/net/tcp`, `tcp6`,
 source. L'uid mène à son paquet par `cmd package list packages -U`, sinon
 `pm list packages -U` : un appId sous 10000 est un uid du système
 (`root`, `system`, `shell`…), un uid d'application qu'aucun paquet ne
-porte reste inconnu. Un socket à l'écoute lié à toutes les adresses
+porte reste inconnu. Un uid du système porte son nom : celui que `ps`
+donne sur le téléphone, sinon la liste `AID_*` du
+`android_filesystem_config.h` d'AOSP à `android-15.0.0_r1` (`mdnsr`,
+`network_stack`, `mediacodec`…). Un socket à l'écoute lié à toutes les adresses
 (`0.0.0.0`, `::`, `*`) ou à l'une des adresses du téléphone est exposé
 (une adresse de lien local seulement sur un lien partagé, voir plus bas) :
 les autres machines de ce réseau peuvent tenter de s'y connecter ; un
@@ -257,10 +260,21 @@ distincts de chacun. Les hôtes distants gardent leur adresse, sans nom :
 TODO ne fait aucune requête DNS, et Android tient son cache DNS dans le
 service `dnsresolver`, qui n'en livre aucune entrée à un shell adb.
 
+Les processus viennent de `ps -A -o UID,PID,USER,NAME` : une ligne sous
+les tableaux compte les uid du système et inconnus qui en font tourner et
+leurs processus, et `p` les liste à partir du même relevé, les uid qui
+tiennent des sockets d'abord. Chaque bloc donne les uid, le propriétaire,
+le nombre de processus et de sockets, puis les noms des processus, `×n`
+pour un nom qui tourne n fois, et le nombre de fils du noyau. Sous un uid
+du système, plusieurs démons peuvent tenir un socket : la liste dit
+lesquels tournent, quand ni `ss` ni `netstat` ne nomment le processus. Les
+processus d'un paquet n'y figurent pas, son nom dit déjà à qui ils sont.
+
 La dernière ligne donne la durée de lecture des ports, de la liste des
-paquets, du trafic et des interfaces ; chaque commande adb a son délai, et
-un délai dépassé vaut un refus : le trafic ou les interfaces ne sont alors
-pas lus, et l'écran le dit sans s'arrêter. Sans `dumpsys connectivity`,
+paquets, du trafic, des interfaces et des processus ; chaque commande adb
+a son délai, et un délai dépassé vaut un refus : le trafic, les
+interfaces ou les processus ne sont alors pas lus, et l'écran le dit sans
+s'arrêter. Sans `dumpsys connectivity`,
 la colonne DNS porte `?`.
 
 ## Banc d'essai mobile

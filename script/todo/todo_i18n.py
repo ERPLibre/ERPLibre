@@ -34553,9 +34553,33 @@ TRANSLATIONS = {
         "fr": "Hôtes distants",
         "en": "Remote hosts",
     },
-    "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic and {network} s for the interfaces.": {
-        "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets, {traffic} s pour le trafic et {network} s pour les interfaces.",
-        "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic and {network} s for the interfaces.",
+    "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes.": {
+        "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets, {traffic} s pour le trafic, {network} s pour les interfaces et {processes} s pour les processus.",
+        "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes.",
+    },
+    "processes of the system and unknown uids": {
+        "fr": "processus des uid système et inconnus",
+        "en": "processes of the system and unknown uids",
+    },
+    "Processes of the system uids and of the unknown uids:": {
+        "fr": "Processus des uid du système et des uid inconnus :",
+        "en": "Processes of the system uids and of the unknown uids:",
+    },
+    "{uids} {owner}: {processes} process(es), {sockets} socket(s)": {
+        "fr": "{uids} {owner} : {processes} processus, {sockets} socket(s)",
+        "en": "{uids} {owner}: {processes} process(es), {sockets} socket(s)",
+    },
+    "{count} kernel thread(s)": {
+        "fr": "{count} fil(s) du noyau",
+        "en": "{count} kernel thread(s)",
+    },
+    "No process reading: ps gave no process list; the system uids keep the names of the Android source.": {
+        "fr": "Aucune lecture des processus : ps n'a rendu aucune liste ; les uid du système gardent les noms de la source d'Android.",
+        "en": "No process reading: ps gave no process list; the system uids keep the names of the Android source.",
+    },
+    "{uids} system or unknown uid(s) run {processes} process(es) (p lists them).": {
+        "fr": "{uids} uid du système ou inconnu(s) font tourner {processes} processus (p les liste).",
+        "en": "{uids} system or unknown uid(s) run {processes} process(es) (p lists them).",
     },
     "Traffic by app since the phone started, the largest first:": {
         "fr": "Trafic par appli depuis le démarrage du téléphone, les plus gros d'abord :",

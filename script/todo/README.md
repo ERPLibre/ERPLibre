@@ -181,6 +181,9 @@ connection, the uid and the app that owns it. The list comes from `ss
 source. The uid leads to its package through `cmd package list packages
 -U`, else `pm list packages -U`: an app id under 10000 is a system uid
 (`root`, `system`, `shell`…), an app uid no package holds stays unknown.
+A system uid carries its name: the one `ps` gives on the phone, else the
+`AID_*` list of AOSP's `android_filesystem_config.h` as of
+`android-15.0.0_r1` (`mdnsr`, `network_stack`, `mediacodec`…).
 A listening socket bound to every address (`0.0.0.0`, `::`, `*`) or to
 one of the phone's addresses is exposed (a link-local one only on a
 shared link, see below): other machines on that network can try to
@@ -247,10 +250,21 @@ hosts keep their address, without a name: TODO makes no DNS query, and
 Android keeps its DNS cache in the `dnsresolver` service, which gives
 none of its entries to an adb shell.
 
-The last line gives how long the ports, the package list, the traffic
-and the interfaces took to read; each adb command has its timeout, and
-one that expires counts as a refusal: the traffic or the interfaces are
-then not read, and the screen says so without stopping. Without
+The processes come from `ps -A -o UID,PID,USER,NAME`: a line under the
+tables counts the system and unknown uids that run one and their
+processes, and `p` lists them from the same reading, the uids that hold
+sockets first. Each block gives the uids, the owner, the number of
+processes and sockets, then the process names, `×n` for a name that runs
+n times, and the number of kernel threads. Under a system uid several
+daemons can hold a socket: the list says which run, when neither `ss` nor
+`netstat` names the process. The processes of a package stay out, its
+name already says whose they are.
+
+The last line gives how long the ports, the package list, the traffic,
+the interfaces and the processes took to read; each adb command has its
+timeout, and one that expires counts as a refusal: the traffic, the
+interfaces or the processes are then not read, and the screen says so
+without stopping. Without
 `dumpsys connectivity`, the DNS column reads `?`.
 
 ## Mobile test bench

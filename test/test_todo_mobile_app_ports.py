@@ -35,15 +35,18 @@ Ce que ces tests gardent :
   sous ses formes d'Android 9, 11 et 12 ; le genre d'après le nom ;
 - les hôtes distants : boucle locale, réseau local (réseau d'une
   interface, plage privée ou de lien local) ou Internet ;
+- les processus : colonnes de ps, fils du noyau, nom qui porte un blanc,
+  noms d'uid que ps donne et qui l'emportent sur la table d'AOSP,
+  regroupement par uid du système ou inconnu avec ses sockets ;
 - la lecture : ss d'abord, netstat puis /proc/net en repli seulement, cmd
-  puis pm pour les paquets, puis le trafic et les interfaces, chacun non
-  lu sans arrêter l'entrée ;
+  puis pm pour les paquets, puis le trafic, les interfaces et les
+  processus, chacun non lu sans arrêter l'entrée ;
   un appareil non autorisé sans liste de paquets, la durée de chaque
   lecture ;
 - l'entrée : aucun appareil prêt, les interfaces d'abord, le réseau de
   chaque hôte distant et leur décompte, les tableaux, celui du trafic coupé et
-  montré en entier par la lettre t, les avis que les sockets justifient, le
-  français, l'entrée [19] du menu.
+  montré en entier par la lettre t, les processus par la lettre p, les
+  avis que les sockets justifient, le français, l'entrée [19] du menu.
 """
 
 import ast
@@ -248,6 +251,28 @@ Network Requests:
 """
 CONNECTIVITY_REFUSE = "Can't find service: connectivity\n"
 
+# La sortie de PROCESS_ARGS : des fils du noyau sous root, deux processus
+# du même nom, un uid d'une plage du constructeur que seul ps nomme, un
+# uid que ps écrit en chiffres, un nom qui porte un blanc, les processus
+# d'un paquet et d'un uid isolé.
+PS = """  UID    PID USER           NAME
+    0      1 root           init
+    0      2 root           [kthreadd]
+    0      3 root           [ksoftirqd/0]
+    0    700 root           faux_daemon
+ 1000    800 system         system_server
+ 1000    801 system         exemple.hal@1.0-service
+ 1000    802 system         exemple.hal@1.0-service
+ 1020    900 mdnsr          mdnsd
+ 2000    950 shell          adbd
+ 2950    960 vendor_exemple exemple_vendord
+ 5050    970 5050           exemple worker
+10123   4100 u0_a123        com.exemple.notes
+10123   4101 u0_a123        com.exemple.notes:sync
+99001   4200 u0_i1          com.exemple.notes:sandboxed_process0
+"""
+PS_REFUSE = "bad -o UID,PID,USER,NAME\n"
+
 # Des sockets que netstat écrit UNKNOWN : un code d'état hors de sa table.
 INCONNUS = """tcp        0      0 0.0.0.0:50002           0.0.0.0:*               UNKNOWN     1001       40011       -
 tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -
@@ -303,8 +328,13 @@ CLE_PM = cle(SERIE, ports.PACKAGES_ARGS[1])
 CLE_TRAFIC = cle(SERIE, ports.TRAFFIC_ARGS)
 CLE_RESEAU = cle(SERIE, ports.NETWORK_ARGS)
 CLE_CONNECTIVITE = cle(SERIE, ports.CONNECTIVITY_ARGS)
-# Les interfaces et dumpsys connectivity, lus après le trafic.
-RESEAU = {CLE_RESEAU: (0, IP), CLE_CONNECTIVITE: (0, CONNECTIVITY)}
+CLE_PROCESSUS = cle(SERIE, ports.PROCESS_ARGS)
+# Les interfaces, dumpsys connectivity et ps, lus après le trafic.
+RESEAU = {
+    CLE_RESEAU: (0, IP),
+    CLE_CONNECTIVITE: (0, CONNECTIVITY),
+    CLE_PROCESSUS: (0, PS),
+}
 
 
 class LesAdresses(unittest.TestCase):
@@ -478,7 +508,10 @@ class LeProprietaire(unittest.TestCase):
             (0, ("system", "root")),
             (1000, ("system", "system")),
             (2000, ("system", "shell")),
-            (1066, ("system", "")),
+            # Une plage du constructeur : aucun nom sans celui de ps.
+            (2950, ("system", "")),
+            (1066, ("system", "statsd")),
+            (1040, ("system", "mediaex")),
             (10123, ("package", "com.exemple.notes")),
             # L'utilisateur 10 porte le même appId.
             (1010123, ("package", "com.exemple.notes")),
@@ -878,6 +911,95 @@ class LesInterfaces(unittest.TestCase):
         self.assertEqual("local", ports.remote_kind("fe80::99"))
 
 
+class LesProcessus(unittest.TestCase):
+    def test_ps_columns_kernel_threads_and_no_header(self):
+        processus = ports.parse_ps(PS)
+        self.assertEqual(14, len(processus))
+        self.assertEqual(ports.Process(0, 1, "root", "init"), processus[0])
+        self.assertEqual(
+            [True, True], [p.kernel for p in processus if p.name.startswith("[")]
+        )
+        self.assertFalse(processus[0].kernel)
+        # Le nom, dernière colonne, garde son blanc.
+        self.assertEqual("exemple worker", processus[10].name)
+        self.assertIsNone(ports.parse_ps(PS_REFUSE))
+        self.assertIsNone(ports.parse_ps(""))
+
+    def test_uid_names_from_ps(self):
+        noms = ports.uid_names(ports.parse_ps(PS))
+        self.assertEqual(
+            {
+                0: "root",
+                1000: "system",
+                1020: "mdnsr",
+                2000: "shell",
+                2950: "vendor_exemple",
+            },
+            noms,
+        )
+        self.assertEqual({}, ports.uid_names(None))
+        paquets = ports.parse_packages(PAQUETS)
+        # Le nom que ps donne l'emporte sur la table, et nomme l'uid
+        # qu'elle ne connaît pas ; un uid d'utilisateur 10 aussi.
+        self.assertEqual(("system", "vendor_exemple"), ports.owner(2950, paquets, noms))
+        self.assertEqual(
+            ("system", "vendor_exemple"), ports.owner(1002950, paquets, noms)
+        )
+        self.assertEqual(
+            ("system", "autre"), ports.owner(1066, paquets, {1066: "autre"})
+        )
+        self.assertEqual(("system", ""), ports.owner(5050, paquets, noms))
+        self.assertEqual(
+            ("package", "com.exemple.notes"), ports.owner(10123, paquets, noms)
+        )
+
+    def test_system_uids_follow_the_aosp_names(self):
+        for uid, nom in (
+            (1031, "mediadrm"),
+            (1046, "mediacodec"),
+            (1073, "network_stack"),
+            (3003, "inet"),
+            (9999, "nobody"),
+        ):
+            with self.subTest(uid=uid):
+                self.assertEqual(nom, ports.SYSTEM_UIDS[uid])
+        self.assertTrue(all(uid < ports.FIRST_APP_ID for uid in ports.SYSTEM_UIDS))
+
+    def test_processes_by_uid_with_their_sockets(self):
+        processus = ports.parse_ps(PS)
+        paquets = ports.parse_packages(PAQUETS)
+        sockets = ports.keep(ports.parse_ss(SS))
+        noms = ports.uid_names(processus)
+        groupes = ports.processes_by_uid(processus, paquets, sockets, noms)
+        self.assertEqual(
+            [
+                ("system", "root", [0], 1),
+                ("system", "shell", [2000], 1),
+                ("system", "system", [1000], 0),
+                ("system", "mdnsr", [1020], 0),
+                ("system", "vendor_exemple", [2950], 0),
+                ("system", "", [5050], 0),
+                ("unknown", "", [99001], 0),
+            ],
+            [(g.kind, g.name, g.uids, g.sockets) for g in groupes],
+        )
+        root = groupes[0]
+        self.assertEqual(["faux_daemon", "init"], root.processes)
+        self.assertEqual(2, root.kernel)
+        self.assertEqual(
+            ["exemple.hal@1.0-service", "exemple.hal@1.0-service", "system_server"],
+            groupes[2].processes,
+        )
+        self.assertEqual(
+            ["com.exemple.notes:sandboxed_process0"], groupes[-1].processes
+        )
+        # Sans liste de paquets, les processus d'une appli passent sous un
+        # uid inconnu.
+        sans = ports.processes_by_uid(processus, None, sockets, noms)
+        self.assertIn([10123], [g.uids for g in sans])
+        self.assertEqual([], ports.processes_by_uid(None, paquets))
+
+
 class LaLecture(unittest.TestCase):
     def test_ss_first(self):
         run = FauxRun(
@@ -890,7 +1012,8 @@ class LaLecture(unittest.TestCase):
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
         self.assertEqual(
-            [CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE], run.commandes()
+            [CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE, CLE_PROCESSUS],
+            run.commandes(),
         )
         self.assertEqual("ss", releve.source)
         self.assertEqual(6, len(releve.sockets))
@@ -928,6 +1051,7 @@ class LaLecture(unittest.TestCase):
                 CLE_TRAFIC,
                 CLE_RESEAU,
                 CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
             ],
             run.commandes(),
         )
@@ -953,7 +1077,15 @@ class LaLecture(unittest.TestCase):
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
         self.assertEqual(
-            [CLE_SS, CLE_NETSTAT, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE],
+            [
+                CLE_SS,
+                CLE_NETSTAT,
+                CLE_CMD,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
+            ],
             run.commandes(),
         )
         self.assertEqual("netstat", releve.source)
@@ -996,11 +1128,19 @@ class LaLecture(unittest.TestCase):
                 **RESEAU,
             }
         )
-        horloge = iter([10.0, 11.5, 12.0, 12.25, 13.0, 13.75, 14.0, 14.5]).__next__
+        horloge = iter(
+            [10.0, 11.5, 12.0, 12.25, 13.0, 13.75, 14.0, 14.5, 15.0, 15.125]
+        ).__next__
         releve = ports.read(SERIE, adb=ADB, run=run, horloge=horloge)
         self.assertEqual(
-            (1.5, 0.25, 0.75, 0.5),
-            (releve.ports_s, releve.packages_s, releve.traffic_s, releve.network_s),
+            (1.5, 0.25, 0.75, 0.5, 0.125),
+            (
+                releve.ports_s,
+                releve.packages_s,
+                releve.traffic_s,
+                releve.network_s,
+                releve.processes_s,
+            ),
         )
         run = FauxRun(
             {
@@ -1075,7 +1215,8 @@ class LaLecture(unittest.TestCase):
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
         self.assertEqual(
-            [CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE], run.commandes()
+            [CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE, CLE_PROCESSUS],
+            run.commandes(),
         )
         self.assertEqual("wlan0", releve.connectivity.default)
         self.assertEqual(
@@ -1094,6 +1235,7 @@ class LaLecture(unittest.TestCase):
                         CLE_TRAFIC: (0, NETSTATS),
                         CLE_RESEAU: reseau,
                         CLE_CONNECTIVITE: connectivite,
+                        CLE_PROCESSUS: (0, PS),
                     }
                 )
                 releve = ports.read(SERIE, adb=ADB, run=run)
@@ -1101,6 +1243,36 @@ class LaLecture(unittest.TestCase):
                 self.assertEqual(reseau[0] == 0, releve.interfaces is not None)
                 self.assertEqual(6, len(releve.sockets))
                 self.assertIsNotNone(releve.traffic)
+
+    def test_processes_last_and_unread_on_refusal(self):
+        run = FauxRun(
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual(CLE_PROCESSUS, run.commandes()[-1])
+        self.assertEqual(14, len(releve.processes))
+        self.assertEqual("vendor_exemple", releve.names[2950])
+        for reponse in ((0, PS_REFUSE), (124, "timeout"), (1, "", "Error\n")):
+            with self.subTest(reponse=reponse):
+                run = FauxRun(
+                    {
+                        CLE_SS: (0, SS),
+                        CLE_CMD: (0, PAQUETS),
+                        CLE_TRAFIC: (0, NETSTATS),
+                        **RESEAU,
+                        CLE_PROCESSUS: reponse,
+                    }
+                )
+                releve = ports.read(SERIE, adb=ADB, run=run)
+                self.assertIsNone(releve.processes)
+                self.assertEqual({}, releve.names)
+                self.assertEqual(6, len(releve.sockets))
+                self.assertIsNotNone(releve.interfaces)
 
     def test_link_local_sorted_once_the_interfaces_are_read(self):
         # fe80::10 (6000) est au Wi-Fi : exposé, il passe avant 7070 ; le
@@ -1140,7 +1312,15 @@ class LaLecture(unittest.TestCase):
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
         self.assertEqual(
-            [CLE_SS, CLE_CMD, CLE_PM, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE],
+            [
+                CLE_SS,
+                CLE_CMD,
+                CLE_PM,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
+            ],
             run.commandes(),
         )
         self.assertIn(10077, releve.packages)
@@ -1207,11 +1387,13 @@ class LEntree(Base):
                 CLE_TRAFIC,
                 CLE_RESEAU,
                 CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
                 CLE_SS,
                 CLE_CMD,
                 CLE_TRAFIC,
                 CLE_RESEAU,
                 CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
             ],
             run.commandes(),
         )
@@ -1299,6 +1481,7 @@ class LEntree(Base):
                 CLE_TRAFIC,
                 CLE_RESEAU,
                 CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
             ],
             run.commandes(),
         )
@@ -1329,9 +1512,13 @@ class LEntree(Base):
         for netstat, invite in (
             (
                 NETSTAT + INCONNUS,
-                "Enter: read again, u: sockets in an unnamed state, 0: back: ",
+                "Enter: read again, u: sockets in an unnamed state, p: processes of the system and unknown uids,"
+                " 0: back: ",
             ),
-            (NETSTAT, "Enter: read again, 0: back: "),
+            (
+                NETSTAT,
+                "Enter: read again, p: processes of the system and unknown uids, 0: back: ",
+            ),
         ):
             with self.subTest(invite=invite):
                 run = FauxRun(
@@ -1381,8 +1568,8 @@ class LEntree(Base):
         self.assertRegex(
             sortie,
             r"⏱ Read on the phone in \d+\.\d s for the ports, \d+\.\d s for the"
-            r" packages, \d+\.\d s for the traffic and \d+\.\d s for the"
-            r" interfaces\.",
+            r" packages, \d+\.\d s for the traffic, \d+\.\d s for the"
+            r" interfaces and \d+\.\d s for the processes\.",
         )
 
     def test_traffic_between_the_summary_and_the_ports(self):
@@ -1449,12 +1636,20 @@ class LEntree(Base):
             self.todo._mobile_app_ports()
         sortie = sortie.getvalue()
         self.assertEqual(
-            "Enter: read again, t: all the traffic, 0: back: ",
+            "Enter: read again, t: all the traffic, p: processes of the system and unknown uids, 0: back: ",
             saisie.call_args_list[0][0][0],
         )
         # t montre le relevé affiché : ni ports, ni paquets, ni trafic relus.
         self.assertEqual(
-            ["devices -l", CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE],
+            [
+                "devices -l",
+                CLE_SS,
+                CLE_CMD,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
+            ],
             run.commandes(),
         )
         avant, _, tout = sortie.partition(
@@ -1665,6 +1860,7 @@ class LEntree(Base):
                         CLE_TRAFIC: (0, NETSTATS),
                         CLE_RESEAU: reseau,
                         CLE_CONNECTIVITE: connectivite,
+                        CLE_PROCESSUS: (0, PS),
                     }
                 )
                 sortie, _run, _rendu = self.jouer(["0"], run)
@@ -1684,10 +1880,97 @@ class LEntree(Base):
                 CLE_TRAFIC: (0, NETSTATS),
                 CLE_RESEAU: (0, IP),
                 CLE_CONNECTIVITE: (0, CONNECTIVITY_REFUSE),
+                CLE_PROCESSUS: (0, PS),
             }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
         self.assertRegex(sortie, r"wlan0\s+Wi-Fi\s+192\.0\.2\.1, fe80::1\s+\?\s+192")
+
+    def test_processes_behind_the_letter_p(self):
+        # Un socket de l'uid que seul ps nomme.
+        ss = SS + (
+            "tcp   LISTEN    0      10                   0.0.0.0:6000"
+            "                 0.0.0.0:*     uid:2950 ino:40030 sk:30 <->\n"
+        )
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, ss),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
+        )
+        sortie, run, _rendu = self.jouer(["p", "0"], run)
+        # p montre le relevé affiché : rien n'est relu.
+        self.assertEqual(
+            [
+                "devices -l",
+                CLE_SS,
+                CLE_CMD,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+                CLE_PROCESSUS,
+            ],
+            run.commandes(),
+        )
+        avant, _, liste = sortie.partition(
+            "Processes of the system uids and of the unknown uids:"
+        )
+        self.assertRegex(
+            avant,
+            r"0\.0\.0\.0:6000\s+network: every address\s+–\s+2950"
+            r"\s+system \(vendor_exemple\)",
+        )
+        self.assertIn(
+            "7 system or unknown uid(s) run 10 process(es) (p lists them).", avant
+        )
+        self.assertNotIn("faux_daemon, init", avant)
+        lignes = [l.strip() for l in liste.splitlines() if l.strip()]
+        self.assertEqual(
+            [
+                "0 system (root): 2 process(es), 1 socket(s)",
+                "faux_daemon, init, 2 kernel thread(s)",
+                "2000 system (shell): 1 process(es), 1 socket(s)",
+                "adbd",
+                "2950 system (vendor_exemple): 1 process(es), 1 socket(s)",
+                "exemple_vendord",
+                "1000 system (system): 3 process(es), 0 socket(s)",
+                "exemple.hal@1.0-service ×2, system_server",
+            ],
+            lignes[:8],
+        )
+        self.assertIn("99001 unknown uid: 1 process(es), 0 socket(s)", lignes)
+        self.assertNotIn("com.exemple.notes:sync", liste)
+
+    def test_unread_processes(self):
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+                CLE_PROCESSUS: (124, "timeout"),
+            }
+        )
+        with (
+            mock.patch.object(mobile_adb, "adb_path", return_value=ADB),
+            mock.patch.object(mobile_adb.subprocess, "run", run),
+            mock.patch("builtins.input", side_effect=["p", "0"]) as saisie,
+            contextlib.redirect_stdout(io.StringIO()) as sortie,
+        ):
+            self.todo._mobile_app_ports()
+        sortie = sortie.getvalue()
+        self.assertEqual("Enter: read again, 0: back: ", saisie.call_args_list[0][0][0])
+        self.assertIn(
+            "⚠ No process reading: ps gave no process list; the system uids keep"
+            " the names of the Android source.",
+            sortie,
+        )
+        self.assertIn("Unknown choice: p", sortie)
+        self.assertIn("Listening ports, exposed first:", sortie)
 
     def test_french_labels_and_no_reading(self):
         todo_i18n._current_lang = "fr"
@@ -1753,11 +2036,15 @@ class LEntree(Base):
             sortie,
         )
         self.assertIn("↓ reçu, ↑ envoyé : décompte d'Android", sortie)
+        self.assertIn(
+            "7 uid du système ou inconnu(s) font tourner 10 processus (p les liste).",
+            sortie,
+        )
         self.assertRegex(
             sortie,
             r"⏱ Lu sur le téléphone en \d+\.\d s pour les ports, \d+\.\d s pour"
-            r" les paquets, \d+\.\d s pour le trafic et \d+\.\d s pour les"
-            r" interfaces\.",
+            r" les paquets, \d+\.\d s pour le trafic, \d+\.\d s pour les"
+            r" interfaces et \d+\.\d s pour les processus\.",
         )
 
     def test_menu_entry_19_dispatches(self):

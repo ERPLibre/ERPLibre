@@ -3219,7 +3219,9 @@ class MobileMenuMixin:
         La lettre u de l'invite, offerte quand des sockets ont un état sans
         nom, en montre le tableau sans relire le téléphone ; la lettre t,
         offerte quand le tableau du trafic est coupé à TRAFFIC_TOP lignes,
-        le montre en entier, sans relire non plus."""
+        le montre en entier, sans relire non plus ; la lettre p, offerte
+        quand ps a listé un processus d'un uid du système ou inconnu, en
+        montre la liste par uid, sans relire."""
 
         def options(releve):
             choix = []
@@ -3232,7 +3234,7 @@ class MobileMenuMixin:
                     )
                 )
             trafic = mobile_app_ports.traffic_by_app(
-                releve.traffic, releve.packages, releve.sockets
+                releve.traffic, releve.packages, releve.sockets, releve.names
             )
             if len(trafic) > self.TRAFFIC_TOP:
                 choix.append(
@@ -3240,6 +3242,14 @@ class MobileMenuMixin:
                         "t",
                         t("all the traffic"),
                         lambda r: self._mobile_app_ports_traffic(r, tout=True),
+                    )
+                )
+            if self._mobile_app_ports_uids(releve):
+                choix.append(
+                    (
+                        "p",
+                        t("processes of the system and unknown uids"),
+                        self._mobile_app_ports_processes,
                     )
                 )
             return choix
@@ -3263,11 +3273,12 @@ class MobileMenuMixin:
         return t("unknown uid")
 
     @classmethod
-    def _mobile_app_ports_app(cls, socket, paquets):
+    def _mobile_app_ports_app(cls, socket, paquets, noms=None):
         """La cellule Appli d'un socket : son propriétaire, suivi du
-        processus que donne -p, entre crochets."""
+        processus que donne -p, entre crochets. `noms` est celui de
+        mobile_app_ports.owner."""
         cellule = cls._mobile_app_ports_owner(
-            *mobile_app_ports.owner(socket.uid, paquets)
+            *mobile_app_ports.owner(socket.uid, paquets, noms)
         )
         if socket.program:
             cellule += f" [{socket.program}]"
@@ -3282,8 +3293,9 @@ class MobileMenuMixin:
         resumes = mobile_app_ports.by_app(
             releve.sockets,
             releve.packages,
-            unnamed=releve.unnamed,
-            interfaces=releve.interfaces,
+            releve.names,
+            releve.unnamed,
+            releve.interfaces,
         )
         if not resumes:
             return
@@ -3339,7 +3351,7 @@ class MobileMenuMixin:
         le nombre des autres, sauf quand `tout` est vrai. Rien quand aucun
         octet n'est compté : les avis de _mobile_app_ports_show le disent."""
         resumes = mobile_app_ports.traffic_by_app(
-            releve.traffic, releve.packages, releve.sockets
+            releve.traffic, releve.packages, releve.sockets, releve.names
         )
         if not resumes:
             return
@@ -3455,7 +3467,7 @@ class MobileMenuMixin:
         ]
         for g in mobile_app_ports.group_unnamed(releve.unnamed):
             proprietaire = self._mobile_app_ports_owner(
-                *mobile_app_ports.owner(g.uid, releve.packages)
+                *mobile_app_ports.owner(g.uid, releve.packages, releve.names)
             )
             if g.program:
                 proprietaire += f" [{g.program}]"
@@ -3472,6 +3484,49 @@ class MobileMenuMixin:
             )
         for ligne in _colonnes(lignes):
             print(f"    {ligne}")
+        print()
+
+    @staticmethod
+    def _mobile_app_ports_uids(releve):
+        """mobile_app_ports.processes_by_uid du relevé."""
+        return mobile_app_ports.processes_by_uid(
+            releve.processes, releve.packages, releve.sockets, releve.names
+        )
+
+    def _mobile_app_ports_processes(self, releve):
+        """Les processus des uid du système et des uid inconnus
+        (mobile_app_ports.processes_by_uid) : pour chacun, une ligne avec
+        ses uid, son propriétaire, ses sockets et son nombre de processus,
+        puis leurs noms coupés à la largeur de l'écran, « ×n » pour un nom
+        qui tourne n fois, et le nombre de fils du noyau."""
+        print()
+        print(f"  ⚙️ {t('Processes of the system uids and of the unknown uids:')}")
+        for g in self._mobile_app_ports_uids(releve):
+            entete = t("{uids} {owner}: {processes} process(es), {sockets} socket(s)")
+            print(
+                "    "
+                + entete.format(
+                    uids=", ".join(str(u) for u in g.uids),
+                    owner=self._mobile_app_ports_owner(g.kind, g.name),
+                    processes=len(g.processes),
+                    sockets=g.sockets,
+                )
+            )
+            noms = []
+            for nom in dict.fromkeys(g.processes):
+                fois = g.processes.count(nom)
+                noms.append(f"{nom} ×{fois}" if fois > 1 else nom)
+            if g.kernel:
+                noms.append(t("{count} kernel thread(s)").format(count=g.kernel))
+            largeur = max(40, shutil.get_terminal_size().columns - 1)
+            for ligne in textwrap.wrap(
+                ", ".join(noms),
+                largeur,
+                initial_indent="      ",
+                subsequent_indent="      ",
+                break_on_hyphens=False,
+            ):
+                print(ligne)
         print()
 
     def _mobile_app_ports_show(self, releve):
@@ -3523,6 +3578,7 @@ class MobileMenuMixin:
             return cellule
 
         paquets = releve.packages
+        noms = releve.names
 
         def uid(socket):
             return "?" if socket.uid is None else str(socket.uid)
@@ -3570,7 +3626,7 @@ class MobileMenuMixin:
                         exposition(s),
                         mobile_app_ports.service(s) or "–",
                         uid(s),
-                        self._mobile_app_ports_app(s, paquets),
+                        self._mobile_app_ports_app(s, paquets, noms),
                     ]
                 )
             for ligne in _colonnes(lignes):
@@ -3600,7 +3656,7 @@ class MobileMenuMixin:
                         distants[distant(s)],
                         mobile_app_ports.service(s) or "–",
                         uid(s),
-                        self._mobile_app_ports_app(s, paquets),
+                        self._mobile_app_ports_app(s, paquets, noms),
                     ]
                 )
             for ligne in _colonnes(lignes):
@@ -3711,11 +3767,28 @@ class MobileMenuMixin:
             print(
                 f"  ⚠ {t('The package list could not be read: app uids stay numbers.')}"
             )
+        if releve.processes is None:
+            print(
+                f"  ⚠ {t('No process reading: ps gave no process list; the system uids keep the names of the Android source.')}"
+            )
+        else:
+            groupes = self._mobile_app_ports_uids(releve)
+            if groupes:
+                message = t(
+                    "{uids} system or unknown uid(s) run {processes} process(es) (p lists them)."
+                )
+                print(
+                    "  "
+                    + message.format(
+                        uids=len(groupes),
+                        processes=sum(len(g.processes) for g in groupes),
+                    )
+                )
         if releve.traffic is None:
             print(
                 f"  ⚠ {t('No traffic reading: dumpsys netstats gave no UID stats section.')}"
             )
-        elif not mobile_app_ports.traffic_by_app(releve.traffic, paquets):
+        elif not mobile_app_ports.traffic_by_app(releve.traffic, paquets, noms=noms):
             print(
                 f"  {t('No app traffic counted by Android since the phone started.')}"
             )
@@ -3735,12 +3808,13 @@ class MobileMenuMixin:
         message = t("Read with {source}.")
         print(f"  {message.format(source=sources[releve.source])}")
         message = t(
-            "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic and {network} s for the interfaces."
+            "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes."
         )
         durees = {
             "ports": f"{releve.ports_s:.1f}",
             "packages": f"{releve.packages_s:.1f}",
             "traffic": f"{releve.traffic_s:.1f}",
             "network": f"{releve.network_s:.1f}",
+            "processes": f"{releve.processes_s:.1f}",
         }
         print(f"  ⏱ {message.format(**durees)}")
