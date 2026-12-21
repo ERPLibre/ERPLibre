@@ -34,14 +34,25 @@ les adresses (`0.0.0.0`, `::`, `*`), la boucle locale seule (`127.0.0.0/8`,
 `::1`, et leur forme IPv4 dans IPv6), ou une adresse précise du téléphone.
 Seule la boucle locale reste hors du réseau.
 
+Le trafic vient de `dumpsys netstats --uid`, section `UID stats:` : sous
+« History since boot », une ligne `ident=[{type=…, …}] uid=N set=S tag=T`
+par réseau, uid et état d'avant-plan, suivie de ses tranches
+`st=… rb=<octets reçus> rp=… tb=<octets envoyés> tp=…`. Le type de réseau
+s'écrit en nom (`WIFI`, `MOBILE`, `MOBILE_IMS`…) ou en nombre
+(ConnectivityManager.TYPE_*) selon la version d'Android. Android met ces
+compteurs à jour à chacun de ses relevés, pas en continu. Deux uid négatifs
+y portent le trafic des applis désinstallées (-4) et du partage de
+connexion (-5).
+
 Le résumé par appli (`by_app`) réunit les sockets retenus sous leur
 propriétaire : un paquet (ou les paquets d'un uid partagé), un appId du
 système, ou un uid inconnu ; les sockets dont l'état n'a pas de nom
 (`unnamed_state`) se regroupent à part (`group_unnamed`), leurs ports
 réduits en plages (`port_ranges`).
 
-Les fonctions `parse_*`, `exposure`, `owner`, `service`, `sort_key`,
-`by_app`, `group_unnamed` et `port_ranges` travaillent sur des chaînes et
+Les fonctions `parse_*`, `network_kind`, `exposure`, `owner`, `service`,
+`sort_key`, `by_app`, `traffic_by_app`, `group_unnamed` et `port_ranges`
+travaillent sur des chaînes et
 des Socket, sans I/O ; `read` passe par mobile_adb et son exécuteur
 injectable. Aucune phrase affichée : mobile_menu traduit.
 """
@@ -66,6 +77,10 @@ PROC_ARGS = [
     "shell",
     "for f in " + " ".join(PROC_FILES) + '; do echo "## $f"; cat /proc/net/$f; done',
 ]
+# --uid ajoute la section UID stats sans celle des étiquettes (UID tag
+# stats) que `detail` y joint ; sans --full, seul l'historique depuis le
+# démarrage s'imprime.
+TRAFFIC_ARGS = ["shell", "dumpsys", "netstats", "--uid"]
 PACKAGES_ARGS = (
     ["shell", "cmd", "package", "list", "packages", "-U"],
     ["shell", "pm", "list", "packages", "-U"],
@@ -88,6 +103,10 @@ SYSTEM_UIDS = {
     1013: "media",
     2000: "shell",
 }
+#: Les uid négatifs de NetworkStats : le trafic des applis désinstallées
+#: et celui du partage de connexion.
+UID_REMOVED = -4
+UID_TETHERING = -5
 PER_USER_RANGE = 100000
 FIRST_APP_ID = 10000
 LAST_APP_ID = 19999
@@ -144,6 +163,20 @@ _STATE_NAMES = {
     "ESTABLISHED": ESTABLISHED,
     "UNCONN": UNCONN,
 }
+#: Les réseaux du trafic, dans l'ordre d'affichage.
+NETWORKS = ("wifi", "mobile", "other")
+# ConnectivityManager.TYPE_* : MOBILE 0, MMS 2, SUPL 3, DUN 4, HIPRI 5,
+# FOTA 10, IMS 11, CBS 12, IA 14, EMERGENCY 15 passent par le réseau
+# mobile ; WIFI vaut 1.
+_MOBILE_TYPES = {0, 2, 3, 4, 5, 10, 11, 12, 14, 15}
+_WIFI_TYPE = 1
+_RE_IDENT = re.compile(
+    r"^\s*ident=(.*?)\s+uid=(-?\d+)\s+set=(\S+)\s+tag=(0x[0-9a-fA-F]+)"
+)
+# `type=` seul : subType= et ratType= ne sont pas le type de réseau.
+_RE_TYPE = re.compile(r"(?<![A-Za-z])type=(\w+)")
+_RE_RB = re.compile(r"\brb=(\d+)")
+_RE_TB = re.compile(r"\btb=(\d+)")
 _RE_PAQUET = re.compile(r"^package:(\S+)\s+uid:([\d,]+)")
 _RE_SS_UID = re.compile(r"\buid:(\d+)")
 _RE_SS_INO = re.compile(r"\bino:\d+")
@@ -183,7 +216,9 @@ class Releve:
     les sockets laissés hors de `sockets` parce que le téléphone ne nomme
     pas leur état (UNKNOWN de netstat, code hors table de /proc), dans
     l'ordre de sort_key. `ports_s` et `packages_s` sont les durées des
-    deux lectures, en secondes."""
+    deux lectures, en secondes. `traffic` est ce que rend parse_netstats,
+    None quand dumpsys netstats n'a pas pu se lire, et `traffic_s` la
+    durée de sa lecture."""
 
     source: str = None
     sockets: list = dataclasses.field(default_factory=list)
@@ -192,6 +227,8 @@ class Releve:
     unnamed: list = dataclasses.field(default_factory=list)
     ports_s: float = 0.0
     packages_s: float = 0.0
+    traffic: dict = None
+    traffic_s: float = 0.0
 
 
 @dataclasses.dataclass
@@ -210,6 +247,24 @@ class AppSummary:
     established: int = 0
     remotes: set = dataclasses.field(default_factory=set)
     unnamed: int = 0
+
+
+@dataclasses.dataclass
+class AppTraffic:
+    """Le trafic d'un propriétaire depuis le démarrage. `kind` et `name`
+    sont ceux d'`owner` ; `uids` liste les uid comptés, triés ; `bytes`
+    associe (réseau de NETWORKS, "rx" ou "tx") à des octets ; `sockets`
+    compte les sockets retenus du même propriétaire."""
+
+    kind: str
+    name: str
+    uids: list = dataclasses.field(default_factory=list)
+    bytes: dict = dataclasses.field(default_factory=dict)
+    sockets: int = 0
+
+    @property
+    def total(self):
+        return sum(self.bytes.values())
 
 
 @dataclasses.dataclass
@@ -424,6 +479,68 @@ def parse_packages(texte):
     return paquets
 
 
+def _network_type(nom):
+    """Le réseau d'un `type=` : "wifi", "mobile" ou "other"."""
+    if nom.isdigit():
+        numero = int(nom)
+        if numero == _WIFI_TYPE:
+            return "wifi"
+        return "mobile" if numero in _MOBILE_TYPES else "other"
+    nom = nom.upper()
+    if nom == "WIFI":
+        return "wifi"
+    return "mobile" if nom.startswith("MOBILE") else "other"
+
+
+def network_kind(ident):
+    """Le réseau d'un `ident=[…]` de dumpsys netstats : "mobile" dès
+    qu'une de ses identités l'est, sinon "wifi" dès qu'une l'est, sinon
+    "other" (Ethernet, Bluetooth, VPN…)."""
+    genres = {_network_type(nom) for nom in _RE_TYPE.findall(ident)}
+    for genre in ("mobile", "wifi"):
+        if genre in genres:
+            return genre
+    return "other"
+
+
+def parse_netstats(texte):
+    """{uid: {(réseau, "rx"|"tx"): octets}} lus dans la section
+    `UID stats:` de TRAFFIC_ARGS, None sans cette section (dumpsys refusé
+    ou absent).
+
+    Une ligne `ident=` ouvre un compte ; ses tranches `st=` qui suivent y
+    ajoutent `rb` (reçus) et `tb` (envoyés). Les états d'avant-plan
+    (DEFAULT, FOREGROUND) s'additionnent ; les états DBG_* (le décompte
+    de débogage d'un VPN) et une étiquette non nulle sont écartés, car
+    ils recomptent des octets déjà comptés. La section s'arrête à la
+    ligne suivante qui ne commence pas par un blanc."""
+    trafic = None
+    compte = None
+    reseau = None
+    for ligne in (texte or "").splitlines():
+        if trafic is None:
+            if ligne.rstrip() == "UID stats:":
+                trafic = {}
+            continue
+        if ligne.strip() and not ligne[0].isspace():
+            break
+        ident = _RE_IDENT.match(ligne)
+        if ident:
+            compte = None
+            if not ident.group(3).startswith("DBG") and not int(ident.group(4), 16):
+                compte = trafic.setdefault(int(ident.group(2)), {})
+                reseau = network_kind(ident.group(1))
+            continue
+        if compte is None or not ligne.strip().startswith("st="):
+            continue
+        for sens, motif in (("rx", _RE_RB), ("tx", _RE_TB)):
+            octets = motif.search(ligne)
+            if octets:
+                cle = (reseau, sens)
+                compte[cle] = compte.get(cle, 0) + int(octets.group(1))
+    return trafic
+
+
 def keep(sockets):
     """Les sockets à l'écoute et les connexions établies."""
     return [s for s in sockets if s.state in KEPT_STATES]
@@ -460,9 +577,13 @@ def exposed(socket):
 
 def owner(uid, paquets):
     """(genre, nom) du propriétaire d'un uid : ("package", "a, b"),
-    ("system", nom AID ou "") ou ("unknown", "")."""
+    ("system", nom AID ou ""), ("removed", "") et ("tethering", "") pour
+    les uid négatifs de NetworkStats, ou ("unknown", "")."""
     if uid is None:
         return "unknown", ""
+    if uid < 0:
+        genre = {UID_REMOVED: "removed", UID_TETHERING: "tethering"}
+        return genre.get(uid, "unknown"), ""
     app_id = uid % PER_USER_RANGE
     if app_id < FIRST_APP_ID:
         return "system", SYSTEM_UIDS.get(app_id, "")
@@ -551,6 +672,32 @@ def by_app(sockets, paquets, unnamed=()):
     )
 
 
+def traffic_by_app(trafic, paquets, sockets=()):
+    """[AppTraffic] du trafic de parse_netstats, un par propriétaire
+    regroupé comme by_app, chacun avec le nombre de `sockets` du même
+    propriétaire : le plus d'octets d'abord, le nom départageant les
+    égalités. Un propriétaire sans octet n'y figure pas."""
+    nombres = {}
+    for socket in sockets:
+        cle = _owner_key(socket.uid, paquets)[0]
+        nombres[cle] = nombres.get(cle, 0) + 1
+    resumes = {}
+    for uid, comptes in (trafic or {}).items():
+        if not any(comptes.values()):
+            continue
+        cle, genre, nom = _owner_key(uid, paquets)
+        resume = resumes.get(cle)
+        if resume is None:
+            resume = resumes[cle] = AppTraffic(genre, nom, sockets=nombres.get(cle, 0))
+        if uid not in resume.uids:
+            resume.uids.append(uid)
+        for compte, octets in comptes.items():
+            resume.bytes[compte] = resume.bytes.get(compte, 0) + octets
+    for resume in resumes.values():
+        resume.uids.sort()
+    return sorted(resumes.values(), key=lambda r: (-r.total, r.kind, r.name, r.uids))
+
+
 def port_ranges(ports):
     """Les ports entiers en plages : [1, 2, 3, 7] → "1-3, 7" ; un port qui
     n'est pas un entier suit, tel quel."""
@@ -608,7 +755,7 @@ def _packages(serial, adb, run):
 
 def read(serial, adb="adb", run=None, horloge=None):
     """Un Releve de `serial` : ss, sinon netstat, sinon /proc/net, puis la
-    liste des paquets quand une source a répondu ; ss et netstat ne
+    liste des paquets et le trafic quand une source a répondu ; ss et netstat ne
     servent que s'ils listent au moins un socket, et ss jamais quand il dit
     n'avoir pas accès à netlink (NETLINK_DENIED). Un appareil qui refuse
     adb rend un relevé vide, sans source, et le message d'adb dans
@@ -648,4 +795,10 @@ def read(serial, adb="adb", run=None, horloge=None):
     debut = horloge()
     releve.packages = _packages(serial, adb, run)
     releve.packages_s = horloge() - debut
+    debut = horloge()
+    code, sortie = mobile_adb.lancer(
+        adb, ["-s", serial] + TRAFFIC_ARGS, run=run, erreurs=False
+    )
+    releve.traffic = parse_netstats(sortie) if code == 0 else None
+    releve.traffic_s = horloge() - debut
     return releve

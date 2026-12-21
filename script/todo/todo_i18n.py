@@ -34525,9 +34525,61 @@ TRANSLATIONS = {
         "fr": "Hôtes distants",
         "en": "Remote hosts",
     },
-    "Read on the phone in {ports} s for the ports and {packages} s for the packages.": {
-        "fr": "Lu sur le téléphone en {ports} s pour les ports et {packages} s pour les paquets.",
-        "en": "Read on the phone in {ports} s for the ports and {packages} s for the packages.",
+    "Read on the phone in {ports} s for the ports, {packages} s for the packages and {traffic} s for the traffic.": {
+        "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets et {traffic} s pour le trafic.",
+        "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages and {traffic} s for the traffic.",
+    },
+    "Traffic by app since the phone started, the largest first:": {
+        "fr": "Trafic par appli depuis le démarrage du téléphone, les plus gros d'abord :",
+        "en": "Traffic by app since the phone started, the largest first:",
+    },
+    "↓ received, ↑ sent: Android's count since the phone started, updated at intervals, not live.": {
+        "fr": "↓ reçu, ↑ envoyé : décompte d'Android depuis le démarrage du téléphone, mis à jour par intervalles, pas en direct.",
+        "en": "↓ received, ↑ sent: Android's count since the phone started, updated at intervals, not live.",
+    },
+    "{count} more owner(s) with traffic: t lists them all.": {
+        "fr": "{count} autre(s) propriétaire(s) avec du trafic : t les liste tous.",
+        "en": "{count} more owner(s) with traffic: t lists them all.",
+    },
+    "No traffic reading: dumpsys netstats gave no UID stats section.": {
+        "fr": "Aucune lecture du trafic : dumpsys netstats n'a pas rendu de section UID stats.",
+        "en": "No traffic reading: dumpsys netstats gave no UID stats section.",
+    },
+    "No app traffic counted by Android since the phone started.": {
+        "fr": "Aucun trafic d'appli compté par Android depuis le démarrage du téléphone.",
+        "en": "No app traffic counted by Android since the phone started.",
+    },
+    "all the traffic": {
+        "fr": "tout le trafic",
+        "en": "all the traffic",
+    },
+    "uninstalled apps": {
+        "fr": "applis désinstallées",
+        "en": "uninstalled apps",
+    },
+    "tethering": {
+        "fr": "partage de connexion",
+        "en": "tethering",
+    },
+    "Mobile": {
+        "fr": "Mobile",
+        "en": "Mobile",
+    },
+    "Other": {
+        "fr": "Autres",
+        "en": "Other",
+    },
+    "B": {
+        "fr": "o",
+        "en": "B",
+    },
+    "kB": {
+        "fr": "ko",
+        "en": "kB",
+    },
+    "GB": {
+        "fr": "Go",
+        "en": "GB",
     },
     "Read on the phone in {ports} s.": {
         "fr": "Lu sur le téléphone en {ports} s.",

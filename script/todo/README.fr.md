@@ -208,9 +208,24 @@ ports : le tableau par appli les compte par propriétaire dans une colonne
 `État sans nom`, montrée seulement quand il y en a, et une ligne en donne
 le total sous les tableaux. Entrée relit, `u`, offert seulement quand il y en a, les
 liste à partir du même relevé, une ligne par protocole, adresse locale,
-état brut, uid et appli, les ports en plages ; 0 revient. La dernière
-ligne donne la durée de lecture des ports et de la liste des paquets ;
-chaque commande adb a son délai, et un délai dépassé vaut un refus.
+état brut, uid et appli, les ports en plages ; 0 revient.
+
+Le trafic de chaque appli suit le tableau par appli : les octets reçus et
+envoyés depuis le démarrage du téléphone, en Wi-Fi et sur le réseau
+mobile, puis sur les autres réseaux (Ethernet, Bluetooth…) quand il y en
+a, avec à côté le nombre de sockets de l'appli dans les tableaux, les plus
+gros d'abord. Ils viennent de la section `UID stats` de `dumpsys netstats
+--uid`, qui écrit le type de réseau en nom ou en nombre selon la version
+d'Android ; Android met ce décompte à jour par intervalles, pas en direct.
+Deux lignes ne sont à aucune appli : `applis désinstallées` et `partage de
+connexion`. Le tableau garde ses dix premières lignes ; `t`, offert
+seulement quand il est coupé, le montre en entier à partir du même
+relevé.
+
+La dernière ligne donne la durée de lecture des ports, de la liste des
+paquets et du trafic ; chaque commande adb a son délai, et un délai
+dépassé vaut un refus : le trafic n'est alors pas lu, et l'écran le dit
+sans s'arrêter.
 
 ## Banc d'essai mobile
 

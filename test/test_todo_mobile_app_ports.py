@@ -26,11 +26,17 @@ Ce que ces tests gardent :
   exposées d'abord ;
 - les sockets à l'état sans nom : gardés à part, regroupés, leurs ports en
   plages, montrés par la lettre u sans relire le téléphone ;
+- le trafic : la seule section UID stats de dumpsys netstats, le réseau
+  écrit en nom ou en nombre, le débogage du VPN et les étiquettes écartés,
+  regroupé par propriétaire avec ses sockets, applis désinstallées et
+  partage de connexion compris ;
 - la lecture : ss d'abord, netstat puis /proc/net en repli seulement, cmd
-  puis pm pour les paquets, un appareil non autorisé sans liste de paquets,
-  la durée de chaque lecture ;
-- l'entrée : aucun appareil prêt, les deux tableaux, les avis que les
-  sockets justifient, le français, l'entrée [19] du menu.
+  puis pm pour les paquets, puis le trafic, non lu sans arrêter l'entrée ;
+  un appareil non autorisé sans liste de paquets, la durée de chaque
+  lecture ;
+- l'entrée : aucun appareil prêt, les tableaux, celui du trafic coupé et
+  montré en entier par la lettre t, les avis que les sockets justifient, le
+  français, l'entrée [19] du menu.
 """
 
 import contextlib
@@ -107,6 +113,73 @@ package:com.exemple.partage uid:10200
 package:com.exemple.partage.extension uid:10200
 """
 
+# La sortie de TRAFFIC_ARGS : Dev et Xt stats (uid=-1) puis UID tag stats
+# encadrent la section UID stats, seule lue. Le type de réseau y est écrit
+# en nom (Android 11) ou en nombre (Android 13 : 1 Wi-Fi, 0 mobile).
+_WIFI = (
+    '[{type=WIFI, subType=0, networkId="exemple-wifi", metered=false,'
+    " defaultNetwork=true}]"
+)
+_MOBILE = (
+    "[{type=MOBILE, subType=COMBINED, subscriberId=000000..., metered=true,"
+    " defaultNetwork=true}]"
+)
+NETSTATS = f"""Active interfaces:
+Dev stats:
+  Pending bytes: 100
+  History since boot:
+  ident={_WIFI} uid=-1 set=ALL tag=0x0
+    NetworkStatsHistory: bucketDuration=3600
+      st=1700000000 rb=900000000 rp=1 tb=900000000 tp=1 op=0
+UID stats:
+  Pending bytes: 100
+  History since boot:
+  ident={_WIFI} uid=10123 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=1000 rp=4 tb=200 tp=2 op=0
+      st=1700007200 rb=1048576 rp=900 tb=0 tp=0 op=0
+  ident={_WIFI} uid=10123 set=FOREGROUND tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=3000 rp=5 tb=800 tp=5 op=0
+  ident={_MOBILE} uid=10123 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=5000 rp=9 tb=700 tp=7 op=0
+  ident={_WIFI} uid=1010123 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=24 rp=1 tb=0 tp=0 op=0
+  ident=[{{type=1, ratType=COMBINED, wifiNetworkKey="exemple-wifi", metered=false, defaultNetwork=true, oemManaged=OEM_NONE, subId=-1}}] uid=10077 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=2048 rp=2 tb=1024 tp=1 op=0
+  ident=[{{type=0, ratType=13, subscriberId=000000..., metered=true, defaultNetwork=true, oemManaged=OEM_NONE, subId=1}}] uid=10077 set=FOREGROUND tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=512 rp=1 tb=256 tp=1 op=0
+  ident={_WIFI} uid=2000 set=DBG_VPN_IN tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=99999 rp=1 tb=99999 tp=1 op=0
+  ident={_WIFI} uid=2000 set=DEFAULT tag=0x2a
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=88888 rp=1 tb=88888 tp=1 op=0
+  ident=[{{type=ETHERNET, subType=0, metered=false, defaultNetwork=false}}] uid=10200 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=300 rp=1 tb=100 tp=1 op=0
+  ident={_WIFI} uid=-4 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=4096 rp=3 tb=0 tp=0 op=0
+  ident={_MOBILE} uid=-5 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=8192 rp=6 tb=4096 tp=3 op=0
+  ident={_WIFI} uid=10300 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=0 rp=0 tb=0 tp=0 op=0
+UID tag stats:
+  Pending bytes: 100
+  History since boot:
+  ident={_WIFI} uid=10123 set=DEFAULT tag=0x0
+    NetworkStatsHistory: bucketDuration=7200
+      st=1700000000 rb=777777777 rp=1 tb=777777777 tp=1 op=0
+"""
+NETSTATS_REFUSE = "Permission Denial: can't dump netstats from pid=1, uid=2000\n"
+
 # Des sockets que netstat écrit UNKNOWN : un code d'état hors de sa table.
 INCONNUS = """tcp        0      0 0.0.0.0:50002           0.0.0.0:*               UNKNOWN     1001       40011       -
 tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -
@@ -159,6 +232,7 @@ CLE_NETSTAT = cle(SERIE, ports.NETSTAT_ARGS)
 CLE_PROC = cle(SERIE, ports.PROC_ARGS)
 CLE_CMD = cle(SERIE, ports.PACKAGES_ARGS[0])
 CLE_PM = cle(SERIE, ports.PACKAGES_ARGS[1])
+CLE_TRAFIC = cle(SERIE, ports.TRAFFIC_ARGS)
 
 
 class LesAdresses(unittest.TestCase):
@@ -470,11 +544,87 @@ class LesEtatsSansNom(unittest.TestCase):
         self.assertEqual("50001-50003, 50007", ports.port_ranges(groupes[0].ports))
 
 
+class LeTrafic(unittest.TestCase):
+    def test_uid_stats_section_only(self):
+        trafic = ports.parse_netstats(NETSTATS)
+        self.assertEqual(
+            {
+                ("wifi", "rx"): 1052576,
+                ("wifi", "tx"): 1000,
+                ("mobile", "rx"): 5000,
+                ("mobile", "tx"): 700,
+            },
+            trafic[10123],
+        )
+        self.assertEqual({("wifi", "rx"): 24, ("wifi", "tx"): 0}, trafic[1010123])
+        self.assertEqual(
+            {
+                ("wifi", "rx"): 2048,
+                ("wifi", "tx"): 1024,
+                ("mobile", "rx"): 512,
+                ("mobile", "tx"): 256,
+            },
+            trafic[10077],
+        )
+        self.assertEqual({("other", "rx"): 300, ("other", "tx"): 100}, trafic[10200])
+        # Le décompte de débogage du VPN et une étiquette ne recomptent rien ;
+        # Dev stats (uid=-1) et UID tag stats sont hors de la section.
+        self.assertNotIn(2000, trafic)
+        self.assertNotIn(-1, trafic)
+        self.assertEqual({10123, 1010123, 10077, 10200, -4, -5, 10300}, set(trafic))
+
+    def test_network_kind_by_name_or_number(self):
+        for ident, reseau in (
+            ("[{type=WIFI, subType=0}]", "wifi"),
+            ("[{type=MOBILE_IMS, subType=COMBINED}]", "mobile"),
+            ("[{type=1, ratType=COMBINED}]", "wifi"),
+            ("[{type=0, ratType=13}]", "mobile"),
+            ("[{type=11, ratType=COMBINED}]", "mobile"),
+            ("[{type=17, ratType=COMBINED}]", "other"),
+            ("[{type=BLUETOOTH, subType=0}]", "other"),
+            ("[{type=WIFI, subType=0}, {type=MOBILE, subType=0}]", "mobile"),
+            ("[[type=WIFI, subType=COMBINED]]", "wifi"),
+        ):
+            with self.subTest(ident=ident):
+                self.assertEqual(reseau, ports.network_kind(ident))
+
+    def test_no_section_reads_none(self):
+        self.assertIsNone(ports.parse_netstats(NETSTATS_REFUSE))
+        self.assertIsNone(ports.parse_netstats(""))
+        vide = "UID stats:\n  Pending bytes: 0\n  History since boot:\nUID tag stats:\n"
+        self.assertEqual({}, ports.parse_netstats(vide))
+
+    def test_by_app_with_the_sockets_of_each(self):
+        sockets = ports.keep(ports.parse_ss(SS))
+        resumes = ports.traffic_by_app(
+            ports.parse_netstats(NETSTATS), ports.parse_packages(PAQUETS), sockets
+        )
+        self.assertEqual(
+            [
+                ("package", "com.exemple.notes", [10123, 1010123], 1059300, 2),
+                ("tethering", "", [-5], 12288, 0),
+                ("removed", "", [-4], 4096, 0),
+                ("package", "org.exemple.cartes", [10077], 3840, 1),
+                (
+                    "package",
+                    "com.exemple.partage, com.exemple.partage.extension",
+                    [10200],
+                    400,
+                    1,
+                ),
+            ],
+            [(r.kind, r.name, r.uids, r.total, r.sockets) for r in resumes],
+        )
+        self.assertEqual([], ports.traffic_by_app(None, {}))
+
+
 class LaLecture(unittest.TestCase):
     def test_ss_first(self):
-        run = FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})
+        run = FauxRun(
+            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+        )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual([CLE_SS, CLE_CMD], run.commandes())
+        self.assertEqual([CLE_SS, CLE_CMD, CLE_TRAFIC], run.commandes())
         self.assertEqual("ss", releve.source)
         self.assertEqual(6, len(releve.sockets))
         self.assertEqual(["com.exemple.notes"], releve.packages[10123])
@@ -485,6 +635,7 @@ class LaLecture(unittest.TestCase):
                 CLE_SS: (1, "", NETLINK_REFUSE),
                 CLE_NETSTAT: (0, NETSTAT),
                 CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
             }
         )
         self.assertEqual("netstat", ports.read(SERIE, adb=ADB, run=run).source)
@@ -495,10 +646,13 @@ class LaLecture(unittest.TestCase):
                 # Le dernier cat échoue sur udp6 : la boucle rend 1.
                 CLE_PROC: (1, PROC),
                 CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual([CLE_SS, CLE_NETSTAT, CLE_PROC, CLE_CMD], run.commandes())
+        self.assertEqual(
+            [CLE_SS, CLE_NETSTAT, CLE_PROC, CLE_CMD, CLE_TRAFIC], run.commandes()
+        )
         self.assertEqual("proc", releve.source)
         self.assertEqual(6, len(releve.sockets))
 
@@ -511,10 +665,15 @@ class LaLecture(unittest.TestCase):
             + "udp    UNCONN     0      0      0.0.0.0:5353    0.0.0.0:*\n"
         )
         run = FauxRun(
-            {CLE_SS: (0, partiel), CLE_NETSTAT: (0, NETSTAT), CLE_CMD: (0, PAQUETS)}
+            {
+                CLE_SS: (0, partiel),
+                CLE_NETSTAT: (0, NETSTAT),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+            }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual([CLE_SS, CLE_NETSTAT, CLE_CMD], run.commandes())
+        self.assertEqual([CLE_SS, CLE_NETSTAT, CLE_CMD, CLE_TRAFIC], run.commandes())
         self.assertEqual("netstat", releve.source)
         self.assertTrue(all(s.uid is not None for s in releve.sockets))
 
@@ -524,6 +683,7 @@ class LaLecture(unittest.TestCase):
                 CLE_SS: (127, "", SS_ABSENT),
                 CLE_NETSTAT: (0, NETSTAT + INCONNUS),
                 CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
@@ -534,14 +694,21 @@ class LaLecture(unittest.TestCase):
             [s.port for s in releve.unnamed],
         )
         self.assertNotIn(50001, [s.port for s in releve.sockets])
-        run = FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})
+        run = FauxRun(
+            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+        )
         self.assertEqual([], ports.read(SERIE, adb=ADB, run=run).unnamed)
 
     def test_each_read_is_timed(self):
-        run = FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})
-        horloge = iter([10.0, 11.5, 12.0, 12.25]).__next__
+        run = FauxRun(
+            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+        )
+        horloge = iter([10.0, 11.5, 12.0, 12.25, 13.0, 13.75]).__next__
         releve = ports.read(SERIE, adb=ADB, run=run, horloge=horloge)
-        self.assertEqual((1.5, 0.25), (releve.ports_s, releve.packages_s))
+        self.assertEqual(
+            (1.5, 0.25, 0.75),
+            (releve.ports_s, releve.packages_s, releve.traffic_s),
+        )
         run = FauxRun(
             {
                 CLE_SS: (124, "timeout"),
@@ -570,11 +737,28 @@ class LaLecture(unittest.TestCase):
                 CLE_NETSTAT: (0, NETSTAT.split("tcp ")[0]),
                 CLE_PROC: (0, "## tcp\n" + _TCP + "\n"),
                 CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
         self.assertEqual("proc", releve.source)
         self.assertEqual([], releve.sockets)
+
+    def test_traffic_after_the_packages_and_unread_on_refusal(self):
+        run = FauxRun(
+            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual(1048576 + 1000 + 3000, releve.traffic[10123][("wifi", "rx")])
+        for reponse in ((0, NETSTATS_REFUSE), (124, "timeout"), (1, "", "Error\n")):
+            with self.subTest(reponse=reponse):
+                run = FauxRun(
+                    {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: reponse}
+                )
+                releve = ports.read(SERIE, adb=ADB, run=run)
+                self.assertIsNone(releve.traffic)
+                self.assertEqual("ss", releve.source)
+                self.assertEqual(6, len(releve.sockets))
 
     def test_pm_when_cmd_lists_nothing(self):
         run = FauxRun(
@@ -582,10 +766,11 @@ class LaLecture(unittest.TestCase):
                 CLE_SS: (0, SS),
                 CLE_CMD: (255, "", "cmd: Can't find service: package\n"),
                 CLE_PM: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual([CLE_SS, CLE_CMD, CLE_PM], run.commandes())
+        self.assertEqual([CLE_SS, CLE_CMD, CLE_PM, CLE_TRAFIC], run.commandes())
         self.assertIn(10077, releve.packages)
 
     def test_unauthorized_device_reads_nothing(self):
@@ -633,11 +818,17 @@ class LEntree(Base):
 
     def test_tables_advice_then_enter_reads_again_then_back(self):
         run = FauxRun(
-            {"devices -l": (0, DEVICES), CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)}
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+            }
         )
         sortie, run, rendu = self.jouer(["", "x", "0"], run)
         self.assertEqual(
-            ["devices -l", CLE_SS, CLE_CMD, CLE_SS, CLE_CMD], run.commandes()
+            ["devices -l", CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_SS, CLE_CMD, CLE_TRAFIC],
+            run.commandes(),
         )
         self.assertEqual("ss", rendu.source)
         self.assertIn(f"Device: {SERIE} [USB] PHONE FAUX", sortie)
@@ -683,6 +874,7 @@ class LEntree(Base):
                 CLE_SS: (0, SS.splitlines()[0] + "\n" + SS.splitlines()[3] + "\n"),
                 CLE_CMD: (1, "", "Error\n"),
                 CLE_PM: (1, "", "Error\n"),
+                CLE_TRAFIC: (1, "", "Error\n"),
             }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
@@ -692,6 +884,10 @@ class LEntree(Base):
         self.assertNotIn("⚠ Exposed", sortie)
         self.assertNotIn("5555", sortie)
         self.assertIn("The package list could not be read", sortie)
+        self.assertIn(
+            "⚠ No traffic reading: dumpsys netstats gave no UID stats section.", sortie
+        )
+        self.assertNotIn("Traffic by app", sortie)
 
     def test_unnamed_sockets_behind_the_letter_u(self):
         run = FauxRun(
@@ -700,12 +896,15 @@ class LEntree(Base):
                 CLE_SS: (127, "", SS_ABSENT),
                 CLE_NETSTAT: (0, NETSTAT + INCONNUS),
                 CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
             }
         )
         sortie, run, rendu = self.jouer(["u", "0"], run)
         self.assertEqual("netstat", rendu.source)
         # u montre le relevé affiché : ni ss, ni netstat, ni paquets relus.
-        self.assertEqual(["devices -l", CLE_SS, CLE_NETSTAT, CLE_CMD], run.commandes())
+        self.assertEqual(
+            ["devices -l", CLE_SS, CLE_NETSTAT, CLE_CMD, CLE_TRAFIC], run.commandes()
+        )
         self.assertIn(
             "7 socket(s) in a state the phone does not name are left out of "
             "the tables (u lists them).",
@@ -744,6 +943,7 @@ class LEntree(Base):
                         CLE_SS: (127, "", SS_ABSENT),
                         CLE_NETSTAT: (0, netstat),
                         CLE_CMD: (0, PAQUETS),
+                        CLE_TRAFIC: (0, NETSTATS),
                     }
                 )
                 with (
@@ -759,7 +959,12 @@ class LEntree(Base):
 
     def test_summary_comes_first_with_the_durations(self):
         run = FauxRun(
-            {"devices -l": (0, DEVICES), CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)}
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+            }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
         resume = sortie.index("By app, the most exposed first:")
@@ -776,8 +981,106 @@ class LEntree(Base):
         self.assertNotIn("Unnamed state", sortie)
         self.assertRegex(
             sortie,
-            r"⏱ Read on the phone in \d+\.\d s for the ports and \d+\.\d s for the packages\.",
+            r"⏱ Read on the phone in \d+\.\d s for the ports, \d+\.\d s for the"
+            r" packages and \d+\.\d s for the traffic\.",
         )
+
+    def test_traffic_between_the_summary_and_the_ports(self):
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        trafic = sortie.index(
+            "📶 Traffic by app since the phone started, the largest first:"
+        )
+        self.assertLess(sortie.index("By app, the most exposed first:"), trafic)
+        self.assertLess(trafic, sortie.index("Listening ports, exposed first:"))
+        lignes = sortie[trafic:].splitlines()
+        self.assertRegex(
+            lignes[1],
+            r"App or process\s+UID\s+Sockets\s+Wi-Fi ↓\s+Wi-Fi ↑\s+Mobile ↓"
+            r"\s+Mobile ↑\s+Other ↓\s+Other ↑$",
+        )
+        self.assertRegex(
+            lignes[2],
+            r"com\.exemple\.notes\s+10123, 1010123\s+2\s+1\.0 MB\s+1000 B"
+            r"\s+4\.9 kB\s+700 B\s+–\s+–$",
+        )
+        self.assertRegex(
+            lignes[3], r"^    tethering\s+-5\s+–\s+–\s+–\s+8\.0 kB\s+4\.0 kB"
+        )
+        self.assertRegex(lignes[4], r"^    uninstalled apps\s+-4\s+–\s+4\.0 kB")
+        self.assertRegex(lignes[6], r"10200\s+1\s+–\s+–\s+–\s+–\s+300 B\s+100 B$")
+        # Les octets s'alignent à droite : la fin de « 1.0 MB » sous celle
+        # de l'en-tête « Wi-Fi ↓ ».
+        self.assertEqual(
+            lignes[1].index("Wi-Fi ↓") + len("Wi-Fi ↓"),
+            lignes[2].index("1.0 MB") + len("1.0 MB"),
+        )
+        self.assertIn(
+            "↓ received, ↑ sent: Android's count since the phone started", sortie
+        )
+        self.assertNotIn("more owner(s) with traffic", sortie)
+        self.assertNotIn("No app traffic counted", sortie)
+
+    def test_traffic_cut_behind_the_letter_t(self):
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+            }
+        )
+        with (
+            mock.patch.object(TODO, "TRAFFIC_TOP", 2),
+            mock.patch.object(mobile_adb, "adb_path", return_value=ADB),
+            mock.patch.object(mobile_adb.subprocess, "run", run),
+            mock.patch("builtins.input", side_effect=["t", "0"]) as saisie,
+            contextlib.redirect_stdout(io.StringIO()) as sortie,
+        ):
+            self.todo._mobile_app_ports()
+        sortie = sortie.getvalue()
+        self.assertEqual(
+            "Enter: read again, t: all the traffic, 0: back: ",
+            saisie.call_args_list[0][0][0],
+        )
+        # t montre le relevé affiché : ni ports, ni paquets, ni trafic relus.
+        self.assertEqual(["devices -l", CLE_SS, CLE_CMD, CLE_TRAFIC], run.commandes())
+        avant, _, tout = sortie.partition(
+            "3 more owner(s) with traffic: t lists them all."
+        )
+        self.assertIn("tethering", avant)
+        self.assertNotIn("uninstalled apps", avant)
+        self.assertNotIn("org.exemple.cartes", avant.split("📶")[1])
+        tableau = tout.split("📶")[1]
+        for nom in ("com.exemple.notes", "tethering", "uninstalled apps"):
+            self.assertIn(nom, tableau)
+        self.assertRegex(tableau, r"org\.exemple\.cartes\s+10077\s+1\s+2\.0 kB")
+        self.assertNotIn("more owner(s)", tableau)
+
+    def test_no_traffic_counted(self):
+        vide = "UID stats:\n  History since boot:\n"
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, vide),
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["t", "0"], run)
+        self.assertIn(
+            "No app traffic counted by Android since the phone started.", sortie
+        )
+        self.assertNotIn("Traffic by app", sortie)
+        self.assertNotIn("No traffic reading", sortie)
+        self.assertIn("Unknown choice: t", sortie)
 
     def test_french_labels_and_no_reading(self):
         todo_i18n._current_lang = "fr"
@@ -798,7 +1101,12 @@ class LEntree(Base):
     def test_french_table(self):
         todo_i18n._current_lang = "fr"
         run = FauxRun(
-            {"devices -l": (0, DEVICES), CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)}
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+            }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
         self.assertIn("Ports à l'écoute, les exposés d'abord :", sortie)
@@ -811,6 +1119,25 @@ class LEntree(Base):
         self.assertIn("ce téléphone seul (boucle locale)", sortie)
         self.assertIn("système (shell)", sortie)
         self.assertIn("5 à l'écoute, 3 exposé(s) au réseau, 1 établie(s).", sortie)
+        self.assertIn(
+            "Trafic par appli depuis le démarrage du téléphone, les plus gros"
+            " d'abord :",
+            sortie,
+        )
+        self.assertRegex(
+            sortie,
+            r"Appli ou processus\s+UID\s+Sockets\s+Wi-Fi ↓\s+Wi-Fi ↑\s+Mobile ↓"
+            r"\s+Mobile ↑\s+Autres ↓\s+Autres ↑",
+        )
+        self.assertRegex(sortie, r"1\.0 Mo\s+1000 o\s+4\.9 ko\s+700 o")
+        self.assertIn("applis désinstallées", sortie)
+        self.assertIn("partage de connexion", sortie)
+        self.assertIn("↓ reçu, ↑ envoyé : décompte d'Android", sortie)
+        self.assertRegex(
+            sortie,
+            r"⏱ Lu sur le téléphone en \d+\.\d s pour les ports, \d+\.\d s pour"
+            r" les paquets et \d+\.\d s pour le trafic\.",
+        )
 
     def test_menu_entry_19_dispatches(self):
         for langue, libelle in (

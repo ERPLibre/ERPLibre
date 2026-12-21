@@ -201,9 +201,23 @@ only when there are any, and a line under the tables gives their total.
 Enter reads again, `u`, offered only when there are
 such sockets, lists them from the same reading, one row per protocol,
 local address, raw state, uid and app with the ports as ranges; 0 goes
-back. The last line gives how long the ports and the package list took
-to read; each adb command has its timeout, and one that expires counts
-as a refusal.
+back.
+
+The traffic of each app follows the table by app: the bytes received and
+sent since the phone started, over Wi-Fi and over the mobile network,
+then over the other networks (Ethernet, Bluetooth…) when there are any,
+with the number of the app's sockets in the tables beside them, the
+largest first. They come from the `UID stats` section of `dumpsys
+netstats --uid`, which writes the network type as a name or as a number
+depending on the Android version; Android updates this count at
+intervals, not live. Two rows can stand for no app: `uninstalled apps`
+and `tethering`. The table keeps its first ten rows; `t`, offered only
+when it is cut, shows it whole from the same reading.
+
+The last line gives how long the ports, the package list and the traffic
+took to read; each adb command has its timeout, and one that expires
+counts as a refusal: the traffic is then not read, and the screen says
+so without stopping.
 
 ## Mobile test bench
 

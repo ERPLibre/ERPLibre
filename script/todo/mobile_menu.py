@@ -3217,18 +3217,32 @@ class MobileMenuMixin:
         le dernier Releve, ou None quand aucun appareil n'est lu.
 
         La lettre u de l'invite, offerte quand des sockets ont un état sans
-        nom, en montre le tableau sans relire le téléphone."""
+        nom, en montre le tableau sans relire le téléphone ; la lettre t,
+        offerte quand le tableau du trafic est coupé à TRAFFIC_TOP lignes,
+        le montre en entier, sans relire non plus."""
 
         def options(releve):
-            if not releve.unnamed:
-                return []
-            return [
-                (
-                    "u",
-                    t("sockets in an unnamed state"),
-                    self._mobile_app_ports_unnamed,
+            choix = []
+            if releve.unnamed:
+                choix.append(
+                    (
+                        "u",
+                        t("sockets in an unnamed state"),
+                        self._mobile_app_ports_unnamed,
+                    )
                 )
-            ]
+            trafic = mobile_app_ports.traffic_by_app(
+                releve.traffic, releve.packages, releve.sockets
+            )
+            if len(trafic) > self.TRAFFIC_TOP:
+                choix.append(
+                    (
+                        "t",
+                        t("all the traffic"),
+                        lambda r: self._mobile_app_ports_traffic(r, tout=True),
+                    )
+                )
+            return choix
 
         return self._mobile_reread(
             mobile_app_ports.read, self._mobile_app_ports_show, options
@@ -3242,6 +3256,10 @@ class MobileMenuMixin:
             return nom
         if genre == "system":
             return t("system") + (f" ({nom})" if nom else "")
+        if genre == "removed":
+            return t("uninstalled apps")
+        if genre == "tethering":
+            return t("tethering")
         return t("unknown uid")
 
     @classmethod
@@ -3295,6 +3313,73 @@ class MobileMenuMixin:
             print(f"    {ligne}")
         print()
 
+    #: Les lignes du tableau du trafic dans la vue par défaut ; la lettre t
+    #: de l'invite montre les autres.
+    TRAFFIC_TOP = 10
+
+    @staticmethod
+    def _mobile_app_ports_bytes(octets):
+        """Des octets en o, ko, Mo ou Go (1024), une décimale au-delà de
+        l'octet ; « – » pour zéro."""
+        if not octets:
+            return "–"
+        for unite, taille in (("GB", 1 << 30), ("MB", 1 << 20), ("kB", 1 << 10)):
+            if octets >= taille:
+                return f"{octets / taille:.1f} {t(unite)}"
+        return f"{octets} {t('B')}"
+
+    def _mobile_app_ports_traffic(self, releve, tout=False):
+        """Le tableau du trafic (mobile_app_ports.traffic_by_app) : une ligne
+        par propriétaire, ses uid, ses sockets des tableaux, ses octets reçus
+        et envoyés en Wi-Fi puis en mobile, puis sur les autres réseaux
+        quand il y en a, alignés à droite. Coupé à TRAFFIC_TOP lignes, avec
+        le nombre des autres, sauf quand `tout` est vrai. Rien quand aucun
+        octet n'est compté : les avis de _mobile_app_ports_show le disent."""
+        resumes = mobile_app_ports.traffic_by_app(
+            releve.traffic, releve.packages, releve.sockets
+        )
+        if not resumes:
+            return
+        montres = resumes if tout else resumes[: self.TRAFFIC_TOP]
+        sens = ("rx", "tx")
+        autres = any(a.bytes.get(("other", s)) for a in resumes for s in sens)
+        reseaux = [r for r in mobile_app_ports.NETWORKS if r != "other" or autres]
+        noms = {"wifi": "Wi-Fi", "mobile": t("Mobile"), "other": t("Other")}
+        if tout:
+            print()
+        print(f"  📶 {t('Traffic by app since the phone started, the largest first:')}")
+        lignes = [
+            [t("App or process"), "UID", t("Sockets")]
+            + [f"{noms[r]} {fleche}" for r in reseaux for fleche in ("↓", "↑")]
+        ]
+        for a in montres:
+            lignes.append(
+                [
+                    self._mobile_app_ports_owner(a.kind, a.name),
+                    ", ".join(str(u) for u in a.uids),
+                    str(a.sockets) if a.sockets else "–",
+                ]
+                + [
+                    self._mobile_app_ports_bytes(a.bytes.get((r, s), 0))
+                    for r in reseaux
+                    for s in sens
+                ]
+            )
+        for i in range(3, len(lignes[0])):
+            largeur = max(len(ligne[i]) for ligne in lignes)
+            for ligne in lignes:
+                ligne[i] = ligne[i].rjust(largeur)
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        legende = t(
+            "↓ received, ↑ sent: Android's count since the phone started, updated at intervals, not live."
+        )
+        print(f"  {legende}")
+        if len(montres) < len(resumes):
+            message = t("{count} more owner(s) with traffic: t lists them all.")
+            print(f"  {message.format(count=len(resumes) - len(montres))}")
+        print()
+
     def _mobile_app_ports_unnamed(self, releve):
         """Le tableau des sockets dont l'état n'a pas de nom
         (mobile_app_ports.group_unnamed) : un groupe par protocole,
@@ -3337,7 +3422,7 @@ class MobileMenuMixin:
         print()
 
     def _mobile_app_ports_show(self, releve):
-        """Le tableau par appli, puis les sockets à l'écoute, exposés
+        """Le tableau par appli, celui du trafic, puis les sockets à l'écoute, exposés
         d'abord, puis les connexions établies, chacun avec son uid et son
         application, suivis du décompte, des avis que les sockets lus
         justifient et de la durée des lectures."""
@@ -3367,6 +3452,7 @@ class MobileMenuMixin:
             return f"{socket.address}:{socket.port}"
 
         self._mobile_app_ports_summary(releve)
+        self._mobile_app_ports_traffic(releve)
         ecoute = [s for s in releve.sockets if s.listening]
         connexions = [s for s in releve.sockets if not s.listening]
         if ecoute:
@@ -3473,6 +3559,14 @@ class MobileMenuMixin:
             print(
                 f"  ⚠ {t('The package list could not be read: app uids stay numbers.')}"
             )
+        if releve.traffic is None:
+            print(
+                f"  ⚠ {t('No traffic reading: dumpsys netstats gave no UID stats section.')}"
+            )
+        elif not mobile_app_ports.traffic_by_app(releve.traffic, paquets):
+            print(
+                f"  {t('No app traffic counted by Android since the phone started.')}"
+            )
         sources = {
             "ss": " ".join(mobile_app_ports.SS_ARGS[1:]),
             "netstat": " ".join(mobile_app_ports.NETSTAT_ARGS[1:]),
@@ -3481,8 +3575,11 @@ class MobileMenuMixin:
         message = t("Read with {source}.")
         print(f"  {message.format(source=sources[releve.source])}")
         message = t(
-            "Read on the phone in {ports} s for the ports and {packages} s for the packages."
+            "Read on the phone in {ports} s for the ports, {packages} s for the packages and {traffic} s for the traffic."
         )
-        print(
-            f"  ⏱ {message.format(ports=f'{releve.ports_s:.1f}', packages=f'{releve.packages_s:.1f}')}"
-        )
+        durees = {
+            "ports": f"{releve.ports_s:.1f}",
+            "packages": f"{releve.packages_s:.1f}",
+            "traffic": f"{releve.traffic_s:.1f}",
+        }
+        print(f"  ⏱ {message.format(**durees)}")
