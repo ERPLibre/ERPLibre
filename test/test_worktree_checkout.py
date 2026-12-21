@@ -170,6 +170,33 @@ class TestCreate(Base):
         self.assertEqual(init[init.index("-b") + 1], "dev")
         self.assertTrue(runner.avec("sync"))
 
+    def poser_profondeur(self, profondeur):
+        config = os.path.join(self.principal, ".repo", "manifests.git", "config")
+        os.makedirs(os.path.dirname(config), exist_ok=True)
+        subprocess.run(
+            ["git", "config", "--file", config, "repo.depth", profondeur],
+            check=True,
+        )
+
+    def test_a_shallow_main_gives_its_depth_and_lends_no_objects(self):
+        self.poser_profondeur("1")
+        _chemin, runner = self.creer()
+        (init,) = runner.avec("init")
+        self.assertIn("--depth=1", init)
+        self.assertFalse([a for a in init if a.startswith("--reference")])
+
+    def test_a_full_main_keeps_lending_its_objects(self):
+        _chemin, runner = self.creer()
+        (init,) = runner.avec("init")
+        self.assertFalse([a for a in init if a.startswith("--depth")])
+
+    def test_a_dedicated_mirror_stays_a_reference_for_a_shallow_main(self):
+        self.poser_profondeur("1")
+        self.assertEqual(
+            wt.init_source_args(self.principal, "/srv/miroir"),
+            ["--depth=1", "--reference=/srv/miroir"],
+        )
+
     def test_the_marker_and_the_shared_links(self):
         chemin, _ = self.creer(venv="create")
         marker = wt.read_marker(chemin)

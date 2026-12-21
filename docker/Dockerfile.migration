@@ -175,6 +175,11 @@ RUN sudo pg_ctlcluster 18 main start \
 # migrent avec le même code. Un ARG est dans l'environnement de chaque RUN
 # qui le suit.
 ARG EL_FREEZE=1
+# EL_REPO_DEPTH=1 clone chaque dépôt sans son historique : la migration
+# n'en lit aucun, et l'historique des dépôts d'addons pèse plus d'un Go par
+# version. Le clone-depth d'un projet du manifeste l'emporte. Vide :
+# historique complet.
+ARG EL_REPO_DEPTH=1
 ARG EL_ODOO_VERSIONS="20.0 19.0 17.0 16.0 15.0 14.0 13.0 12.0 11.0 10.0 9.0 8.0 18.0"
 RUN v=20.0 e=odoo20.0_python3.14.7; case " ${EL_ODOO_VERSIONS} " in *" ${v} "*) ./script/version/update_env_version.py --erplibre_version "${e}" --install_dev ;; *) echo "Odoo ${v} : non demandée." ;; esac \
     && rm -rf ~/.cache/pip ~/.cache/pypoetry ~/.cache/uv

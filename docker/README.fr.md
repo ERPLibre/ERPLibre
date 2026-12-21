@@ -99,7 +99,11 @@ qu'une construction en échec reprend à la version fautive.
   fichier retiré par un commit passé n'y revient pas par l'historique. Un
   fichier suivi sous `private/`, hors de ses trois fichiers publics, arrête
   la construction.
-- Chaque dépôt est cloné sur son `freeze-revision`.
+- Chaque dépôt est cloné sur son `freeze-revision`, sans son historique
+  (`EL_REPO_DEPTH=1`) : la migration n'en lit aucun. Un `clone-depth` du
+  manifeste l'emporte ; `--repo-depth=<N>` change la profondeur, et
+  `--repo-depth=` garde l'historique complet. Les checkouts de travail créés
+  dans le conteneur reçoivent la même profondeur.
 - `--versions="12.0 18.0"` construit une image d'essai avec ces seules
   versions ; `--dry-run` affiche la commande docker.
 - L'image complète pèse de 25 à 40 Go, et la construction en écrit autant en

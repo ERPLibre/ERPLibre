@@ -97,7 +97,11 @@ version, so a failed build resumes at the failed version.
   `tasks/`, a customer backup — can enter it, and a file removed by a past
   commit does not come back through the history. A file tracked under
   `private/`, other than its three public files, stops the build.
-- Each repository is cloned on its `freeze-revision`.
+- Each repository is cloned on its `freeze-revision`, without its history
+  (`EL_REPO_DEPTH=1`): the migration reads none of it. A `clone-depth` of the
+  manifest takes precedence; `--repo-depth=<N>` changes the depth, and
+  `--repo-depth=` keeps the full history. Working checkouts created in the
+  container get the same depth.
 - `--versions="12.0 18.0"` builds a trial image with those versions only;
   `--dry-run` prints the docker command.
 - The full image weighs 25 to 40 GB, and the build writes as much in

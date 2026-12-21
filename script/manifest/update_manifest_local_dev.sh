@@ -31,6 +31,15 @@ MERGE_STRICT=()
 if [ "${EL_FREEZE_STRICT:-0}" = "1" ]; then
   MERGE_STRICT=(--strict)
 fi
+# EL_REPO_DEPTH=<N> : repo init --depth=<N>, chaque projet sans clone-depth
+# cloné à cette profondeur ; un clone-depth du manifeste l'emporte. repo la
+# garde dans .repo/manifests.git/config pour les syncs suivants, et les
+# checkouts de travail en héritent ; --depth=-1 l'efface. Vide : historique
+# complet.
+REPO_DEPTH=()
+if [ -n "${EL_REPO_DEPTH:-}" ]; then
+  REPO_DEPTH=(--depth="${EL_REPO_DEPTH}")
+fi
 MERGE_EXTRA=()
 FORWARD_ARGS=()
 for arg in "$@"; do
@@ -81,7 +90,7 @@ fi
 MANIFEST_REV=$(manifest_revision) || exit 1
 
 . ./script/manifest/repo_init.sh
-repo_init -u git://127.0.0.1:9418/ -b "${MANIFEST_REV}" -m ${MANIFEST_TARGET} "$@"
+repo_init -u git://127.0.0.1:9418/ -b "${MANIFEST_REV}" -m ${MANIFEST_TARGET} "${REPO_DEPTH[@]}" "$@"
 # Un sync supprimerait, avec leurs branches locales, les projets encore
 # sur le disque que le manifeste ne nomme plus : la garde les nomme et
 # arrête avant lui.

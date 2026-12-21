@@ -13,6 +13,9 @@
 #   --uid=<N>               uid du compte de l'image, défaut celui de l'appelant
 #   --min-free-gb=<N>       espace libre exigé sous la racine de Docker,
 #                           défaut 100 ; 0 ne vérifie rien
+#   --repo-depth=<N>        profondeur des clones git, défaut celle du
+#                           Dockerfile (1) ; --repo-depth= garde
+#                           l'historique complet
 #   --no-cache              reconstruit toutes les couches
 #   --dry-run               affiche la commande docker sans rien préparer
 #
@@ -45,6 +48,8 @@ EL_UID=""
 MIN_FREE_GB=100
 NO_CACHE=""
 DRY_RUN=false
+# « défaut » laisse l'ARG du Dockerfile ; une valeur, même vide, le remplace.
+REPO_DEPTH="défaut"
 
 for arg in "$@"; do
   case "${arg}" in
@@ -52,10 +57,11 @@ for arg in "$@"; do
     --tag=*) TAG="${arg#--tag=}" ;;
     --uid=*) EL_UID="${arg#--uid=}" ;;
     --min-free-gb=*) MIN_FREE_GB="${arg#--min-free-gb=}" ;;
+    --repo-depth=*) REPO_DEPTH="${arg#--repo-depth=}" ;;
     --no-cache) NO_CACHE="--no-cache" ;;
     --dry-run) DRY_RUN=true ;;
     -h | --help)
-      sed -n '6,18p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '6,21p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -168,6 +174,9 @@ args_build() {
     --build-arg "EL_GIT_BRANCH=${BRANCHE}")
   if [ -n "${VERSIONS}" ]; then
     CMD+=(--build-arg "EL_ODOO_VERSIONS=${VERSIONS}")
+  fi
+  if [ "${REPO_DEPTH}" != "défaut" ]; then
+    CMD+=(--build-arg "EL_REPO_DEPTH=${REPO_DEPTH}")
   fi
   if [ -n "${NO_CACHE}" ]; then
     CMD+=("${NO_CACHE}")

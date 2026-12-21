@@ -21,6 +21,7 @@ Ce que ces tests gardent :
   quand la fusion refuse, au lieu de synchroniser l'ancien manifeste local.
 """
 
+import os
 import re
 import subprocess
 import unittest
@@ -103,6 +104,21 @@ class TestScriptDeManifeste(unittest.TestCase):
         )
         self.assertIn('"${MERGE_STRICT[@]}"', fusion)
         self.assertTrue(fusion.rstrip().endswith("|| exit 1"), fusion)
+
+    def test_la_profondeur_va_a_repo_init_seulement_si_posee(self):
+        texte = MANIFESTE.read_text(encoding="utf-8")
+        bloc = texte[texte.index("REPO_DEPTH=()") : texte.index("MERGE_EXTRA=()")]
+        for valeur, attendu in (("1", "--depth=1"), ("", "")):
+            sortie = subprocess.run(
+                ["bash", "-c", bloc + '\necho "${REPO_DEPTH[@]}"'],
+                env=dict(os.environ, EL_REPO_DEPTH=valeur),
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(attendu, sortie.stdout.strip(), valeur)
+        init = next(
+            ligne for ligne in texte.splitlines() if ligne.startswith("repo_init ")
+        )
+        self.assertIn('"${REPO_DEPTH[@]}" "$@"', init)
 
     def test_le_refus_de_la_fusion_precede_le_sync(self):
         texte = MANIFESTE.read_text(encoding="utf-8")

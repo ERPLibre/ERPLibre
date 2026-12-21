@@ -109,6 +109,13 @@ class TestCouches(unittest.TestCase):
         self.assertRegex(DOCKERFILE, r"(?m)^ENV USER=erplibre")
         self.assertIn('if [ "${EL_UID}" = 0 ]', DOCKERFILE)
 
+    def test_clones_sans_historique_avant_la_premiere_version(self):
+        self.assertIn("\nARG EL_REPO_DEPTH=1\n", DOCKERFILE)
+        self.assertLess(
+            DOCKERFILE.index("ARG EL_REPO_DEPTH=1"),
+            DOCKERFILE.index("update_env_version.py"),
+        )
+
     def test_umask_des_shells_interactifs(self):
         # docker exec démarre en umask 0000 : les volumes recevraient des
         # fichiers modifiables par tous.
@@ -303,6 +310,14 @@ class TestScriptDeConstruction(unittest.TestCase):
         )
         self.assertEqual(fait.returncode, 0, fait.stderr)
         self.assertIn("n'est pas vérifié", fait.stdout)
+
+    def test_profondeur_laissee_au_dockerfile_ou_remplacee(self):
+        fait = self.lancer("--dry-run", "--uid=1234")
+        self.assertNotIn("EL_REPO_DEPTH", fait.stdout)
+        fait = self.lancer("--dry-run", "--uid=1234", "--repo-depth=")
+        self.assertIn("EL_REPO_DEPTH=", fait.stdout)
+        fait = self.lancer("--dry-run", "--uid=1234", "--repo-depth=5")
+        self.assertIn("EL_REPO_DEPTH=5", fait.stdout)
 
     def test_essai_a_sec_ne_prepare_rien(self):
         fait = self.lancer("--dry-run", "--uid=1234")

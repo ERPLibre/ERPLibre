@@ -441,6 +441,38 @@ def manifest_settings(principal):
     return revision, nom or DEFAULT_MANIFEST
 
 
+def repo_depth(principal):
+    """La profondeur de clonage du checkout principal, « » sans profondeur.
+
+    `repo init --depth=N` l'écrit dans repo.depth de
+    .repo/manifests.git/config, que lisent les syncs suivants ;
+    EL_REPO_DEPTH la pose à l'installation (update_manifest_local_dev.sh).
+    """
+    config = os.path.join(principal, ".repo", "manifests.git", "config")
+    if not os.path.isfile(config):
+        return ""
+    return _git_out(["git", "config", "--file", config, "repo.depth"], principal)
+
+
+def init_source_args(principal, source_objets):
+    """Les options de `repo init` qui disent d'où viennent les objets.
+
+    Un principal cloné sans historique transmet sa profondeur. Il ne sert
+    alors pas de référence : git refuse un dépôt superficiel comme
+    référence, et repo, qui écrit lui-même les alternates, contournerait ce
+    refus — les objets empruntés n'auraient pas les frontières
+    superficielles du principal. Un miroir dédié reste une référence.
+    """
+    profondeur = repo_depth(principal)
+    lst = []
+    if profondeur:
+        lst.append(f"--depth={profondeur}")
+    meme = os.path.abspath(source_objets) == os.path.abspath(principal)
+    if not (profondeur and meme):
+        lst.append(f"--reference={source_objets}")
+    return lst
+
+
 def reference_for(principal, reference, miroir):
     """Le dossier dont repo emprunte les objets."""
     if reference == "mirror":
@@ -585,7 +617,7 @@ def create(
             revision,
             "-m",
             manifeste,
-            f"--reference={source_objets}",
+            *init_source_args(principal, source_objets),
             "-g",
             repo_groups(["base"], principal),
             f"--repo-url={os.path.join(principal, '.repo', 'repo')}",
