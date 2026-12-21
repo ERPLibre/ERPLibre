@@ -34452,6 +34452,371 @@ TRANSLATIONS = {
         "fr": "Lu sur le téléphone en {cpu} s pour le CPU et {ram} s pour la RAM.",
         "en": "Read on the phone in {cpu} s for the CPU and {ram} s for the RAM.",
     },
+    # Mobile : ports réseau des applis (mobile_app_ports)
+    "Mobile - Network ports of the apps (adb)": {
+        "fr": "🔌 Mobile - Ports réseau des applis (adb)",
+        "en": "🔌 Mobile - Network ports of the apps (adb)",
+    },
+    "No port reading: neither ss, netstat nor /proc/net gave a socket list.": {
+        "fr": "Aucune lecture des ports : ni ss, ni netstat, ni /proc/net n'ont donné de liste de sockets.",
+        "en": "No port reading: neither ss, netstat nor /proc/net gave a socket list.",
+    },
+    "network: every address": {
+        "fr": "réseau : toutes les adresses",
+        "en": "network: every address",
+    },
+    "network: one address": {
+        "fr": "réseau : une adresse",
+        "en": "network: one address",
+    },
+    "this phone only (loopback)": {
+        "fr": "ce téléphone seul (boucle locale)",
+        "en": "this phone only (loopback)",
+    },
+    "link-local": {
+        "fr": "lien local",
+        "en": "link-local",
+    },
+    "mobile data": {
+        "fr": "données mobiles",
+        "en": "mobile data",
+    },
+    "unknown network": {
+        "fr": "réseau inconnu",
+        "en": "unknown network",
+    },
+    "unknown interface": {
+        "fr": "interface inconnue",
+        "en": "unknown interface",
+    },
+    "Link-local on mobile data or a VPN: reachable only from the other end of that link, not from the Internet nor the Wi-Fi.": {
+        "fr": "Lien local d'un réseau mobile ou d'un VPN : joignable du seul bout d'en face de ce lien, ni d'Internet ni du Wi-Fi.",
+        "en": "Link-local on mobile data or a VPN: reachable only from the other end of that link, not from the Internet nor the Wi-Fi.",
+    },
+    "Link-local on an interface the reading does not identify: {ports}, reachable only by the devices on that link, which may be shared.": {
+        "fr": "Lien local d'une interface que la lecture n'identifie pas : {ports}, joignable des seuls appareils de ce lien, qui peut être partagé.",
+        "en": "Link-local on an interface the reading does not identify: {ports}, reachable only by the devices on that link, which may be shared.",
+    },
+    "System sockets on the link-local address of mobile data: {ports} (operator: VoLTE/IMS calls, probably).": {
+        "fr": "Sockets du système sur l'adresse de lien local des données mobiles : {ports} (opérateur : appels VoLTE/IMS probablement).",
+        "en": "System sockets on the link-local address of mobile data: {ports} (operator: VoLTE/IMS calls, probably).",
+    },
+    "{count} socket(s) in a state the phone does not name: counted by app, left out of the port tables (u lists them).": {
+        "fr": "{count} socket(s) dans un état que le téléphone ne nomme pas : comptés par appli, hors des tableaux des ports (u les liste).",
+        "en": "{count} socket(s) in a state the phone does not name: counted by app, left out of the port tables (u lists them).",
+    },
+    "Enter: read again, {choices}, 0: back: ": {
+        "fr": "Entrée : relire, {choices}, 0 : retour : ",
+        "en": "Enter: read again, {choices}, 0: back: ",
+    },
+    "{letter}: {label}": {
+        "fr": "{letter} : {label}",
+        "en": "{letter}: {label}",
+    },
+    "sockets in an unnamed state": {
+        "fr": "sockets à l'état sans nom",
+        "en": "sockets in an unnamed state",
+    },
+    "Sockets in a state the phone does not name, left out of the port tables:": {
+        "fr": "Sockets dans un état que le téléphone ne nomme pas, hors des tableaux des ports :",
+        "en": "Sockets in a state the phone does not name, left out of the port tables:",
+    },
+    "Sockets": {
+        "fr": "Sockets",
+        "en": "Sockets",
+    },
+    "Unnamed state": {
+        "fr": "État sans nom",
+        "en": "Unnamed state",
+    },
+    "Raw state": {
+        "fr": "État brut",
+        "en": "Raw state",
+    },
+    "By app, the most exposed first:": {
+        "fr": "Par appli, les plus exposées d'abord :",
+        "en": "By app, the most exposed first:",
+    },
+    "Listening": {
+        "fr": "À l'écoute",
+        "en": "Listening",
+    },
+    "Exposed": {
+        "fr": "Exposés",
+        "en": "Exposed",
+    },
+    "Established": {
+        "fr": "Établies",
+        "en": "Established",
+    },
+    "Remote hosts": {
+        "fr": "Hôtes distants",
+        "en": "Remote hosts",
+    },
+    "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes.": {
+        "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets, {traffic} s pour le trafic, {network} s pour les interfaces et {processes} s pour les processus.",
+        "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes.",
+    },
+    "export": {
+        "fr": "exporter",
+        "en": "export",
+    },
+    "Export to (path without extension, Enter: {path}): ": {
+        "fr": "Exporter vers (chemin sans extension, Entrée : {path}) : ",
+        "en": "Export to (path without extension, Enter: {path}): ",
+    },
+    "Mask the public addresses? (Y/n): ": {
+        "fr": "Masquer les adresses publiques ? (O/n) : ",
+        "en": "Mask the public addresses? (Y/n): ",
+    },
+    "Network ports of the phone, exported on {date}.": {
+        "fr": "Ports réseau du téléphone, exportés le {date}.",
+        "en": "Network ports of the phone, exported on {date}.",
+    },
+    "Replace {paths}? (y/N): ": {
+        "fr": "Remplacer {paths} ? (o/N) : ",
+        "en": "Replace {paths}? (y/N): ",
+    },
+    "Export cancelled: nothing was written.": {
+        "fr": "Export annulé : rien n'a été écrit.",
+        "en": "Export cancelled: nothing was written.",
+    },
+    "The export could not be written: {error}": {
+        "fr": "L'export n'a pas pu s'écrire : {error}",
+        "en": "The export could not be written: {error}",
+    },
+    "Reading exported, without the serial number:": {
+        "fr": "Relevé exporté, sans le numéro de série :",
+        "en": "Reading exported, without the serial number:",
+    },
+    "{count} public address(es) replaced by public-1, public-2…": {
+        "fr": "{count} adresse(s) publique(s) remplacée(s) par public-1, public-2…",
+        "en": "{count} public address(es) replaced by public-1, public-2…",
+    },
+    "Public addresses kept: the files show them as read.": {
+        "fr": "Adresses publiques gardées : les fichiers les montrent telles que lues.",
+        "en": "Public addresses kept: the files show them as read.",
+    },
+    "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ.": {
+        "fr": "Aucune comparaison avec le relevé précédent, fait {seconds} s plus tôt avec {source} : les sources diffèrent.",
+        "en": "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ.",
+    },
+    "No change since the previous reading, {seconds} s earlier.": {
+        "fr": "Aucun changement depuis le relevé précédent, {seconds} s plus tôt.",
+        "en": "No change since the previous reading, {seconds} s earlier.",
+    },
+    "Since the previous reading, {seconds} s earlier: {opened} new listening port(s) and {appeared} new connection(s), marked +; {closed} port(s) closed and {gone} connection(s) gone.": {
+        "fr": "Depuis le relevé précédent, {seconds} s plus tôt : {opened} nouveau(x) port(s) à l'écoute et {appeared} nouvelle(s) connexion(s), marqués + ; {closed} port(s) fermé(s) et {gone} connexion(s) partie(s).",
+        "en": "Since the previous reading, {seconds} s earlier: {opened} new listening port(s) and {appeared} new connection(s), marked +; {closed} port(s) closed and {gone} connection(s) gone.",
+    },
+    "Closed:": {
+        "fr": "Fermés :",
+        "en": "Closed:",
+    },
+    "Gone:": {
+        "fr": "Parties :",
+        "en": "Gone:",
+    },
+    "{count} more": {
+        "fr": "{count} de plus",
+        "en": "{count} more",
+    },
+    "processes of the system and unknown uids": {
+        "fr": "processus des uid système et inconnus",
+        "en": "processes of the system and unknown uids",
+    },
+    "Processes of the system uids and of the unknown uids:": {
+        "fr": "Processus des uid du système et des uid inconnus :",
+        "en": "Processes of the system uids and of the unknown uids:",
+    },
+    "{uids} {owner}: {processes} process(es), {sockets} socket(s)": {
+        "fr": "{uids} {owner} : {processes} processus, {sockets} socket(s)",
+        "en": "{uids} {owner}: {processes} process(es), {sockets} socket(s)",
+    },
+    "{count} kernel thread(s)": {
+        "fr": "{count} fil(s) du noyau",
+        "en": "{count} kernel thread(s)",
+    },
+    "No process reading: ps gave no process list; the system uids keep the names of the Android source.": {
+        "fr": "Aucune lecture des processus : ps n'a rendu aucune liste ; les uid du système gardent les noms de la source d'Android.",
+        "en": "No process reading: ps gave no process list; the system uids keep the names of the Android source.",
+    },
+    "{uids} system or unknown uid(s) run {processes} process(es) (p lists them).": {
+        "fr": "{uids} uid du système ou inconnu(s) font tourner {processes} processus (p les liste).",
+        "en": "{uids} system or unknown uid(s) run {processes} process(es) (p lists them).",
+    },
+    "Traffic by app since the phone started, the largest first:": {
+        "fr": "Trafic par appli depuis le démarrage du téléphone, les plus gros d'abord :",
+        "en": "Traffic by app since the phone started, the largest first:",
+    },
+    "↓ received, ↑ sent: Android's count since the phone started, updated at intervals, not live.": {
+        "fr": "↓ reçu, ↑ envoyé : décompte d'Android depuis le démarrage du téléphone, mis à jour par intervalles, pas en direct.",
+        "en": "↓ received, ↑ sent: Android's count since the phone started, updated at intervals, not live.",
+    },
+    "{count} more owner(s) with traffic: t lists them all.": {
+        "fr": "{count} autre(s) propriétaire(s) avec du trafic : t les liste tous.",
+        "en": "{count} more owner(s) with traffic: t lists them all.",
+    },
+    "No traffic reading: dumpsys netstats gave no UID stats section.": {
+        "fr": "Aucune lecture du trafic : dumpsys netstats n'a pas rendu de section UID stats.",
+        "en": "No traffic reading: dumpsys netstats gave no UID stats section.",
+    },
+    "No app traffic counted by Android since the phone started.": {
+        "fr": "Aucun trafic d'appli compté par Android depuis le démarrage du téléphone.",
+        "en": "No app traffic counted by Android since the phone started.",
+    },
+    "all the traffic": {
+        "fr": "tout le trafic",
+        "en": "all the traffic",
+    },
+    "uninstalled apps": {
+        "fr": "applis désinstallées",
+        "en": "uninstalled apps",
+    },
+    "tethering": {
+        "fr": "partage de connexion",
+        "en": "tethering",
+    },
+    "Network interfaces of the phone:": {
+        "fr": "Interfaces réseau du téléphone :",
+        "en": "Network interfaces of the phone:",
+    },
+    "No active network interface besides the loopback.": {
+        "fr": "Aucune interface réseau active hors de la boucle locale.",
+        "en": "No active network interface besides the loopback.",
+    },
+    "Default route": {
+        "fr": "Route par défaut",
+        "en": "Default route",
+    },
+    "Addresses": {
+        "fr": "Adresses",
+        "en": "Addresses",
+    },
+    "{network} (default)": {
+        "fr": "{network} (par défaut)",
+        "en": "{network} (default)",
+    },
+    "on link": {
+        "fr": "sur le lien",
+        "en": "on link",
+    },
+    "other": {
+        "fr": "autre",
+        "en": "other",
+    },
+    "loopback": {
+        "fr": "boucle locale",
+        "en": "loopback",
+    },
+    "Remote network": {
+        "fr": "Réseau distant",
+        "en": "Remote network",
+    },
+    "Remote hosts: {internet} on the Internet, {local} on the local network, {loopback} on the loopback.": {
+        "fr": "Hôtes distants : {internet} sur Internet, {local} sur le réseau local, {loopback} en boucle locale.",
+        "en": "Remote hosts: {internet} on the Internet, {local} on the local network, {loopback} on the loopback.",
+    },
+    "No interface reading: ip listed no address; the local network is the private ranges only.": {
+        "fr": "Aucune lecture des interfaces : ip n'a listé aucune adresse ; le réseau local se limite aux plages privées.",
+        "en": "No interface reading: ip listed no address; the local network is the private ranges only.",
+    },
+    "dumpsys connectivity could not be read: the DNS servers and the default network stay unknown.": {
+        "fr": "dumpsys connectivity n'a pas pu se lire : les serveurs DNS et le réseau par défaut restent inconnus.",
+        "en": "dumpsys connectivity could not be read: the DNS servers and the default network stay unknown.",
+    },
+    "Mobile": {
+        "fr": "Mobile",
+        "en": "Mobile",
+    },
+    "Other": {
+        "fr": "Autres",
+        "en": "Other",
+    },
+    "B": {
+        "fr": "o",
+        "en": "B",
+    },
+    "kB": {
+        "fr": "ko",
+        "en": "kB",
+    },
+    "GB": {
+        "fr": "Go",
+        "en": "GB",
+    },
+    "Read on the phone in {ports} s.": {
+        "fr": "Lu sur le téléphone en {ports} s.",
+        "en": "Read on the phone in {ports} s.",
+    },
+    "Listening ports, exposed first:": {
+        "fr": "Ports à l'écoute, les exposés d'abord :",
+        "en": "Listening ports, exposed first:",
+    },
+    "Proto": {
+        "fr": "Proto",
+        "en": "Proto",
+    },
+    "Local address": {
+        "fr": "Adresse locale",
+        "en": "Local address",
+    },
+    "Remote address": {
+        "fr": "Adresse distante",
+        "en": "Remote address",
+    },
+    "Exposure": {
+        "fr": "Exposition",
+        "en": "Exposure",
+    },
+    "No listening port.": {
+        "fr": "Aucun port à l'écoute.",
+        "en": "No listening port.",
+    },
+    "Established connections:": {
+        "fr": "Connexions établies :",
+        "en": "Established connections:",
+    },
+    "No established connection.": {
+        "fr": "Aucune connexion établie.",
+        "en": "No established connection.",
+    },
+    "system": {
+        "fr": "système",
+        "en": "system",
+    },
+    "unknown uid": {
+        "fr": "uid inconnu",
+        "en": "unknown uid",
+    },
+    "{listening} listening, {exposed} exposed to the network, {established} established.": {
+        "fr": "{listening} à l'écoute, {exposed} exposé(s) au réseau, {established} établie(s).",
+        "en": "{listening} listening, {exposed} exposed to the network, {established} established.",
+    },
+    "Exposed: other machines on the networks of the phone can try to connect to these ports.": {
+        "fr": "Exposé : les autres machines des réseaux du téléphone peuvent tenter de se connecter à ces ports.",
+        "en": "Exposed: other machines on the networks of the phone can try to connect to these ports.",
+    },
+    "Loopback: reachable from this phone only, by any app on it allowed to use the network.": {
+        "fr": "Boucle locale : joignable depuis ce téléphone seulement, par toute appli qui y a le droit d'utiliser le réseau.",
+        "en": "Loopback: reachable from this phone only, by any app on it allowed to use the network.",
+    },
+    "adb over TCP listens on port 5555: any computer on the same network can try to connect, until the phone restarts or USB debugging is turned off.": {
+        "fr": "adb par TCP écoute sur le port 5555 : tout ordinateur du même réseau peut tenter de s'y connecter, jusqu'au redémarrage du téléphone ou à la désactivation du débogage USB.",
+        "en": "adb over TCP listens on port 5555: any computer on the same network can try to connect, until the phone restarts or USB debugging is turned off.",
+    },
+    "Android's network security best practices: root and system processes should not expose listening sockets. Here: {ports}.": {
+        "fr": "Bonnes pratiques de sécurité réseau d'Android : les processus root et system ne devraient exposer aucun socket à l'écoute. Ici : {ports}.",
+        "en": "Android's network security best practices: root and system processes should not expose listening sockets. Here: {ports}.",
+    },
+    "The package list could not be read: app uids stay numbers.": {
+        "fr": "La liste des paquets n'a pas pu se lire : les uid des applis restent des nombres.",
+        "en": "The package list could not be read: app uids stay numbers.",
+    },
+    "Read with {source}.": {
+        "fr": "Lu avec {source}.",
+        "en": "Read with {source}.",
+    },
     # Mobile : l'APK du banc avec la sonde d'appel (mobile_call_probe)
     "Mobile - Compile the call probe (bench)": {
         "fr": "📞 Mobile - Compiler la sonde d'appel (banc)",

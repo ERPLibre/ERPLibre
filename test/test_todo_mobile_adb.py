@@ -278,6 +278,18 @@ class LeCheminDAdb(unittest.TestCase):
         self.assertEqual(124, mobile_adb.lancer(ADB, ["x"], run=expire)[0])
         self.assertEqual(127, mobile_adb.lancer(ADB, ["x"], run=absent)[0])
 
+    def test_output_that_is_not_utf8_is_read_with_replacement(self):
+        # Le faux run décode comme subprocess, avec les paramètres que
+        # lancer lui passe : sans errors="replace", l'octet 0xff lève.
+        def run(argv, **kw):
+            brut = b"avant \xff apres"
+            sortie = brut.decode(kw.get("encoding") or "utf-8", kw.get("errors") or "strict")
+            return subprocess.CompletedProcess(argv, 0, sortie, "")
+
+        code, sortie = mobile_adb.lancer(ADB, ["shell", "ss"], run=run)
+        self.assertEqual(0, code)
+        self.assertEqual("avant \ufffd apres", sortie)
+
 
 class LAdresseWifi(unittest.TestCase):
     ADDR = f"-s {USB} shell ip -f inet addr show wlan0"
@@ -1341,7 +1353,7 @@ class MenuMobile(unittest.TestCase):
     def test_the_menu_dispatches_and_returns_false(self):
         with (
             mock.patch.object(
-                mobile_menu.click, "prompt", side_effect=["1", "35", "0"]
+                mobile_menu.click, "prompt", side_effect=["1", "36", "0"]
             ),
             mock.patch.object(TODO, "_menu_header", return_value=""),
             mock.patch.object(TODO, "_mobile_devices") as appareils,

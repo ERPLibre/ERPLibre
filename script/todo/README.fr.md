@@ -57,13 +57,14 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
+| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, l'export d'un relevé aux adresses publiques masquées et la comparaison de deux relevés, l'entrée [19] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
 | `mobile_bench_callpeer.py` | le pair web d'appel : le vrai client web d'Odoo 18 dans un Chromium sans écran par pair, piloté par un serveur de contrôle sur la boucle locale |
-| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [20] à [34] du menu Mobile |
+| `mobile_emulator.py` | les émulateurs Android du poste : SDK et outils, AVD lus dans leurs `.ini`, émulateurs en marche et leur processus, démarrage et arrêt, mode et moteur de rendu, vérifications de l'environnement, images système, création, suppression et effacement des données d'un AVD, l'application sur un émulateur prêt (ABI de l'APK, lancement, capture d'écran, page WebView du Play Store), les instantanés et la simulation du réseau et de la batterie par la console de l'émulateur, les entrées [21] à [35] du menu Mobile |
 | `mobile_bench_phone.py` | le banc sur un appareil : variante d'APK, envoi de l'autorité, prérequis du push, plancher WebView, émulateurs, passages des scénarios et leurs journaux |
-| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [19] du menu Mobile |
+| `mobile_bench_control.py`, `mobile_bench_tui.py` | la façade `Bench` et l'écran Textual qui la pilote, l'entrée [20] du menu Mobile |
 | `ntfy_mobile.py` | les accès ntfy et le lien de configuration du push du clavardage |
 
 Les deux formulaires de déploiement — libvirt ici, Proxmox ailleurs — posent
@@ -175,9 +176,140 @@ ce parcours, où Android relève le PSS de chaque processus, est la part
 coûteuse d'une lecture, et la dernière ligne donne la durée de chacune.
 Entrée relit, 0 revient.
 
+## Ports réseau des applis
+
+`TODO › Exécution › Mobile › [19] Mobile - Ports réseau des applis (adb)`
+prend le seul appareil prêt, ou le demande par son numéro, puis liste ses
+sockets à l'écoute, les exposés d'abord, et ses connexions établies :
+protocole, adresse et port locaux, adresse distante d'une connexion,
+l'uid et l'application qui le tient. La liste vient de `ss -tuanpe`,
+sinon du `netstat -tuanWep` de toybox, sinon de `/proc/net/tcp`, `tcp6`,
+`udp` et `udp6` lus par `cat` ; la ligne sous les tableaux nomme la
+source. L'uid mène à son paquet par `cmd package list packages -U`, sinon
+`pm list packages -U` : un appId sous 10000 est un uid du système
+(`root`, `system`, `shell`…), un uid d'application qu'aucun paquet ne
+porte reste inconnu. Un uid du système porte son nom : celui que `ps`
+donne sur le téléphone, sinon la liste `AID_*` du
+`android_filesystem_config.h` d'AOSP à `android-15.0.0_r1` (`mdnsr`,
+`network_stack`, `mediacodec`…). Un socket à l'écoute lié à toutes les adresses
+(`0.0.0.0`, `::`, `*`) ou à l'une des adresses du téléphone est exposé
+(une adresse de lien local seulement sur un lien partagé, voir plus bas) :
+les autres machines de ce réseau peuvent tenter de s'y connecter ; un
+socket lié à la boucle locale (`127.0.0.1`, `::1`) n'est joignable que
+depuis le téléphone, par toute application qui a le droit d'utiliser le
+réseau. Les ports connus portent leur nom (5555 adb par TCP, 5353 mDNS,
+443 HTTPS, 8069 Odoo…). Des avis suivent : adb par TCP à l'écoute sur
+5555, et un processus root ou system qui expose un socket à l'écoute, ce
+que déconseillent les bonnes pratiques de sécurité réseau d'Android.
+
+Les interfaces réseau du téléphone viennent d'abord, celle du réseau par
+défaut d'Android en tête : une ligne par interface qui porte une adresse
+ou une route par défaut, son genre (Wi-Fi, mobile, VPN, partage de
+connexion, Ethernet), les passerelles de ses routes par défaut, ses
+serveurs DNS et ses adresses, celles de lien local seulement quand elle
+n'en a pas d'autre. Les adresses viennent de `ip -o addr`, les routes par
+défaut de toutes les tables de routage, car Android donne à chaque réseau
+sa propre table et laisse la principale vide ; `dumpsys connectivity`
+ajoute le transport de chaque réseau qu'Android connaît, ses serveurs DNS
+et le réseau par défaut. `lo` et le `dummy0` d'Android ne portent aucun
+trafic et sont écartés. Un socket à l'écoute lié à une adresse nomme dans
+son exposition l'interface qui la porte : `réseau : une adresse · Wi-Fi
+(wlan0)`, `lien local · données mobiles (rmnet_data0)` ; un socket lié à
+toutes les adresses reste `réseau : toutes les adresses`. Une adresse de
+lien local (`fe80::/10`, `169.254.0.0/16`) ne se joint que depuis son
+propre lien : elle compte comme exposée sur le Wi-Fi (Wi-Fi Direct et
+Wi-Fi Aware compris), le partage de connexion ou l'Ethernet, où d'autres
+appareils partagent le lien, pas sur les données mobiles, dont l'autre
+bout est l'équipement de l'opérateur, ni sur un VPN. L'avis contre les
+processus root et system les laisse de côté ; une ligne à part nomme les
+sockets du système sur l'adresse de lien local des données mobiles, les
+appels VoLTE/IMS de l'opérateur le plus probablement. Une adresse de lien
+local qu'aucune interface lue ne porte se lit `lien local · interface
+inconnue`, ne compte pas comme exposée, et une ligne à part nomme ses
+ports, son lien pouvant être partagé.
+
+Puis un tableau par appli, les plus exposées d'abord : une ligne
+par paquet (les paquets d'un uid partagé ensemble), par uid du système ou
+par uid inconnu, avec ses uid, ses ports à l'écoute, ceux exposés, ses
+connexions établies et ses hôtes distants distincts. Les sockets dans un
+état que le téléphone ne nomme pas (`UNKNOWN` de netstat, un code hors des
+états TCP du noyau dans `/proc/net`) restent hors des tableaux des
+ports : le tableau par appli les compte par propriétaire dans une colonne
+`État sans nom`, montrée seulement quand il y en a, et une ligne en donne
+le total sous les tableaux. Entrée relit, `u`, offert seulement quand il y en a, les
+liste à partir du même relevé, une ligne par protocole, adresse locale,
+état brut, uid et appli, les ports en plages ; 0 revient.
+
+Le trafic de chaque appli suit le tableau par appli : les octets reçus et
+envoyés depuis le démarrage du téléphone, en Wi-Fi et sur le réseau
+mobile, puis sur les autres réseaux (Ethernet, Bluetooth…) quand il y en
+a, avec à côté le nombre de sockets de l'appli dans les tableaux, les plus
+gros d'abord. Ils viennent de la section `UID stats` de `dumpsys netstats
+--uid`, qui écrit le type de réseau en nom ou en nombre selon la version
+d'Android ; Android met ce décompte à jour par intervalles, pas en direct.
+Deux lignes ne sont à aucune appli : `applis désinstallées` et `partage de
+connexion`. Le tableau garde ses dix premières lignes ; `t`, offert
+seulement quand il est coupé, le montre en entier à partir du même
+relevé.
+
+Chaque connexion établie nomme le réseau de son hôte distant : `boucle
+locale`, `réseau local` (un réseau d'une des interfaces du téléphone, une
+plage privée, une adresse de lien local ou de multidiffusion) ou
+`Internet`, et une ligne sous les tableaux compte les hôtes distants
+distincts de chacun. Les hôtes distants gardent leur adresse, sans nom :
+TODO ne fait aucune requête DNS, et Android tient son cache DNS dans le
+service `dnsresolver`, qui n'en livre aucune entrée à un shell adb.
+
+Les processus viennent de `ps -A -o UID,PID,USER,NAME` : une ligne sous
+les tableaux compte les uid du système et inconnus qui en font tourner et
+leurs processus, et `p` les liste à partir du même relevé, les uid qui
+tiennent des sockets d'abord. Chaque bloc donne les uid, le propriétaire,
+le nombre de processus et de sockets, puis les noms des processus, `×n`
+pour un nom qui tourne n fois, et le nombre de fils du noyau. Sous un uid
+du système, plusieurs démons peuvent tenir un socket : la liste dit
+lesquels tournent, quand ni `ss` ni `netstat` ne nomment le processus. Les
+processus d'un paquet n'y figurent pas, son nom dit déjà à qui ils sont.
+
+La dernière ligne donne la durée de lecture des ports, de la liste des
+paquets, du trafic, des interfaces et des processus ; chaque commande adb
+a son délai, et un délai dépassé vaut un refus : le trafic, les
+interfaces ou les processus ne sont alors pas lus, et l'écran le dit sans
+s'arrêter. Sans `dumpsys connectivity`,
+la colonne DNS porte `?`.
+
+Entrée relit le téléphone et compare le nouveau relevé au précédent
+depuis l'ouverture de l'entrée : une première colonne `+` marque les
+ports à l'écoute et les connexions apparus, et une ligne sous les
+tableaux compte les nouveaux ports et connexions, les ports fermés et
+les connexions parties, puis nomme les ports fermés et les connexions
+parties, dix de chaque au plus, avec l'appli que leur donnait le relevé
+précédent. Un socket reste le même d'un relevé à l'autre quand son
+protocole, son adresse et son port locaux, son uid et, pour une
+connexion, son hôte et son port distants concordent ; le nom du
+processus ne compte pas, `ss` ne le donnant que pour certains sockets.
+Deux relevés de sources différentes ne se comparent pas, chaque source
+écrivant les sockets à sa façon, et un relevé qui n'a rien donné ne
+remplace pas le précédent.
+
+`e` exporte le relevé affiché, sans relire le téléphone, dans deux
+fichiers : un `.txt` avec l'écran, le tableau du trafic entier, les
+sockets dans un état sans nom et les processus, et un `.json` avec les
+mêmes données sous des clés anglaises, pour un script. Le chemin se
+demande sans extension ; Entrée écrit sous `cache/mobile_ports/ports_<date>`
+à la racine du dépôt, que git ignore, et les deux chemins s'impriment.
+Aucun des deux fichiers ne porte le numéro de série. Les adresses
+publiques, celles hors de la boucle locale, des plages privées, du lien
+local et de la multidiffusion, sont masquées sauf réponse `n` : chacune
+devient `public-1`, `public-2`…, la même adresse gardant la même
+étiquette, si bien que les hôtes distincts restent distincts et que
+chaque hôte distant garde le réseau où il a été lu. Le `.json` ne nomme
+que les paquets des uid que montre le relevé, pas toutes les applis
+installées. Un fichier qui existe déjà ne se remplace que sur `o` ; les
+fichiers s'écrivent en 0600, un dossier créé pour eux en 0700.
+
 ## Banc d'essai mobile
 
-`TODO › Exécution › Mobile › [19] Banc d'essai mobile (TUI)` ouvre un
+`TODO › Exécution › Mobile › [20] Banc d'essai mobile (TUI)` ouvre un
 écran Textual dans son propre processus. Il fait tourner sur cet ordinateur
 une pile de serveurs jetable pour les scénarios uiautomator de
 l'application mobile, que le téléphone joint par le Wi-Fi ; un passage ne
@@ -290,7 +422,7 @@ journal le plus récent de ce dossier.
 
 ## Émulateurs
 
-`TODO › Exécution › Mobile › [20] État des émulateurs` lit, sans rien
+`TODO › Exécution › Mobile › [21] État des émulateurs` lit, sans rien
 démarrer ni arrêter, une ligne par AVD du dossier des AVD
 (`$ANDROID_AVD_HOME`, sinon `~/.android/avd`) : API, ABI, Play Store, profil
 d'appareil, taille sur le disque ; ceux qui tournent viennent d'abord, avec
@@ -311,7 +443,7 @@ l'environnement — `/dev/kvm`, le SDK, `emulator`, `sdkmanager`,
 `/dev/dri/renderD*`), l'espace libre sous le SDK —, chaque échec avec le
 geste qui le corrige.
 
-`[21] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
+`[22] Démarrer un émulateur` choisit un AVD arrêté, demande avec fenêtre ou
 sans, un démarrage à froid ou rapide et le mode de rendu : auto (sans
 `-gpu`, le `hw.gpu.mode` de l'AVD décide), matériel (`-gpu host`, le GPU de
 l'ordinateur par son pilote OpenGL, avec fenêtre seulement, par XWayland
@@ -321,16 +453,16 @@ seulement quand `DISPLAY` est posé) ou logiciel
 sinon auto. Il le lance détaché, son journal dans
 `private/mobile/emulators/<avd>.log` ; une ligne de progression suit le
 démarrage, et Ctrl+C rend la main au menu pendant qu'il continue de
-démarrer. `[22] Arrêter un émulateur` l'arrête par sa console
+démarrer. `[23] Arrêter un émulateur` l'arrête par sa console
 (`adb emu kill`), attend son processus, puis envoie SIGTERM à ce seul PID
-une fois que `ps` montre qu'il porte encore cet AVD. `[23] Redémarrer un
+une fois que `ps` montre qu'il porte encore cet AVD. `[24] Redémarrer un
 émulateur` l'arrête et le relance avec les options de son dernier
 démarrage, mode de rendu compris, ou les demande ; un mode matériel
 retenu qui ne peut pas servir (sans fenêtre, ou Wayland sans XWayland)
-cède la place à auto, ce qu'il dit. `[24] Arrêter tous les émulateurs`
+cède la place à auto, ce qu'il dit. `[25] Arrêter tous les émulateurs`
 demande d'abord.
 
-`[25] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
+`[26] Créer un émulateur` n'impose aucun profil d'appareil : il copie le
 téléphone de référence, le seul prêt en USB, sinon le seul en Wi-Fi adb ;
 un émulateur ne l'est jamais. Avec plusieurs téléphones ou aucun, il liste
 les téléphones joignables (modèle, numéro de série réduit à ses 4 derniers
@@ -353,11 +485,11 @@ partition de données, chacun avec un défaut sur Entrée ; `avdmanager create
 avd` tourne sans le terminal, puis `config.ini` reçoit la mémoire, la
 partition de données et `hw.mainKeys=no`. La navigation se pose par
 `cmd overlay` au premier démarrage prêt lancé par le menu.
-`[26] Télécharger une image système` montre l'identifiant du paquet, sa
+`[27] Télécharger une image système` montre l'identifiant du paquet, sa
 taille d'après le cache de sdkmanager et l'espace libre, demande, puis
 laisse `sdkmanager` au terminal, qui demande une licence pas encore
-acceptée. `[27] Supprimer un émulateur`
-(`avdmanager delete avd`) et `[28] Effacer les données d'un émulateur`
+acceptée. `[28] Supprimer un émulateur`
+(`avdmanager delete avd`) et `[29] Effacer les données d'un émulateur`
 (`emulator -wipe-data`) ne prennent qu'un AVD arrêté, et seulement une fois
 son nom retapé ; l'effacement le lance avec son mode de rendu retenu, avec
 le même repli sur auto. Seuls les numéros de série `emulator-<port>` reçoivent une
@@ -366,18 +498,18 @@ commande. Un téléphone ne reçoit les commandes de lecture qui le décrivent
 création.
 
 La section Application sur un émulateur vise un émulateur prêt, le seul
-pris d'office. `[29] Installer l'application sur un émulateur` installe
+pris d'office. `[30] Installer l'application sur un émulateur` installe
 l'APK de débogage
 (`mobile/erplibre_home_mobile/android/app/build/outputs/apk/debug/app-debug.apk`)
 par `adb install -r` seul, qui garde les données de l'application, une
 fois qu'il porte les bibliothèques natives de l'ABI de l'émulateur
 (`lib/x86_64/`), ce que donne une compilation `ALL_ABIS=1` ; sinon il dit
 comment en compiler un et propose la compilation. Une application signée
-par une autre clé n'est jamais désinstallée. `[30] Lancer l'application
+par une autre clé n'est jamais désinstallée. `[31] Lancer l'application
 sur un émulateur` lance `am start -n ca.erplibre.home/.MainActivity`.
-`[31] Capture d'écran d'un émulateur` enregistre
+`[32] Capture d'écran d'un émulateur` enregistre
 `private/mobile/screenshots/<avd>-<horodatage>.png` (dossier 0700, fichier
-0600) et affiche son chemin. `[32] WebView d'un émulateur` montre la
+0600) et affiche son chemin. `[33] WebView d'un émulateur` montre la
 version de WebView face au minimum de l'application ; sur une image avec
 Play Store, il ouvre sur l'émulateur la page WebView du Play Store, qui
 demande une fois de se connecter à un compte Google ; sans Play Store,
@@ -385,12 +517,12 @@ l'image ne peut pas mettre sa WebView à jour, et une image
 `google_apis_playstore` est l'issue.
 
 La section Instantanés et simulation vise elle aussi un émulateur prêt.
-`[33] Instantanés d'un émulateur` liste les instantanés de sa console
+`[34] Instantanés d'un émulateur` liste les instantanés de sa console
 (`adb emu avd snapshot list`) et celui chargé dans la session, puis en
 enregistre un (`avd snapshot save`) sous un nom de lettres, chiffres, `_`
 et `-`, en charge un (`avd snapshot load`) après un oui, et n'en remplace
 ou n'en supprime un (`avd snapshot delete`) qu'une fois son nom retapé.
-`[34] Simuler réseau et batterie sur un émulateur` montre mode avion,
+`[35] Simuler réseau et batterie sur un émulateur` montre mode avion,
 Wi-Fi, données mobiles, débit, latence, niveau de batterie et chargeur,
 puis allume ou coupe le Wi-Fi et les données (`svc wifi`, `svc data`),
 active ou désactive le mode avion (`cmd connectivity airplane-mode`), pose

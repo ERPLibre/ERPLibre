@@ -23,8 +23,10 @@ une carte de test que le scénario réécrit, ses invites affichées au fil de
 l'eau et la touche Entrée lue sur le terminal du TODO ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
 avec son fichier et sa ligne, à lire avant de monter de version Gradle,
-et le classement des applications d'un appareil prêt par mémoire vive et
-par processeur (mobile_app_top), relu sur Entrée ;
+le classement des applications d'un appareil prêt par mémoire vive et
+par processeur (mobile_app_top), et ses ports réseau, à l'écoute puis
+établis, chacun avec son exposition et l'application qui le tient
+(mobile_app_ports), tous deux relus sur Entrée ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
 processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
 y fait passer les scénarios ; les émulateurs du poste (mobile_emulator) :
@@ -51,8 +53,11 @@ Mixin de la classe TODO : ses méthodes vivent sur la même instance que
 celles des autres fichiers, elles s'appellent donc par « self. ».
 """
 
+import contextlib
 import datetime
 import getpass
+import io
+import json
 import os
 import shlex
 import shutil
@@ -65,6 +70,7 @@ import click
 
 from script.todo import (
     mobile_adb,
+    mobile_app_ports,
     mobile_app_top,
     mobile_bench,
     mobile_bench_phone,
@@ -271,6 +277,7 @@ class MobileMenuMixin:
                     "Mobile - RAM and CPU ranking of the phone's apps"
                 )
             },
+            {"prompt_description": t("Mobile - Network ports of the apps (adb)")},
             {"section": t("Test bench")},
             {"prompt_description": t("Mobile test bench (TUI)")},
             {"section": t("Emulators")},
@@ -335,36 +342,38 @@ class MobileMenuMixin:
             elif status == "18":
                 self._mobile_app_top()
             elif status == "19":
-                self._mobile_bench_tui()
+                self._mobile_app_ports()
             elif status == "20":
-                self._mobile_emulators_status()
+                self._mobile_bench_tui()
             elif status == "21":
-                self._mobile_emulator_start()
+                self._mobile_emulators_status()
             elif status == "22":
-                self._mobile_emulator_stop()
+                self._mobile_emulator_start()
             elif status == "23":
-                self._mobile_emulator_restart()
+                self._mobile_emulator_stop()
             elif status == "24":
-                self._mobile_emulators_stop_all()
+                self._mobile_emulator_restart()
             elif status == "25":
-                self._mobile_emulator_create()
+                self._mobile_emulators_stop_all()
             elif status == "26":
-                self._mobile_emulator_download_image()
+                self._mobile_emulator_create()
             elif status == "27":
-                self._mobile_emulator_delete()
+                self._mobile_emulator_download_image()
             elif status == "28":
-                self._mobile_emulator_wipe()
+                self._mobile_emulator_delete()
             elif status == "29":
-                self._mobile_emulator_install_app()
+                self._mobile_emulator_wipe()
             elif status == "30":
-                self._mobile_emulator_launch_app()
+                self._mobile_emulator_install_app()
             elif status == "31":
-                self._mobile_emulator_screenshot()
+                self._mobile_emulator_launch_app()
             elif status == "32":
-                self._mobile_emulator_webview()
+                self._mobile_emulator_screenshot()
             elif status == "33":
-                self._mobile_emulator_snapshots()
+                self._mobile_emulator_webview()
             elif status == "34":
+                self._mobile_emulator_snapshots()
+            elif status == "35":
                 self._mobile_emulator_simulate()
             else:
                 print(t("Command not found !"))
@@ -3073,10 +3082,20 @@ class MobileMenuMixin:
         """Le classement des applications d'un appareil prêt par mémoire
         vive et par processeur (mobile_app_top.read), relu sur Entrée
         jusqu'à 0 ; rend la dernière Lecture, ou None quand aucun appareil
-        n'est lu.
+        n'est lu."""
+        return self._mobile_reread(mobile_app_top.read, self._mobile_app_top_show)
+
+    def _mobile_reread(self, lire, montrer, options=None):
+        """`montrer(lire(serial, adb=adb))` sur un appareil prêt, relu sur
+        Entrée jusqu'à 0 ; rend la dernière lecture, ou None quand aucun
+        appareil n'est lu.
 
         Seuls les appareils prêts sont proposés, le seul d'office ; les
-        autres sont nommés avec le geste qui les rend prêts."""
+        autres sont nommés avec le geste qui les rend prêts.
+
+        `options(lecture)` rend des (lettre, libellé, action) que l'invite
+        propose entre Entrée et 0 : la lettre lance `action(lecture)` sur la
+        lecture affichée, sans relire, puis l'invite revient."""
         adb = self._mobile_adb()
         if not adb:
             return None
@@ -3091,12 +3110,28 @@ class MobileMenuMixin:
         if appareil is None:
             return None
         while True:
-            lecture = mobile_app_top.read(appareil.serial, adb=adb)
-            self._mobile_app_top_show(lecture)
+            lecture = lire(appareil.serial, adb=adb)
+            montrer(lecture)
+            choix = {
+                lettre: (libelle, action)
+                for lettre, libelle, action in (options(lecture) if options else [])
+            }
+            if choix:
+                invite = t("Enter: read again, {choices}, 0: back: ").format(
+                    choices=", ".join(
+                        t("{letter}: {label}").format(letter=lettre, label=libelle)
+                        for lettre, (libelle, _a) in choix.items()
+                    )
+                )
+            else:
+                invite = t("Enter: read again, 0: back: ")
             while True:
-                reponse = input(t("Enter: read again, 0: back: ")).strip()
+                reponse = input(invite).strip()
                 if reponse in ("", "0"):
                     break
+                if reponse in choix:
+                    choix[reponse][1](lecture)
+                    continue
                 print(t("Unknown choice: {choice}").format(choice=reponse))
             if reponse == "0":
                 return lecture
@@ -3178,3 +3213,805 @@ class MobileMenuMixin:
         print(
             f"  ⏱ {message.format(cpu=f'{lecture.cpu_s:.1f}', ram=f'{lecture.ram_s:.1f}')}"
         )
+
+    def _mobile_app_ports(self):
+        """Les ports réseau d'un appareil prêt et l'application qui tient
+        chacun (mobile_app_ports.read), relus sur Entrée jusqu'à 0 ; rend
+        le dernier Releve, ou None quand aucun appareil n'est lu.
+
+        La lettre u de l'invite, offerte quand des sockets ont un état sans
+        nom, en montre le tableau sans relire le téléphone ; la lettre t,
+        offerte quand le tableau du trafic est coupé à TRAFFIC_TOP lignes,
+        le montre en entier, sans relire non plus ; la lettre p, offerte
+        quand ps a listé un processus d'un uid du système ou inconnu, en
+        montre la liste par uid, sans relire ; la lettre e exporte le
+        relevé affiché (_mobile_app_ports_export).
+
+        Chaque relevé lu depuis l'ouverture de l'entrée se compare au
+        dernier relevé qu'une source a donné (_mobile_app_ports_show).
+        Un relevé sans source ne le remplace pas."""
+        precedent = []
+
+        def montrer(releve):
+            self._mobile_app_ports_show(releve, precedent[-1] if precedent else None)
+            if releve.source is not None:
+                precedent[:] = [releve]
+
+        def options(releve):
+            choix = []
+            if releve.source is None:
+                return choix
+            if releve.unnamed:
+                choix.append(
+                    (
+                        "u",
+                        t("sockets in an unnamed state"),
+                        self._mobile_app_ports_unnamed,
+                    )
+                )
+            trafic = mobile_app_ports.traffic_by_app(
+                releve.traffic, releve.packages, releve.sockets, releve.names
+            )
+            if len(trafic) > self.TRAFFIC_TOP:
+                choix.append(
+                    (
+                        "t",
+                        t("all the traffic"),
+                        lambda r: self._mobile_app_ports_traffic(r, tout=True),
+                    )
+                )
+            if self._mobile_app_ports_uids(releve):
+                choix.append(
+                    (
+                        "p",
+                        t("processes of the system and unknown uids"),
+                        self._mobile_app_ports_processes,
+                    )
+                )
+            choix.append(("e", t("export"), self._mobile_app_ports_export))
+            return choix
+
+        return self._mobile_reread(mobile_app_ports.read, montrer, options)
+
+    @staticmethod
+    def _mobile_app_ports_owner(genre, nom):
+        """Le libellé d'un propriétaire rendu par mobile_app_ports.owner :
+        ses paquets, « système (nom) » ou « uid inconnu »."""
+        if genre == "package":
+            return nom
+        if genre == "system":
+            return t("system") + (f" ({nom})" if nom else "")
+        if genre == "removed":
+            return t("uninstalled apps")
+        if genre == "tethering":
+            return t("tethering")
+        return t("unknown uid")
+
+    @classmethod
+    def _mobile_app_ports_app(cls, socket, paquets, noms=None):
+        """La cellule Appli d'un socket : son propriétaire, suivi du
+        processus que donne -p, entre crochets. `noms` est celui de
+        mobile_app_ports.owner."""
+        cellule = cls._mobile_app_ports_owner(
+            *mobile_app_ports.owner(socket.uid, paquets, noms)
+        )
+        if socket.program:
+            cellule += f" [{socket.program}]"
+        return cellule
+
+    def _mobile_app_ports_summary(self, releve):
+        """Le tableau par appli (mobile_app_ports.by_app) : une ligne par
+        propriétaire, ses uid, ses ports à l'écoute, exposés, ses connexions
+        établies et ses hôtes distants distincts, puis ses sockets à l'état
+        sans nom dans une dernière colonne, montrée seulement quand le
+        relevé en a."""
+        resumes = mobile_app_ports.by_app(
+            releve.sockets,
+            releve.packages,
+            releve.names,
+            releve.unnamed,
+            releve.interfaces,
+        )
+        if not resumes:
+            return
+        sans_nom = any(r.unnamed for r in resumes)
+        print(f"  📋 {t('By app, the most exposed first:')}")
+        lignes = [
+            [
+                t("App or process"),
+                "UID",
+                t("Listening"),
+                t("Exposed"),
+                t("Established"),
+                t("Remote hosts"),
+            ]
+            + ([t("Unnamed state")] if sans_nom else [])
+        ]
+        for r in resumes:
+            lignes.append(
+                [
+                    self._mobile_app_ports_owner(r.kind, r.name),
+                    ", ".join(str(u) for u in r.uids) or "?",
+                    str(r.listening),
+                    str(r.exposed),
+                    str(r.established),
+                    str(len(r.remotes)),
+                ]
+                + ([str(r.unnamed)] if sans_nom else [])
+            )
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        print()
+
+    #: Les lignes du tableau du trafic dans la vue par défaut ; la lettre t
+    #: de l'invite montre les autres.
+    TRAFFIC_TOP = 10
+
+    @staticmethod
+    def _mobile_app_ports_bytes(octets):
+        """Des octets en o, ko, Mo ou Go (1024), une décimale au-delà de
+        l'octet ; « – » pour zéro."""
+        if not octets:
+            return "–"
+        for unite, taille in (("GB", 1 << 30), ("MB", 1 << 20), ("kB", 1 << 10)):
+            if octets >= taille:
+                return f"{octets / taille:.1f} {t(unite)}"
+        return f"{octets} {t('B')}"
+
+    def _mobile_app_ports_traffic(self, releve, tout=False):
+        """Le tableau du trafic (mobile_app_ports.traffic_by_app) : une ligne
+        par propriétaire, ses uid, ses sockets des tableaux, ses octets reçus
+        et envoyés en Wi-Fi puis en mobile, puis sur les autres réseaux
+        quand il y en a, alignés à droite. Coupé à TRAFFIC_TOP lignes, avec
+        le nombre des autres, sauf quand `tout` est vrai. Rien quand aucun
+        octet n'est compté : les avis de _mobile_app_ports_show le disent."""
+        resumes = mobile_app_ports.traffic_by_app(
+            releve.traffic, releve.packages, releve.sockets, releve.names
+        )
+        if not resumes:
+            return
+        montres = resumes if tout else resumes[: self.TRAFFIC_TOP]
+        sens = ("rx", "tx")
+        autres = any(a.bytes.get(("other", s)) for a in resumes for s in sens)
+        reseaux = [r for r in mobile_app_ports.NETWORKS if r != "other" or autres]
+        noms = {"wifi": "Wi-Fi", "mobile": t("Mobile"), "other": t("Other")}
+        if tout:
+            print()
+        print(f"  📶 {t('Traffic by app since the phone started, the largest first:')}")
+        lignes = [
+            [t("App or process"), "UID", t("Sockets")]
+            + [f"{noms[r]} {fleche}" for r in reseaux for fleche in ("↓", "↑")]
+        ]
+        for a in montres:
+            lignes.append(
+                [
+                    self._mobile_app_ports_owner(a.kind, a.name),
+                    ", ".join(str(u) for u in a.uids),
+                    str(a.sockets) if a.sockets else "–",
+                ]
+                + [
+                    self._mobile_app_ports_bytes(a.bytes.get((r, s), 0))
+                    for r in reseaux
+                    for s in sens
+                ]
+            )
+        for i in range(3, len(lignes[0])):
+            largeur = max(len(ligne[i]) for ligne in lignes)
+            for ligne in lignes:
+                ligne[i] = ligne[i].rjust(largeur)
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        legende = t(
+            "↓ received, ↑ sent: Android's count since the phone started, updated at intervals, not live."
+        )
+        print(f"  {legende}")
+        if len(montres) < len(resumes):
+            message = t("{count} more owner(s) with traffic: t lists them all.")
+            print(f"  {message.format(count=len(resumes) - len(montres))}")
+        print()
+
+    def _mobile_app_ports_interfaces(self, releve):
+        """Le tableau des interfaces (Releve.interfaces) : une ligne par
+        interface, son genre, « par défaut » pour le réseau par défaut
+        d'Android, les passerelles de ses routes par défaut, ses serveurs
+        DNS (« ? » quand dumpsys connectivity n'a pas pu se lire) et ses
+        adresses, celles de lien local seulement quand elle n'en a pas
+        d'autre. Rien quand ip n'a pas pu se lire : les avis de
+        _mobile_app_ports_show le disent."""
+        if releve.interfaces is None:
+            return
+        if not releve.interfaces:
+            print(f"  {t('No active network interface besides the loopback.')}")
+            print()
+            return
+        genres = {
+            "wifi": "Wi-Fi",
+            "mobile": t("Mobile"),
+            "vpn": "VPN",
+            "tethering": t("tethering"),
+            "ethernet": "Ethernet",
+            "other": t("other"),
+        }
+        print(f"  🌐 {t('Network interfaces of the phone:')}")
+        lignes = [
+            [
+                t("Interface"),
+                t("Network"),
+                t("Default route"),
+                "DNS",
+                t("Addresses"),
+            ]
+        ]
+        for i in releve.interfaces:
+            genre = genres[i.kind]
+            if i.default:
+                genre = t("{network} (default)").format(network=genre)
+            adresses = [a for a in i.addresses if not a.lower().startswith("fe80:")]
+            lignes.append(
+                [
+                    i.name,
+                    genre,
+                    ", ".join(g or t("on link") for g in i.gateways) or "–",
+                    "?" if i.dns is None else ", ".join(i.dns) or "–",
+                    ", ".join(adresses or i.addresses) or "–",
+                ]
+            )
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        print()
+
+    def _mobile_app_ports_unnamed(self, releve):
+        """Le tableau des sockets dont l'état n'a pas de nom
+        (mobile_app_ports.group_unnamed) : un groupe par protocole,
+        adresse, état brut, uid et processus, ses ports en plages dans la
+        dernière colonne, dont la longueur ne décale pas les autres."""
+        print()
+        print(
+            f"  ❔ {t('Sockets in a state the phone does not name, left out of the port tables:')}"
+        )
+        lignes = [
+            [
+                t("Proto"),
+                t("Local address"),
+                t("Sockets"),
+                t("Raw state"),
+                "UID",
+                t("App or process"),
+                t("Ports"),
+            ]
+        ]
+        for g in mobile_app_ports.group_unnamed(releve.unnamed):
+            proprietaire = self._mobile_app_ports_owner(
+                *mobile_app_ports.owner(g.uid, releve.packages, releve.names)
+            )
+            if g.program:
+                proprietaire += f" [{g.program}]"
+            lignes.append(
+                [
+                    g.proto,
+                    g.address,
+                    str(g.count),
+                    g.state,
+                    "?" if g.uid is None else str(g.uid),
+                    proprietaire,
+                    mobile_app_ports.port_ranges(g.ports),
+                ]
+            )
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        print()
+
+    @staticmethod
+    def _mobile_app_ports_uids(releve):
+        """mobile_app_ports.processes_by_uid du relevé."""
+        return mobile_app_ports.processes_by_uid(
+            releve.processes, releve.packages, releve.sockets, releve.names
+        )
+
+    def _mobile_app_ports_processes(self, releve):
+        """Les processus des uid du système et des uid inconnus
+        (mobile_app_ports.processes_by_uid) : pour chacun, une ligne avec
+        ses uid, son propriétaire, ses sockets et son nombre de processus,
+        puis leurs noms coupés à la largeur de l'écran, « ×n » pour un nom
+        qui tourne n fois, et le nombre de fils du noyau."""
+        print()
+        print(f"  ⚙️ {t('Processes of the system uids and of the unknown uids:')}")
+        for g in self._mobile_app_ports_uids(releve):
+            entete = t("{uids} {owner}: {processes} process(es), {sockets} socket(s)")
+            print(
+                "    "
+                + entete.format(
+                    uids=", ".join(str(u) for u in g.uids),
+                    owner=self._mobile_app_ports_owner(g.kind, g.name),
+                    processes=len(g.processes),
+                    sockets=g.sockets,
+                )
+            )
+            noms = []
+            for nom in dict.fromkeys(g.processes):
+                fois = g.processes.count(nom)
+                noms.append(f"{nom} ×{fois}" if fois > 1 else nom)
+            if g.kernel:
+                noms.append(t("{count} kernel thread(s)").format(count=g.kernel))
+            largeur = max(40, shutil.get_terminal_size().columns - 1)
+            for ligne in textwrap.wrap(
+                ", ".join(noms),
+                largeur,
+                initial_indent="      ",
+                subsequent_indent="      ",
+                break_on_hyphens=False,
+            ):
+                print(ligne)
+        print()
+
+    @staticmethod
+    def _mobile_app_ports_endpoint(socket):
+        """L'adresse locale et le port d'un socket, l'IPv6 entre
+        crochets."""
+        if ":" in socket.address:
+            return f"[{socket.address}]:{socket.port}"
+        return f"{socket.address}:{socket.port}"
+
+    #: Le plus de ports fermés, puis de connexions parties, que nomme la
+    #: comparaison de deux relevés ; « n de plus » compte les autres.
+    CHANGES_TOP = 10
+
+    def _mobile_app_ports_changes(self, avant, releve, changes):
+        """La comparaison du relevé au précédent : une ligne quand rien ne
+        change, sinon le décompte des ports ouverts et fermés, des
+        connexions apparues et parties, puis les ports fermés et les
+        connexions parties, absents des tableaux, coupés à CHANGES_TOP
+        chacun et à la largeur de l'écran. `changes` vaut None quand les
+        deux relevés viennent de sources différentes, qui n'écrivent pas
+        les sockets de la même façon : une ligne le dit."""
+        secondes = f"{releve.started - avant.started:.0f}"
+        if changes is None:
+            message = t(
+                "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ."
+            )
+            print(f"  🔄 {message.format(seconds=secondes, source=avant.source)}")
+            return
+        if not changes:
+            message = t("No change since the previous reading, {seconds} s earlier.")
+            print(f"  🔄 {message.format(seconds=secondes)}")
+            return
+        message = t(
+            "Since the previous reading, {seconds} s earlier: {opened} new listening port(s) and {appeared} new connection(s), marked +; {closed} port(s) closed and {gone} connection(s) gone."
+        )
+        print(
+            "  🔄 "
+            + message.format(
+                seconds=secondes,
+                opened=len(changes.opened),
+                appeared=len(changes.appeared),
+                closed=len(changes.closed),
+                gone=len(changes.gone),
+            )
+        )
+        # Un socket fermé ou parti vient du relevé précédent : ses paquets
+        # et ses noms d'uid le nomment, même pour une appli désinstallée
+        # depuis ; ceux du relevé courant servent quand ils manquaient.
+        paquets = avant.packages if avant.packages is not None else releve.packages
+        noms = avant.names or releve.names
+        largeur = max(40, shutil.get_terminal_size().columns - 1)
+        for titre, sockets, point in (
+            (t("Closed:"), changes.closed, self._mobile_app_ports_endpoint),
+            (t("Gone:"), changes.gone, lambda s: s.remote),
+        ):
+            if not sockets:
+                continue
+            noms = [
+                f"{s.proto} {point(s)} ({self._mobile_app_ports_app(s, paquets, noms)})"
+                for s in sockets[: self.CHANGES_TOP]
+            ]
+            if len(sockets) > self.CHANGES_TOP:
+                noms.append(
+                    t("{count} more").format(count=len(sockets) - self.CHANGES_TOP)
+                )
+            for ligne in textwrap.wrap(
+                ", ".join(noms),
+                largeur,
+                initial_indent=f"    {titre} ",
+                subsequent_indent="      ",
+                break_on_hyphens=False,
+            ):
+                print(ligne)
+
+    def _mobile_app_ports_export(self, releve):
+        """Le relevé affiché écrit en texte (`.txt`, l'écran avec le trafic
+        entier, les sockets sans nom d'état et les processus) et en JSON
+        (`.json`, mobile_app_ports.export_data), sans numéro de série.
+
+        Le chemin se demande sans extension, Entrée pour
+        cache/mobile_ports/ports_<date> sous la racine du dépôt ; un
+        dossier reçoit ce nom par défaut, et une extension .txt ou .json
+        tapée tombe. Un fichier qui existe ne se remplace que sur « o » ;
+        sinon rien ne s'écrit. Les adresses publiques sont masquées sauf
+        « n » (mobile_app_ports.mask_public). Le dossier créé est en 0700,
+        les fichiers en 0600. Les deux chemins s'impriment ; un fichier qui
+        ne s'écrit pas le dit sans quitter l'entrée."""
+        maintenant = datetime.datetime.now()
+        defaut = os.path.join(
+            RACINE, "cache", "mobile_ports", maintenant.strftime("ports_%Y%m%d_%H%M%S")
+        )
+        reponse = input(
+            t("Export to (path without extension, Enter: {path}): ").format(path=defaut)
+        ).strip()
+        base = os.path.abspath(os.path.expanduser(reponse)) if reponse else defaut
+        if os.path.isdir(base):
+            base = os.path.join(base, os.path.basename(defaut))
+        for extension in (".txt", ".json"):
+            if base.lower().endswith(extension):
+                base = base[: -len(extension)]
+        existants = [
+            f"{base}{e}" for e in (".txt", ".json") if os.path.exists(f"{base}{e}")
+        ]
+        if existants:
+            question = t("Replace {paths}? (y/N): ").format(paths=", ".join(existants))
+            if not self._is_yes(input(question)):
+                print(f"  {t('Export cancelled: nothing was written.')}")
+                return
+        masque = not self._is_no(input(t("Mask the public addresses? (Y/n): ")))
+        donnees = mobile_app_ports.mask_public(releve) if masque else releve
+        texte = io.StringIO()
+        with contextlib.redirect_stdout(texte):
+            message = t("Network ports of the phone, exported on {date}.")
+            print(f"  {message.format(date=maintenant.strftime('%Y-%m-%d %H:%M:%S'))}")
+            self._mobile_app_ports_show(donnees)
+            trafic = mobile_app_ports.traffic_by_app(
+                donnees.traffic, donnees.packages, donnees.sockets, donnees.names
+            )
+            if len(trafic) > self.TRAFFIC_TOP:
+                self._mobile_app_ports_traffic(donnees, tout=True)
+            if donnees.unnamed:
+                self._mobile_app_ports_unnamed(donnees)
+            if self._mobile_app_ports_uids(donnees):
+                self._mobile_app_ports_processes(donnees)
+        export = mobile_app_ports.export_data(
+            donnees, maintenant.isoformat(timespec="seconds"), masque
+        )
+
+        def ouvrir(chemin):
+            # Le relevé nomme les applis, les processus et les adresses du
+            # téléphone : seul le propriétaire lit le fichier, créé en 0600
+            # ou ramené à 0600 quand il existait déjà.
+            fichier = os.fdopen(
+                os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600),
+                "w",
+                encoding="utf-8",
+            )
+            try:
+                os.fchmod(fichier.fileno(), 0o600)
+            except OSError:
+                fichier.close()
+                raise
+            return fichier
+
+        try:
+            # mode ne vaut que pour le dernier dossier créé ; un dossier qui
+            # existait garde le sien.
+            os.makedirs(os.path.dirname(base), mode=0o700, exist_ok=True)
+            with ouvrir(f"{base}.txt") as fichier:
+                fichier.write(texte.getvalue())
+            with ouvrir(f"{base}.json") as fichier:
+                json.dump(export, fichier, ensure_ascii=False, indent=2)
+                fichier.write("\n")
+        except OSError as erreur:
+            message = t("The export could not be written: {error}")
+            print(f"  ⚠ {message.format(error=erreur)}")
+            return
+        print(f"  💾 {t('Reading exported, without the serial number:')}")
+        print(f"    {base}.txt")
+        print(f"    {base}.json")
+        if masque:
+            message = t("{count} public address(es) replaced by public-1, public-2…")
+            print(f"  {message.format(count=len(donnees.masked))}")
+        else:
+            print(f"  ⚠ {t('Public addresses kept: the files show them as read.')}")
+
+    def _mobile_app_ports_show(self, releve, avant=None):
+        """Les interfaces, le tableau par appli, celui du trafic, puis les
+        sockets à l'écoute, exposés d'abord, puis les connexions établies et
+        le réseau de leur hôte distant, chacun avec son uid et son
+        application, suivis du décompte, des avis que les sockets lus
+        justifient et de la durée des lectures.
+
+        `avant`, le relevé précédent, ajoute la comparaison
+        (mobile_app_ports.compare) : une première colonne « + » marque les
+        ports et connexions apparus quand un tableau en a, et
+        _mobile_app_ports_changes suit le décompte."""
+        print()
+        if releve.source is None:
+            print(
+                f"  ⚠ {t('No port reading: neither ss, netstat nor /proc/net gave a socket list.')}"
+            )
+            if releve.error:
+                print(f"  ⚠ adb: {releve.error.splitlines()[0]}")
+            message = t("Read on the phone in {ports} s.")
+            print(f"  ⏱ {message.format(ports=f'{releve.ports_s:.1f}')}")
+            return
+        expositions = {
+            "all": t("network: every address"),
+            "address": t("network: one address"),
+            "link-local": t("link-local"),
+            "loopback": t("this phone only (loopback)"),
+        }
+        liens = {
+            "wifi": "Wi-Fi",
+            "mobile": t("mobile data"),
+            "vpn": "VPN",
+            "tethering": t("tethering"),
+            "ethernet": "Ethernet",
+            "other": t("unknown network"),
+        }
+
+        def interface(socket):
+            return mobile_app_ports.address_interface(socket.address, releve.interfaces)
+
+        def exposition(socket):
+            """La cellule Exposition : la classe d'exposure, suivie pour
+            une adresse précise du genre et du nom de l'interface qui la
+            porte quand les interfaces la nomment ; une adresse de lien
+            local qu'aucune ne porte se dit d'une interface inconnue."""
+            genre = mobile_app_ports.exposure(socket.address)
+            cellule = expositions[genre]
+            porteuse = interface(socket) if genre != "all" else None
+            if porteuse is not None:
+                cellule += f" · {liens[porteuse.kind]} ({porteuse.name})"
+            elif genre == "link-local":
+                cellule += f" · {t('unknown interface')}"
+            return cellule
+
+        paquets = releve.packages
+        noms = releve.names
+        changes = None
+        if avant is not None and avant.source == releve.source:
+            changes = mobile_app_ports.compare(avant, releve)
+        apparus = (
+            {id(s) for s in changes.opened + changes.appeared} if changes else set()
+        )
+
+        def uid(socket):
+            return "?" if socket.uid is None else str(socket.uid)
+
+        adresse = self._mobile_app_ports_endpoint
+
+        def marquer(lignes, sockets):
+            """Les lignes du tableau, précédées d'une colonne « + » quand
+            un de ses sockets est apparu."""
+            if not any(id(s) in apparus for s in sockets):
+                return lignes
+            return [[""] + lignes[0]] + [
+                ["+" if id(s) in apparus else ""] + ligne
+                for s, ligne in zip(sockets, lignes[1:])
+            ]
+
+        distants = {
+            "internet": "Internet",
+            "local": t("local network"),
+            "loopback": t("loopback"),
+            None: "?",
+        }
+
+        def distant(socket):
+            return mobile_app_ports.remote_network(socket, releve)
+
+        self._mobile_app_ports_interfaces(releve)
+        self._mobile_app_ports_summary(releve)
+        self._mobile_app_ports_traffic(releve)
+        ecoute = [s for s in releve.sockets if s.listening]
+        connexions = [s for s in releve.sockets if not s.listening]
+        if ecoute:
+            print(f"  🔌 {t('Listening ports, exposed first:')}")
+            lignes = [
+                [
+                    t("Proto"),
+                    t("Local address"),
+                    t("Exposure"),
+                    t("Service"),
+                    "UID",
+                    t("App or process"),
+                ]
+            ]
+            for s in ecoute:
+                lignes.append(
+                    [
+                        s.proto,
+                        adresse(s),
+                        exposition(s),
+                        mobile_app_ports.service(s) or "–",
+                        uid(s),
+                        self._mobile_app_ports_app(s, paquets, noms),
+                    ]
+                )
+            for ligne in _colonnes(marquer(lignes, ecoute)):
+                print(f"    {ligne}")
+        else:
+            print(f"  {t('No listening port.')}")
+        print()
+        if connexions:
+            print(f"  🔗 {t('Established connections:')}")
+            lignes = [
+                [
+                    t("Proto"),
+                    t("Local address"),
+                    t("Remote address"),
+                    t("Remote network"),
+                    t("Service"),
+                    "UID",
+                    t("App or process"),
+                ]
+            ]
+            for s in connexions:
+                lignes.append(
+                    [
+                        s.proto,
+                        adresse(s),
+                        s.remote,
+                        distants[distant(s)],
+                        mobile_app_ports.service(s) or "–",
+                        uid(s),
+                        self._mobile_app_ports_app(s, paquets, noms),
+                    ]
+                )
+            for ligne in _colonnes(marquer(lignes, connexions)):
+                print(f"    {ligne}")
+        else:
+            print(f"  {t('No established connection.')}")
+        print()
+        exposes = [s for s in ecoute if mobile_app_ports.exposed(s, releve.interfaces)]
+        # Le lien local qu'exposed écarte, en deux groupes : celui d'un
+        # réseau mobile ou d'un VPN, joignable du seul bout d'en face du
+        # lien ; celui d'une interface non lue ou de genre inconnu, dont
+        # rien ne dit si d'autres appareils partagent le lien.
+        liens_locaux = [
+            s
+            for s in ecoute
+            if mobile_app_ports.exposure(s.address) == "link-local"
+            and not mobile_app_ports.exposed(s, releve.interfaces)
+        ]
+        liens_identifies = [
+            s
+            for s in liens_locaux
+            if interface(s) is not None and interface(s).kind in ("mobile", "vpn")
+        ]
+        liens_inconnus = [s for s in liens_locaux if s not in liens_identifies]
+        message = t(
+            "{listening} listening, {exposed} exposed to the network, {established} established."
+        )
+        print(
+            "  "
+            + message.format(
+                listening=len(ecoute),
+                exposed=len(exposes),
+                established=len(connexions),
+            )
+        )
+        if connexions:
+            hotes = {}
+            for s in connexions:
+                hotes[mobile_app_ports.remote_host(s)] = distant(s)
+            genres = list(hotes.values())
+            message = t(
+                "Remote hosts: {internet} on the Internet, {local} on the local network, {loopback} on the loopback."
+            )
+            print(
+                "  "
+                + message.format(
+                    internet=genres.count("internet"),
+                    local=genres.count("local"),
+                    loopback=genres.count("loopback"),
+                )
+            )
+        if avant is not None:
+            self._mobile_app_ports_changes(avant, releve, changes)
+        if releve.unnamed:
+            print(
+                "  "
+                + t(
+                    "{count} socket(s) in a state the phone does not name: counted by app, left out of the port tables (u lists them)."
+                ).format(count=len(releve.unnamed))
+            )
+        if exposes:
+            print(
+                f"  ⚠ {t('Exposed: other machines on the networks of the phone can try to connect to these ports.')}"
+            )
+        if any(mobile_app_ports.exposure(s.address) == "loopback" for s in ecoute):
+            print(
+                f"  {t('Loopback: reachable from this phone only, by any app on it allowed to use the network.')}"
+            )
+        if liens_identifies:
+            print(
+                f"  {t('Link-local on mobile data or a VPN: reachable only from the other end of that link, not from the Internet nor the Wi-Fi.')}"
+            )
+        if liens_inconnus:
+            message = t(
+                "Link-local on an interface the reading does not identify: {ports}, reachable only by the devices on that link, which may be shared."
+            )
+            ports = sorted({str(s.port) for s in liens_inconnus}, key=int)
+            print(f"  {message.format(ports=', '.join(ports))}")
+        operateur = sorted(
+            {
+                str(s.port)
+                for s in liens_identifies
+                if mobile_app_ports.owner(s.uid, paquets)[0] == "system"
+                and interface(s).kind == "mobile"
+            }
+        )
+        if operateur:
+            message = t(
+                "System sockets on the link-local address of mobile data: {ports} (operator: VoLTE/IMS calls, probably)."
+            )
+            print(f"  {message.format(ports=', '.join(operateur))}")
+        if any(s.port == mobile_app_ports.ADB_TCP_PORT for s in exposes):
+            print(
+                f"  ⚠ {t('adb over TCP listens on port 5555: any computer on the same network can try to connect, until the phone restarts or USB debugging is turned off.')}"
+            )
+        privilegies = sorted(
+            {
+                str(s.port)
+                for s in exposes
+                if s.uid is not None
+                and s.uid % mobile_app_ports.PER_USER_RANGE in (0, 1000)
+            }
+        )
+        if privilegies:
+            message = t(
+                "Android's network security best practices: root and system processes should not expose listening sockets. Here: {ports}."
+            )
+            print(f"  ⚠ {message.format(ports=', '.join(privilegies))}")
+        if paquets is None:
+            print(
+                f"  ⚠ {t('The package list could not be read: app uids stay numbers.')}"
+            )
+        if releve.processes is None:
+            print(
+                f"  ⚠ {t('No process reading: ps gave no process list; the system uids keep the names of the Android source.')}"
+            )
+        else:
+            groupes = self._mobile_app_ports_uids(releve)
+            if groupes:
+                message = t(
+                    "{uids} system or unknown uid(s) run {processes} process(es) (p lists them)."
+                )
+                print(
+                    "  "
+                    + message.format(
+                        uids=len(groupes),
+                        processes=sum(len(g.processes) for g in groupes),
+                    )
+                )
+        if releve.traffic is None:
+            print(
+                f"  ⚠ {t('No traffic reading: dumpsys netstats gave no UID stats section.')}"
+            )
+        elif not mobile_app_ports.traffic_by_app(releve.traffic, paquets, noms=noms):
+            print(
+                f"  {t('No app traffic counted by Android since the phone started.')}"
+            )
+        if releve.interfaces is None:
+            print(
+                f"  ⚠ {t('No interface reading: ip listed no address; the local network is the private ranges only.')}"
+            )
+        if releve.connectivity is None:
+            print(
+                f"  ⚠ {t('dumpsys connectivity could not be read: the DNS servers and the default network stay unknown.')}"
+            )
+        sources = {
+            "ss": " ".join(mobile_app_ports.SS_ARGS[1:]),
+            "netstat": " ".join(mobile_app_ports.NETSTAT_ARGS[1:]),
+            "proc": "/proc/net",
+        }
+        message = t("Read with {source}.")
+        print(f"  {message.format(source=sources[releve.source])}")
+        message = t(
+            "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes."
+        )
+        durees = {
+            "ports": f"{releve.ports_s:.1f}",
+            "packages": f"{releve.packages_s:.1f}",
+            "traffic": f"{releve.traffic_s:.1f}",
+            "network": f"{releve.network_s:.1f}",
+            "processes": f"{releve.processes_s:.1f}",
+        }
+        print(f"  ⏱ {message.format(**durees)}")
