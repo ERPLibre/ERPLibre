@@ -34740,6 +34740,22 @@ TRANSLATIONS = {
         "fr": "La sauvegarde finale n'a pas été écrite",
         "en": "The final backup was not written",
     },
+    "The final backup was not marked": {
+        "fr": "La sauvegarde finale n'a pas été marquée",
+        "en": "The final backup was not marked",
+    },
+    "This backup is the production database of a migration:": {
+        "fr": "Cette sauvegarde est la base de production d'une migration :",
+        "en": "This backup is the production database of a migration:",
+    },
+    "restore it as moved to keep its sessions and signed links.": {
+        "fr": "la restaurer « déplacée » garde ses sessions et ses liens signés.",
+        "en": "restore it as moved to keep its sessions and signed links.",
+    },
+    "Is this database a copy? (y/N): ": {
+        "fr": "Cette base est-elle une copie ? (o/N) : ",
+        "en": "Is this database a copy? (y/N): ",
+    },
     "Decisions": {
         "fr": "Décisions",
         "en": "Decisions",

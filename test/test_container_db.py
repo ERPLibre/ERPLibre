@@ -572,6 +572,32 @@ class TestMenuRestauration(unittest.TestCase):
         lances, _ = self.lancer(["n", "n", "", "o"])
         self.assertEqual(lances[1], ("RESTAURER", ["essai_base", "--move"]))
 
+    def marquer_production(self, production=True):
+        from script.database import backup_marker
+
+        backup_marker.mark(self.zip, {"production": production})
+
+    def test_un_zip_de_production_est_deplace_par_defaut(self):
+        self.marquer_production()
+        lances, sortie = self.lancer(["n", "", "", "o"])
+        self.assertEqual(lances[1], ("RESTAURER", ["essai_base", "--move"]))
+        self.assertIn(
+            container_menu.t(
+                "This backup is the production database of a migration:"
+            ),
+            sortie,
+        )
+
+    def test_un_zip_de_production_reste_copiable_sur_demande(self):
+        self.marquer_production()
+        lances, _ = self.lancer(["n", "o", "", "o"])
+        self.assertEqual(lances[1], ("RESTAURER", ["essai_base"]))
+
+    def test_un_zip_neutralise_garde_la_copie_par_defaut(self):
+        self.marquer_production(False)
+        lances, _ = self.lancer(["n", "", "", "o"])
+        self.assertEqual(lances[1], ("RESTAURER", ["essai_base"]))
+
     def test_un_refus_final_ne_copie_rien(self):
         lances, _ = self.lancer(["n", "", "", "n"])
         self.assertEqual(lances, [])

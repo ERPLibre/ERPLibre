@@ -4370,8 +4370,36 @@ class TodoUpgrade:
             return None
         self.dct_progression["final_backup"] = chemin
         self.write_config()
+        self.mark_final_backup(chemin)
         print(f"💾 {t('Final backup')} : {chemin}")
         return chemin
+
+    def mark_final_backup(self, chemin):
+        """Inscrire dans le zip final si c'est la production migrée.
+
+        `config_neutralize` vaut False pour une migration de production
+        (--production, ou « n » à la neutralisation), True pour une copie
+        neutralisée ; absent, rien n'est écrit. Le menu de restauration du
+        conteneur propose alors « déplacée », qui garde database.uuid et
+        database.secret (script/database/backup_marker.py).
+        """
+        neutralise = self.dct_progression.get("config_neutralize")
+        if not isinstance(neutralise, bool):
+            return
+        from script.database import backup_marker
+
+        try:
+            backup_marker.mark(
+                chemin,
+                {
+                    "production": not neutralise,
+                    "target_version": self.dct_progression.get(
+                        "target_odoo_version"
+                    ),
+                },
+            )
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            print(f"⚠️ {t('The final backup was not marked')} : {exc}")
 
     def print_final_backup(self):
         """La dernière ligne d'une migration terminée : où est sa sauvegarde."""

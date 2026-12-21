@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import click
 
+from script.database import backup_marker
 from script.todo import container_db, container_runtime, todo_journal
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
@@ -1333,11 +1334,23 @@ class ContainerMenuMixin:
         # Le défaut du gestionnaire web d'Odoo : une copie reçoit un nouvel
         # UUID, et deux bases ne se disputent pas les services qui les
         # identifient par lui. « Déplacée » garde celui d'origine.
+        # Un zip final de migration de production (backup_marker) est la
+        # base elle-même, déplacée : « déplacée » devient le défaut.
         print(f"  {t('This database is a copy: it gets a new UUID.')}")
         print(f"  {t('This database was moved: it keeps its original UUID.')}")
-        if not self._is_yes_default_yes(
-            input(f"💬 {t('Is this database a copy? If unsure, yes. (Y/n): ')}")
-        ):
+        if backup_marker.is_production(chemin):
+            print(
+                f"  {t('This backup is the production database of a migration:')}"
+                f" {t('restore it as moved to keep its sessions and signed links.')}"
+            )
+            copie = self._is_yes(
+                input(f"💬 {t('Is this database a copy? (y/N): ')}")
+            )
+        else:
+            copie = self._is_yes_default_yes(
+                input(f"💬 {t('Is this database a copy? If unsure, yes. (Y/n): ')}")
+            )
+        if not copie:
             options.append("--move")
         # Une sauvegarde d'une version précédente du code ne se charge pas
         # sans mise à jour de ses modules : la question se pose avant

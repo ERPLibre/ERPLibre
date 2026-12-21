@@ -49,6 +49,14 @@ odoo_cli_has_erplibre_db() {
 # n'existent pas : sortie 2, avant qu'Odoo ne refuse la syntaxe moins
 # clairement. ERPLIBRE_ODOO_CLI_LEGACY marque les appels du traducteur, qui
 # vont tout droit à l'ancienne commande.
+# Un zip final de migration de production, chargé sans --move, perd son
+# database.uuid et son database.secret : le dire avant, sans rien changer à
+# la commande (script/database/backup_marker.py). Une seule fois : le
+# traducteur rappelle ce script avec ERPLIBRE_ODOO_CLI_LEGACY.
+if [ "${1:-}" = "db" ] && [ "${2:-}" = "load" ] && [ -z "${ERPLIBRE_ODOO_CLI_LEGACY:-}" ]; then
+  python3 ./script/database/backup_marker.py --warn-load "$@" || true
+fi
+
 case "${1:-}" in
   db | module | theme)
     if [ -z "${ERPLIBRE_ODOO_CLI_LEGACY:-}" ]; then
