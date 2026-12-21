@@ -34473,9 +34473,37 @@ TRANSLATIONS = {
         "fr": "ce téléphone seul (boucle locale)",
         "en": "this phone only (loopback)",
     },
-    "{count} socket(s) in a state the phone does not name are left out of the tables (u lists them).": {
-        "fr": "{count} socket(s) dans un état que le téléphone ne nomme pas sont laissés hors des tableaux (u les liste).",
-        "en": "{count} socket(s) in a state the phone does not name are left out of the tables (u lists them).",
+    "link-local": {
+        "fr": "lien local",
+        "en": "link-local",
+    },
+    "mobile data": {
+        "fr": "données mobiles",
+        "en": "mobile data",
+    },
+    "unknown network": {
+        "fr": "réseau inconnu",
+        "en": "unknown network",
+    },
+    "unknown interface": {
+        "fr": "interface inconnue",
+        "en": "unknown interface",
+    },
+    "Link-local on mobile data or a VPN: reachable only from the other end of that link, not from the Internet nor the Wi-Fi.": {
+        "fr": "Lien local d'un réseau mobile ou d'un VPN : joignable du seul bout d'en face de ce lien, ni d'Internet ni du Wi-Fi.",
+        "en": "Link-local on mobile data or a VPN: reachable only from the other end of that link, not from the Internet nor the Wi-Fi.",
+    },
+    "Link-local on an interface the reading does not identify: {ports}, reachable only by the devices on that link, which may be shared.": {
+        "fr": "Lien local d'une interface que la lecture n'identifie pas : {ports}, joignable des seuls appareils de ce lien, qui peut être partagé.",
+        "en": "Link-local on an interface the reading does not identify: {ports}, reachable only by the devices on that link, which may be shared.",
+    },
+    "System sockets on the link-local address of mobile data: {ports} (operator: VoLTE/IMS calls, probably).": {
+        "fr": "Sockets du système sur l'adresse de lien local des données mobiles : {ports} (opérateur : appels VoLTE/IMS probablement).",
+        "en": "System sockets on the link-local address of mobile data: {ports} (operator: VoLTE/IMS calls, probably).",
+    },
+    "{count} socket(s) in a state the phone does not name: counted by app, left out of the port tables (u lists them).": {
+        "fr": "{count} socket(s) dans un état que le téléphone ne nomme pas : comptés par appli, hors des tableaux des ports (u les liste).",
+        "en": "{count} socket(s) in a state the phone does not name: counted by app, left out of the port tables (u lists them).",
     },
     "Enter: read again, {choices}, 0: back: ": {
         "fr": "Entrée : relire, {choices}, 0 : retour : ",
@@ -34489,9 +34517,9 @@ TRANSLATIONS = {
         "fr": "sockets à l'état sans nom",
         "en": "sockets in an unnamed state",
     },
-    "Sockets in a state the phone does not name, left out of the tables:": {
-        "fr": "Sockets dans un état que le téléphone ne nomme pas, laissés hors des tableaux :",
-        "en": "Sockets in a state the phone does not name, left out of the tables:",
+    "Sockets in a state the phone does not name, left out of the port tables:": {
+        "fr": "Sockets dans un état que le téléphone ne nomme pas, hors des tableaux des ports :",
+        "en": "Sockets in a state the phone does not name, left out of the port tables:",
     },
     "Sockets": {
         "fr": "Sockets",
@@ -34525,9 +34553,9 @@ TRANSLATIONS = {
         "fr": "Hôtes distants",
         "en": "Remote hosts",
     },
-    "Read on the phone in {ports} s for the ports, {packages} s for the packages and {traffic} s for the traffic.": {
-        "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets et {traffic} s pour le trafic.",
-        "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages and {traffic} s for the traffic.",
+    "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic and {network} s for the interfaces.": {
+        "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets, {traffic} s pour le trafic et {network} s pour les interfaces.",
+        "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic and {network} s for the interfaces.",
     },
     "Traffic by app since the phone started, the largest first:": {
         "fr": "Trafic par appli depuis le démarrage du téléphone, les plus gros d'abord :",
@@ -34560,6 +34588,54 @@ TRANSLATIONS = {
     "tethering": {
         "fr": "partage de connexion",
         "en": "tethering",
+    },
+    "Network interfaces of the phone:": {
+        "fr": "Interfaces réseau du téléphone :",
+        "en": "Network interfaces of the phone:",
+    },
+    "No active network interface besides the loopback.": {
+        "fr": "Aucune interface réseau active hors de la boucle locale.",
+        "en": "No active network interface besides the loopback.",
+    },
+    "Default route": {
+        "fr": "Route par défaut",
+        "en": "Default route",
+    },
+    "Addresses": {
+        "fr": "Adresses",
+        "en": "Addresses",
+    },
+    "{network} (default)": {
+        "fr": "{network} (par défaut)",
+        "en": "{network} (default)",
+    },
+    "on link": {
+        "fr": "sur le lien",
+        "en": "on link",
+    },
+    "other": {
+        "fr": "autre",
+        "en": "other",
+    },
+    "loopback": {
+        "fr": "boucle locale",
+        "en": "loopback",
+    },
+    "Remote network": {
+        "fr": "Réseau distant",
+        "en": "Remote network",
+    },
+    "Remote hosts: {internet} on the Internet, {local} on the local network, {loopback} on the loopback.": {
+        "fr": "Hôtes distants : {internet} sur Internet, {local} sur le réseau local, {loopback} en boucle locale.",
+        "en": "Remote hosts: {internet} on the Internet, {local} on the local network, {loopback} on the loopback.",
+    },
+    "No interface reading: ip listed no address; the local network is the private ranges only.": {
+        "fr": "Aucune lecture des interfaces : ip n'a listé aucune adresse ; le réseau local se limite aux plages privées.",
+        "en": "No interface reading: ip listed no address; the local network is the private ranges only.",
+    },
+    "dumpsys connectivity could not be read: the DNS servers and the default network stay unknown.": {
+        "fr": "dumpsys connectivity n'a pas pu se lire : les serveurs DNS et le réseau par défaut restent inconnus.",
+        "en": "dumpsys connectivity could not be read: the DNS servers and the default network stay unknown.",
     },
     "Mobile": {
         "fr": "Mobile",

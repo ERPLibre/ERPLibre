@@ -182,15 +182,40 @@ source. The uid leads to its package through `cmd package list packages
 -U`, else `pm list packages -U`: an app id under 10000 is a system uid
 (`root`, `system`, `shell`…), an app uid no package holds stays unknown.
 A listening socket bound to every address (`0.0.0.0`, `::`, `*`) or to
-one of the phone's addresses is exposed: other machines on that network
-can try to connect; one bound to the loopback (`127.0.0.1`, `::1`) is
+one of the phone's addresses is exposed (a link-local one only on a
+shared link, see below): other machines on that network can try to
+connect; one bound to the loopback (`127.0.0.1`, `::1`) is
 reachable from the phone alone, by any app allowed to use the network.
 Known ports carry their name (5555 adb over TCP, 5353 mDNS, 443 HTTPS,
 8069 Odoo…). Advice lines follow: adb over TCP listening on 5555, and a
 root or system process exposing a listening socket, which Android's
 network security best practices advise against.
 
-A table by app comes first, the most exposed first: one row per package
+The network interfaces of the phone come first, the one of Android's
+default network at the top: one row per interface that carries an
+address or a default route, its kind (Wi-Fi, mobile, VPN, tethering,
+Ethernet), the gateways of its default routes, its DNS servers and its
+addresses, the link-local ones only when it has no other. The addresses
+come from `ip -o addr`, the default routes from every routing table,
+since Android gives each network its own table and leaves the main one
+empty; `dumpsys connectivity` adds the transport of each network Android
+knows, its DNS servers and the default network. `lo` and Android's
+`dummy0` carry no traffic and are left out. A listening socket bound to
+one address names in its exposure the interface that carries it:
+`network: one address · Wi-Fi (wlan0)`, `link-local · mobile data
+(rmnet_data0)`; one bound to every address stays `network: every
+address`. A link-local address (`fe80::/10`, `169.254.0.0/16`) is
+reachable from its own link only: it counts as exposed on Wi-Fi
+(Wi-Fi Direct and Wi-Fi Aware included), tethering or Ethernet, where
+other devices share the link, not on mobile data, whose other end is the
+operator's equipment, nor on a VPN. The advice against root and system
+processes leaves those out; a line of its own names the system sockets
+on the link-local address of mobile data, the operator's VoLTE/IMS calls
+most likely. A link-local address no interface read carries reads
+`link-local · unknown interface`, is not counted as exposed, and a line
+of its own names its ports, since its link may be shared.
+
+Then a table by app, the most exposed first: one row per package
 (the packages of a shared uid together), per system uid or per unknown
 uid, with its uids, its listening ports, the ones exposed, its
 established connections and its distinct remote hosts. Sockets in a state
@@ -214,10 +239,19 @@ intervals, not live. Two rows can stand for no app: `uninstalled apps`
 and `tethering`. The table keeps its first ten rows; `t`, offered only
 when it is cut, shows it whole from the same reading.
 
-The last line gives how long the ports, the package list and the traffic
-took to read; each adb command has its timeout, and one that expires
-counts as a refusal: the traffic is then not read, and the screen says
-so without stopping.
+Each established connection names the network of its remote host:
+`loopback`, `local network` (a network of one of the phone's interfaces,
+a private range, a link-local or multicast address) or `Internet`, and a
+line under the tables counts the distinct remote hosts of each. Remote
+hosts keep their address, without a name: TODO makes no DNS query, and
+Android keeps its DNS cache in the `dnsresolver` service, which gives
+none of its entries to an adb shell.
+
+The last line gives how long the ports, the package list, the traffic
+and the interfaces took to read; each adb command has its timeout, and
+one that expires counts as a refusal: the traffic or the interfaces are
+then not read, and the screen says so without stopping. Without
+`dumpsys connectivity`, the DNS column reads `?`.
 
 ## Mobile test bench
 

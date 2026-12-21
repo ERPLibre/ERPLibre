@@ -3280,7 +3280,10 @@ class MobileMenuMixin:
         sans nom dans une dernière colonne, montrée seulement quand le
         relevé en a."""
         resumes = mobile_app_ports.by_app(
-            releve.sockets, releve.packages, unnamed=releve.unnamed
+            releve.sockets,
+            releve.packages,
+            unnamed=releve.unnamed,
+            interfaces=releve.interfaces,
         )
         if not resumes:
             return
@@ -3380,6 +3383,56 @@ class MobileMenuMixin:
             print(f"  {message.format(count=len(resumes) - len(montres))}")
         print()
 
+    def _mobile_app_ports_interfaces(self, releve):
+        """Le tableau des interfaces (Releve.interfaces) : une ligne par
+        interface, son genre, « par défaut » pour le réseau par défaut
+        d'Android, les passerelles de ses routes par défaut, ses serveurs
+        DNS (« ? » quand dumpsys connectivity n'a pas pu se lire) et ses
+        adresses, celles de lien local seulement quand elle n'en a pas
+        d'autre. Rien quand ip n'a pas pu se lire : les avis de
+        _mobile_app_ports_show le disent."""
+        if releve.interfaces is None:
+            return
+        if not releve.interfaces:
+            print(f"  {t('No active network interface besides the loopback.')}")
+            print()
+            return
+        genres = {
+            "wifi": "Wi-Fi",
+            "mobile": t("Mobile"),
+            "vpn": "VPN",
+            "tethering": t("tethering"),
+            "ethernet": "Ethernet",
+            "other": t("other"),
+        }
+        print(f"  🌐 {t('Network interfaces of the phone:')}")
+        lignes = [
+            [
+                t("Interface"),
+                t("Network"),
+                t("Default route"),
+                "DNS",
+                t("Addresses"),
+            ]
+        ]
+        for i in releve.interfaces:
+            genre = genres[i.kind]
+            if i.default:
+                genre = t("{network} (default)").format(network=genre)
+            adresses = [a for a in i.addresses if not a.lower().startswith("fe80:")]
+            lignes.append(
+                [
+                    i.name,
+                    genre,
+                    ", ".join(g or t("on link") for g in i.gateways) or "–",
+                    "?" if i.dns is None else ", ".join(i.dns) or "–",
+                    ", ".join(adresses or i.addresses) or "–",
+                ]
+            )
+        for ligne in _colonnes(lignes):
+            print(f"    {ligne}")
+        print()
+
     def _mobile_app_ports_unnamed(self, releve):
         """Le tableau des sockets dont l'état n'a pas de nom
         (mobile_app_ports.group_unnamed) : un groupe par protocole,
@@ -3387,7 +3440,7 @@ class MobileMenuMixin:
         dernière colonne, dont la longueur ne décale pas les autres."""
         print()
         print(
-            f"  ❔ {t('Sockets in a state the phone does not name, left out of the tables:')}"
+            f"  ❔ {t('Sockets in a state the phone does not name, left out of the port tables:')}"
         )
         lignes = [
             [
@@ -3422,8 +3475,9 @@ class MobileMenuMixin:
         print()
 
     def _mobile_app_ports_show(self, releve):
-        """Le tableau par appli, celui du trafic, puis les sockets à l'écoute, exposés
-        d'abord, puis les connexions établies, chacun avec son uid et son
+        """Les interfaces, le tableau par appli, celui du trafic, puis les
+        sockets à l'écoute, exposés d'abord, puis les connexions établies et
+        le réseau de leur hôte distant, chacun avec son uid et son
         application, suivis du décompte, des avis que les sockets lus
         justifient et de la durée des lectures."""
         print()
@@ -3439,8 +3493,35 @@ class MobileMenuMixin:
         expositions = {
             "all": t("network: every address"),
             "address": t("network: one address"),
+            "link-local": t("link-local"),
             "loopback": t("this phone only (loopback)"),
         }
+        liens = {
+            "wifi": "Wi-Fi",
+            "mobile": t("mobile data"),
+            "vpn": "VPN",
+            "tethering": t("tethering"),
+            "ethernet": "Ethernet",
+            "other": t("unknown network"),
+        }
+
+        def interface(socket):
+            return mobile_app_ports.address_interface(socket.address, releve.interfaces)
+
+        def exposition(socket):
+            """La cellule Exposition : la classe d'exposure, suivie pour
+            une adresse précise du genre et du nom de l'interface qui la
+            porte quand les interfaces la nomment ; une adresse de lien
+            local qu'aucune ne porte se dit d'une interface inconnue."""
+            genre = mobile_app_ports.exposure(socket.address)
+            cellule = expositions[genre]
+            porteuse = interface(socket) if genre != "all" else None
+            if porteuse is not None:
+                cellule += f" · {liens[porteuse.kind]} ({porteuse.name})"
+            elif genre == "link-local":
+                cellule += f" · {t('unknown interface')}"
+            return cellule
+
         paquets = releve.packages
 
         def uid(socket):
@@ -3451,6 +3532,20 @@ class MobileMenuMixin:
                 return f"[{socket.address}]:{socket.port}"
             return f"{socket.address}:{socket.port}"
 
+        reseaux = mobile_app_ports.local_networks(releve.interfaces)
+        distants = {
+            "internet": "Internet",
+            "local": t("local network"),
+            "loopback": t("loopback"),
+            None: "?",
+        }
+
+        def distant(socket):
+            return mobile_app_ports.remote_kind(
+                mobile_app_ports.remote_host(socket), reseaux
+            )
+
+        self._mobile_app_ports_interfaces(releve)
         self._mobile_app_ports_summary(releve)
         self._mobile_app_ports_traffic(releve)
         ecoute = [s for s in releve.sockets if s.listening]
@@ -3472,7 +3567,7 @@ class MobileMenuMixin:
                     [
                         s.proto,
                         adresse(s),
-                        expositions[mobile_app_ports.exposure(s.address)],
+                        exposition(s),
                         mobile_app_ports.service(s) or "–",
                         uid(s),
                         self._mobile_app_ports_app(s, paquets),
@@ -3490,6 +3585,7 @@ class MobileMenuMixin:
                     t("Proto"),
                     t("Local address"),
                     t("Remote address"),
+                    t("Remote network"),
                     t("Service"),
                     "UID",
                     t("App or process"),
@@ -3501,6 +3597,7 @@ class MobileMenuMixin:
                         s.proto,
                         adresse(s),
                         s.remote,
+                        distants[distant(s)],
                         mobile_app_ports.service(s) or "–",
                         uid(s),
                         self._mobile_app_ports_app(s, paquets),
@@ -3511,7 +3608,23 @@ class MobileMenuMixin:
         else:
             print(f"  {t('No established connection.')}")
         print()
-        exposes = [s for s in ecoute if mobile_app_ports.exposed(s)]
+        exposes = [s for s in ecoute if mobile_app_ports.exposed(s, releve.interfaces)]
+        # Le lien local qu'exposed écarte, en deux groupes : celui d'un
+        # réseau mobile ou d'un VPN, joignable du seul bout d'en face du
+        # lien ; celui d'une interface non lue ou de genre inconnu, dont
+        # rien ne dit si d'autres appareils partagent le lien.
+        liens_locaux = [
+            s
+            for s in ecoute
+            if mobile_app_ports.exposure(s.address) == "link-local"
+            and not mobile_app_ports.exposed(s, releve.interfaces)
+        ]
+        liens_identifies = [
+            s
+            for s in liens_locaux
+            if interface(s) is not None and interface(s).kind in ("mobile", "vpn")
+        ]
+        liens_inconnus = [s for s in liens_locaux if s not in liens_identifies]
         message = t(
             "{listening} listening, {exposed} exposed to the network, {established} established."
         )
@@ -3523,21 +3636,60 @@ class MobileMenuMixin:
                 established=len(connexions),
             )
         )
+        if connexions:
+            hotes = {}
+            for s in connexions:
+                hotes[mobile_app_ports.remote_host(s)] = distant(s)
+            genres = list(hotes.values())
+            message = t(
+                "Remote hosts: {internet} on the Internet, {local} on the local network, {loopback} on the loopback."
+            )
+            print(
+                "  "
+                + message.format(
+                    internet=genres.count("internet"),
+                    local=genres.count("local"),
+                    loopback=genres.count("loopback"),
+                )
+            )
         if releve.unnamed:
             print(
                 "  "
                 + t(
-                    "{count} socket(s) in a state the phone does not name are left out of the tables (u lists them)."
+                    "{count} socket(s) in a state the phone does not name: counted by app, left out of the port tables (u lists them)."
                 ).format(count=len(releve.unnamed))
             )
         if exposes:
             print(
                 f"  ⚠ {t('Exposed: other machines on the networks of the phone can try to connect to these ports.')}"
             )
-        if len(exposes) < len(ecoute):
+        if any(mobile_app_ports.exposure(s.address) == "loopback" for s in ecoute):
             print(
                 f"  {t('Loopback: reachable from this phone only, by any app on it allowed to use the network.')}"
             )
+        if liens_identifies:
+            print(
+                f"  {t('Link-local on mobile data or a VPN: reachable only from the other end of that link, not from the Internet nor the Wi-Fi.')}"
+            )
+        if liens_inconnus:
+            message = t(
+                "Link-local on an interface the reading does not identify: {ports}, reachable only by the devices on that link, which may be shared."
+            )
+            ports = sorted({str(s.port) for s in liens_inconnus}, key=int)
+            print(f"  {message.format(ports=', '.join(ports))}")
+        operateur = sorted(
+            {
+                str(s.port)
+                for s in liens_identifies
+                if mobile_app_ports.owner(s.uid, paquets)[0] == "system"
+                and interface(s).kind == "mobile"
+            }
+        )
+        if operateur:
+            message = t(
+                "System sockets on the link-local address of mobile data: {ports} (operator: VoLTE/IMS calls, probably)."
+            )
+            print(f"  {message.format(ports=', '.join(operateur))}")
         if any(s.port == mobile_app_ports.ADB_TCP_PORT for s in exposes):
             print(
                 f"  ⚠ {t('adb over TCP listens on port 5555: any computer on the same network can try to connect, until the phone restarts or USB debugging is turned off.')}"
@@ -3567,6 +3719,14 @@ class MobileMenuMixin:
             print(
                 f"  {t('No app traffic counted by Android since the phone started.')}"
             )
+        if releve.interfaces is None:
+            print(
+                f"  ⚠ {t('No interface reading: ip listed no address; the local network is the private ranges only.')}"
+            )
+        if releve.connectivity is None:
+            print(
+                f"  ⚠ {t('dumpsys connectivity could not be read: the DNS servers and the default network stay unknown.')}"
+            )
         sources = {
             "ss": " ".join(mobile_app_ports.SS_ARGS[1:]),
             "netstat": " ".join(mobile_app_ports.NETSTAT_ARGS[1:]),
@@ -3575,11 +3735,12 @@ class MobileMenuMixin:
         message = t("Read with {source}.")
         print(f"  {message.format(source=sources[releve.source])}")
         message = t(
-            "Read on the phone in {ports} s for the ports, {packages} s for the packages and {traffic} s for the traffic."
+            "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic and {network} s for the interfaces."
         )
         durees = {
             "ports": f"{releve.ports_s:.1f}",
             "packages": f"{releve.packages_s:.1f}",
             "traffic": f"{releve.traffic_s:.1f}",
+            "network": f"{releve.network_s:.1f}",
         }
         print(f"  ⏱ {message.format(**durees)}")

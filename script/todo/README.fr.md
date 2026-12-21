@@ -189,7 +189,8 @@ source. L'uid mène à son paquet par `cmd package list packages -U`, sinon
 `pm list packages -U` : un appId sous 10000 est un uid du système
 (`root`, `system`, `shell`…), un uid d'application qu'aucun paquet ne
 porte reste inconnu. Un socket à l'écoute lié à toutes les adresses
-(`0.0.0.0`, `::`, `*`) ou à l'une des adresses du téléphone est exposé :
+(`0.0.0.0`, `::`, `*`) ou à l'une des adresses du téléphone est exposé
+(une adresse de lien local seulement sur un lien partagé, voir plus bas) :
 les autres machines de ce réseau peuvent tenter de s'y connecter ; un
 socket lié à la boucle locale (`127.0.0.1`, `::1`) n'est joignable que
 depuis le téléphone, par toute application qui a le droit d'utiliser le
@@ -198,7 +199,33 @@ réseau. Les ports connus portent leur nom (5555 adb par TCP, 5353 mDNS,
 5555, et un processus root ou system qui expose un socket à l'écoute, ce
 que déconseillent les bonnes pratiques de sécurité réseau d'Android.
 
-Un tableau par appli vient d'abord, les plus exposées d'abord : une ligne
+Les interfaces réseau du téléphone viennent d'abord, celle du réseau par
+défaut d'Android en tête : une ligne par interface qui porte une adresse
+ou une route par défaut, son genre (Wi-Fi, mobile, VPN, partage de
+connexion, Ethernet), les passerelles de ses routes par défaut, ses
+serveurs DNS et ses adresses, celles de lien local seulement quand elle
+n'en a pas d'autre. Les adresses viennent de `ip -o addr`, les routes par
+défaut de toutes les tables de routage, car Android donne à chaque réseau
+sa propre table et laisse la principale vide ; `dumpsys connectivity`
+ajoute le transport de chaque réseau qu'Android connaît, ses serveurs DNS
+et le réseau par défaut. `lo` et le `dummy0` d'Android ne portent aucun
+trafic et sont écartés. Un socket à l'écoute lié à une adresse nomme dans
+son exposition l'interface qui la porte : `réseau : une adresse · Wi-Fi
+(wlan0)`, `lien local · données mobiles (rmnet_data0)` ; un socket lié à
+toutes les adresses reste `réseau : toutes les adresses`. Une adresse de
+lien local (`fe80::/10`, `169.254.0.0/16`) ne se joint que depuis son
+propre lien : elle compte comme exposée sur le Wi-Fi (Wi-Fi Direct et
+Wi-Fi Aware compris), le partage de connexion ou l'Ethernet, où d'autres
+appareils partagent le lien, pas sur les données mobiles, dont l'autre
+bout est l'équipement de l'opérateur, ni sur un VPN. L'avis contre les
+processus root et system les laisse de côté ; une ligne à part nomme les
+sockets du système sur l'adresse de lien local des données mobiles, les
+appels VoLTE/IMS de l'opérateur le plus probablement. Une adresse de lien
+local qu'aucune interface lue ne porte se lit `lien local · interface
+inconnue`, ne compte pas comme exposée, et une ligne à part nomme ses
+ports, son lien pouvant être partagé.
+
+Puis un tableau par appli, les plus exposées d'abord : une ligne
 par paquet (les paquets d'un uid partagé ensemble), par uid du système ou
 par uid inconnu, avec ses uid, ses ports à l'écoute, ceux exposés, ses
 connexions établies et ses hôtes distants distincts. Les sockets dans un
@@ -222,10 +249,19 @@ connexion`. Le tableau garde ses dix premières lignes ; `t`, offert
 seulement quand il est coupé, le montre en entier à partir du même
 relevé.
 
+Chaque connexion établie nomme le réseau de son hôte distant : `boucle
+locale`, `réseau local` (un réseau d'une des interfaces du téléphone, une
+plage privée, une adresse de lien local ou de multidiffusion) ou
+`Internet`, et une ligne sous les tableaux compte les hôtes distants
+distincts de chacun. Les hôtes distants gardent leur adresse, sans nom :
+TODO ne fait aucune requête DNS, et Android tient son cache DNS dans le
+service `dnsresolver`, qui n'en livre aucune entrée à un shell adb.
+
 La dernière ligne donne la durée de lecture des ports, de la liste des
-paquets et du trafic ; chaque commande adb a son délai, et un délai
-dépassé vaut un refus : le trafic n'est alors pas lu, et l'écran le dit
-sans s'arrêter.
+paquets, du trafic et des interfaces ; chaque commande adb a son délai, et
+un délai dépassé vaut un refus : le trafic ou les interfaces ne sont alors
+pas lus, et l'écran le dit sans s'arrêter. Sans `dumpsys connectivity`,
+la colonne DNS porte `?`.
 
 ## Banc d'essai mobile
 

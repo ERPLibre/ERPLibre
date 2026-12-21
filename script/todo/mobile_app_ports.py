@@ -31,8 +31,13 @@ inconnu.
 
 L'exposition d'un socket à l'écoute se lit à son adresse locale : toutes
 les adresses (`0.0.0.0`, `::`, `*`), la boucle locale seule (`127.0.0.0/8`,
-`::1`, et leur forme IPv4 dans IPv6), ou une adresse précise du téléphone.
-Seule la boucle locale reste hors du réseau.
+`::1`, et leur forme IPv4 dans IPv6), une adresse de lien local
+(`fe80::/10`, `169.254.0.0/16`), ou une autre adresse précise du
+téléphone. La boucle locale reste hors du réseau. Une adresse de lien
+local ne se joint que depuis le lien de l'interface qui la porte : elle
+n'est exposée que sur un lien partagé avec d'autres appareils (Wi-Fi,
+partage de connexion, Ethernet), pas sur celui d'un réseau mobile, dont
+l'autre bout est l'équipement de l'opérateur, ni d'un VPN.
 
 Le trafic vient de `dumpsys netstats --uid`, section `UID stats:` : sous
 « History since boot », une ligne `ident=[{type=…, …}] uid=N set=S tag=T`
@@ -44,16 +49,33 @@ compteurs à jour à chacun de ses relevés, pas en continu. Deux uid négatifs
 y portent le trafic des applis désinstallées (-4) et du partage de
 connexion (-5).
 
+Les interfaces viennent de NETWORK_ARGS : `ip -o addr`, une ligne par
+adresse, puis les routes `default` de toutes les tables, car Android range
+les routes de chaque réseau dans sa propre table et laisse la table
+principale vide. `dumpsys connectivity` y ajoute, pour chaque réseau
+qu'Android connaît, son transport (`Transports: WIFI`…) et ses serveurs DNS
+(`DnsAddresses: [ /a.b.c.d ]`, écrits sans la barre avant Android 10),
+dans les `lp{{InterfaceName: …}}` de ses NetworkAgentInfo, et le réseau
+par défaut (`Active default network: N`, celui dont le `network{N}`
+correspond). L'interface `lo` et les `dummy*` d'Android, qui ne portent
+aucun trafic, en sont écartées.
+
+Une adresse distante se classe en boucle locale, réseau local (un réseau
+d'une interface du téléphone, une plage privée de LOCAL_NETWORKS, ou une
+adresse de multidiffusion) ou Internet. Aucun nom d'hôte : TODO ne fait
+aucune requête DNS, et le service dnsresolver, qui tient le cache DNS
+d'Android, n'en livre aucune entrée à un shell adb.
+
 Le résumé par appli (`by_app`) réunit les sockets retenus sous leur
 propriétaire : un paquet (ou les paquets d'un uid partagé), un appId du
 système, ou un uid inconnu ; les sockets dont l'état n'a pas de nom
 (`unnamed_state`) se regroupent à part (`group_unnamed`), leurs ports
 réduits en plages (`port_ranges`).
 
-Les fonctions `parse_*`, `network_kind`, `exposure`, `owner`, `service`,
-`sort_key`, `by_app`, `traffic_by_app`, `group_unnamed` et `port_ranges`
-travaillent sur des chaînes et
-des Socket, sans I/O ; `read` passe par mobile_adb et son exécuteur
+Les fonctions `parse_*`, `network_kind`, `interface_kind`, `interfaces`,
+`local_networks`, `remote_kind`, `exposure`, `address_interface`,
+`exposed`, `owner`, `service`, `sort_key`, `by_app`, `traffic_by_app`,
+`group_unnamed` et `port_ranges` travaillent sur des chaînes et des Socket, sans I/O ; `read` passe par mobile_adb et son exécuteur
 injectable. Aucune phrase affichée : mobile_menu traduit.
 """
 
@@ -81,6 +103,14 @@ PROC_ARGS = [
 # stats) que `detail` y joint ; sans --full, seul l'historique depuis le
 # démarrage s'imprime.
 TRAFFIC_ARGS = ["shell", "dumpsys", "netstats", "--uid"]
+# Un seul argument, comme PROC_ARGS. Le code rendu est celui de la
+# dernière commande : read lit la sortie sans lui.
+NETWORK_ARGS = [
+    "shell",
+    "echo '## addr'; ip -o addr; echo '## route';"
+    " ip -4 route show table all; ip -6 route show table all",
+]
+CONNECTIVITY_ARGS = ["shell", "dumpsys", "connectivity"]
 PACKAGES_ARGS = (
     ["shell", "cmd", "package", "list", "packages", "-U"],
     ["shell", "pm", "list", "packages", "-U"],
@@ -170,6 +200,50 @@ NETWORKS = ("wifi", "mobile", "other")
 # mobile ; WIFI vaut 1.
 _MOBILE_TYPES = {0, 2, 3, 4, 5, 10, 11, 12, 14, 15}
 _WIFI_TYPE = 1
+#: Les genres d'interface, dans l'ordre d'affichage.
+INTERFACE_KINDS = ("wifi", "mobile", "vpn", "tethering", "ethernet", "other")
+# Le genre d'une interface d'après le début de son nom, la première règle
+# qui convient servant : le point d'accès (swlan, softap, ap) et le partage
+# par USB ou Bluetooth avant le Wi-Fi, dont ils reprennent parfois le nom.
+# Wi-Fi Direct (p2p-wlan0-0, p2p0) et Wi-Fi Aware (aware_data0, nan0) sont
+# du Wi-Fi : leur lien se partage avec les appareils d'en face.
+_INTERFACE_PREFIXES = (
+    (("swlan", "softap", "ap", "rndis", "usb", "ncm", "bt-pan"), "tethering"),
+    (("wlan", "wifi", "mlan", "p2p", "aware_data", "nan"), "wifi"),
+    (("rmnet", "r_rmnet", "rev_rmnet", "ccmni", "seth", "pdp"), "mobile"),
+    (("tun", "ppp", "ipsec", "wg"), "vpn"),
+    (("eth",), "ethernet"),
+)
+# Le transport d'un NetworkCapabilities ; VPN l'emporte sur le transport
+# sous-jacent qu'un VPN déclare parfois avec lui. Les noms se comparent
+# entiers : WIFI_AWARE (Wi-Fi Aware) a sa propre entrée.
+_TRANSPORT_KINDS = (
+    ("VPN", "vpn"),
+    ("CELLULAR", "mobile"),
+    ("WIFI", "wifi"),
+    ("WIFI_AWARE", "wifi"),
+    ("ETHERNET", "ethernet"),
+)
+#: Les genres d'interface dont le lien se partage avec d'autres appareils :
+#: une adresse de lien local y reste joignable par eux (exposed).
+SHARED_LINK_KINDS = ("wifi", "tethering", "ethernet")
+#: Les plages privées et de lien local : une adresse distante qui y tombe
+#: est sur le réseau local, même hors des réseaux des interfaces.
+LOCAL_NETWORKS = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+_RE_DEFAULT_NETWORK = re.compile(r"^\s*Active default network: (\S+)", re.M)
+_RE_NAI_NETWORK = re.compile(r"\bnetwork\{(\d+)\}")
+_RE_LP = re.compile(r"lp\{\{InterfaceName: (\S+)\s.*?DnsAddresses: \[([^\]]*)\]")
+_RE_TRANSPORTS = re.compile(r"Transports: ([A-Z_|]+)")
 _RE_IDENT = re.compile(
     r"^\s*ident=(.*?)\s+uid=(-?\d+)\s+set=(\S+)\s+tag=(0x[0-9a-fA-F]+)"
 )
@@ -218,7 +292,9 @@ class Releve:
     l'ordre de sort_key. `ports_s` et `packages_s` sont les durées des
     deux lectures, en secondes. `traffic` est ce que rend parse_netstats,
     None quand dumpsys netstats n'a pas pu se lire, et `traffic_s` la
-    durée de sa lecture."""
+    durée de sa lecture. `interfaces` est ce que rend `interfaces`, None
+    quand ip n'a listé aucune adresse ; `connectivity` ce que rend
+    parse_connectivity ; `network_s` la durée des deux lectures."""
 
     source: str = None
     sockets: list = dataclasses.field(default_factory=list)
@@ -229,6 +305,40 @@ class Releve:
     packages_s: float = 0.0
     traffic: dict = None
     traffic_s: float = 0.0
+    interfaces: list = None
+    # Entre guillemets : Connectivity est définie plus bas, et Python
+    # avant 3.14 évalue l'annotation à la définition de la classe.
+    connectivity: "Connectivity" = None
+    network_s: float = 0.0
+
+
+@dataclasses.dataclass
+class Connectivity:
+    """Ce que dumpsys connectivity dit des réseaux : `default` est
+    l'interface du réseau par défaut, None sans réseau par défaut ; `dns`
+    associe une interface à ses serveurs DNS, `kinds` à son genre
+    d'INTERFACE_KINDS d'après son transport."""
+
+    default: str = None
+    dns: dict = dataclasses.field(default_factory=dict)
+    kinds: dict = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass
+class Interface:
+    """Une interface réseau du téléphone. `kind` est un genre
+    d'INTERFACE_KINDS ; `addresses` liste ses adresses `a/longueur` telles
+    qu'ip les imprime ; `gateways` les passerelles de ses routes par
+    défaut, "" pour une route sans passerelle (sur le lien) ; `dns` ses
+    serveurs DNS, None quand dumpsys connectivity n'a pas pu se lire ;
+    `default` vrai pour l'interface du réseau par défaut d'Android."""
+
+    name: str
+    kind: str
+    addresses: list = dataclasses.field(default_factory=list)
+    gateways: list = dataclasses.field(default_factory=list)
+    dns: list = None
+    default: bool = False
 
 
 @dataclasses.dataclass
@@ -541,6 +651,159 @@ def parse_netstats(texte):
     return trafic
 
 
+def parse_ip(texte):
+    """({interface: [adresses `a/longueur`]}, {interface: [passerelles]})
+    lus dans la sortie de NETWORK_ARGS, None quand la section `## addr` ne
+    porte aucune adresse (ip absent ou refusé : `lo` en a toujours une).
+
+    Une route par défaut sans `via` vaut "" : elle passe sur le lien (un
+    VPN, un réseau mobile point à point). Les doublons sont écartés."""
+    adresses = {}
+    passerelles = {}
+    section = None
+    for ligne in (texte or "").splitlines():
+        marque = _RE_SECTION_PROC.match(ligne.strip())
+        if marque:
+            section = marque.group(1)
+            continue
+        mots = ligne.split()
+        if section == "addr" and len(mots) > 3 and mots[2] in ("inet", "inet6"):
+            liste = adresses.setdefault(mots[1], [])
+            if mots[3] not in liste:
+                liste.append(mots[3])
+        elif section == "route" and mots[:1] == ["default"] and "dev" in mots:
+            nom = mots[mots.index("dev") + 1 :][:1]
+            via = mots[mots.index("via") + 1 :][:1] if "via" in mots else [""]
+            if nom and via:
+                liste = passerelles.setdefault(nom[0], [])
+                if via[0] not in liste:
+                    liste.append(via[0])
+    if not adresses:
+        return None
+    return adresses, passerelles
+
+
+def _dns_address(texte):
+    """L'adresse d'un serveur DNS de LinkProperties (`/a.b.c.d`,
+    `nom/a.b.c.d` ou `a.b.c.d`), "" si elle ne se lit pas."""
+    adresse = texte.strip().rpartition("/")[2].split("%", 1)[0]
+    try:
+        return str(ipaddress.ip_address(adresse))
+    except ValueError:
+        return ""
+
+
+def parse_connectivity(texte):
+    """Connectivity lue dans la sortie de CONNECTIVITY_ARGS, None sans sa
+    ligne `Active default network:` (dumpsys refusé ou absent).
+
+    Seules les lignes NetworkAgentInfo comptent ; dans chacune, le premier
+    `lp{{InterfaceName: …}}` est celui du réseau, les suivants ceux de ses
+    liens empilés (le `v4-` du 464xlat), qui reprennent ses serveurs DNS."""
+    defaut = _RE_DEFAULT_NETWORK.search(texte or "")
+    if not defaut:
+        return None
+    connectivite = Connectivity()
+    for ligne in texte.splitlines():
+        if "NetworkAgentInfo" not in ligne:
+            continue
+        lp = _RE_LP.search(ligne)
+        if not lp:
+            continue
+        nom = lp.group(1)
+        serveurs = [a for a in map(_dns_address, lp.group(2).split(",")) if a]
+        liste = connectivite.dns.setdefault(nom, [])
+        liste.extend(a for a in serveurs if a not in liste)
+        transports = _RE_TRANSPORTS.search(ligne, lp.end())
+        if transports:
+            noms = transports.group(1).split("|")
+            for transport, genre in _TRANSPORT_KINDS:
+                if transport in noms:
+                    connectivite.kinds[nom] = genre
+                    break
+        reseau = _RE_NAI_NETWORK.search(ligne)
+        if reseau and reseau.group(1) == defaut.group(1):
+            connectivite.default = nom
+    return connectivite
+
+
+def interface_kind(nom):
+    """Le genre d'INTERFACE_KINDS d'une interface d'après son nom ; une
+    interface `v4-<nom>` du 464xlat a le genre de `<nom>`."""
+    nom = nom.removeprefix("v4-")
+    for prefixes, genre in _INTERFACE_PREFIXES:
+        if nom.startswith(prefixes):
+            return genre
+    return "other"
+
+
+def interfaces(adresses, passerelles, connectivite=None):
+    """[Interface] des sorties de parse_ip et de parse_connectivity : une
+    par interface qui porte une adresse ou une route par défaut, hors `lo`
+    et `dummy*` ; le réseau par défaut d'abord, puis par genre et par nom.
+    Le transport que donne dumpsys connectivity l'emporte sur le nom."""
+    noms = (set(adresses) | set(passerelles)) - {"lo"}
+    resultat = []
+    for nom in noms:
+        if nom.startswith("dummy"):
+            continue
+        genre = interface_kind(nom)
+        dns = None
+        defaut = False
+        if connectivite is not None:
+            genre = connectivite.kinds.get(nom, genre)
+            dns = list(connectivite.dns.get(nom, []))
+            defaut = nom == connectivite.default
+        resultat.append(
+            Interface(
+                nom,
+                genre,
+                list(adresses.get(nom, [])),
+                list(passerelles.get(nom, [])),
+                dns,
+                defaut,
+            )
+        )
+    return sorted(
+        resultat,
+        key=lambda i: (not i.default, INTERFACE_KINDS.index(i.kind), i.name),
+    )
+
+
+def local_networks(liste):
+    """Les réseaux des adresses des [Interface], hors boucle locale."""
+    reseaux = []
+    for interface in liste or ():
+        for adresse in interface.addresses:
+            try:
+                reseau = ipaddress.ip_interface(adresse).network
+            except ValueError:
+                continue
+            if not reseau.is_loopback and reseau not in reseaux:
+                reseaux.append(reseau)
+    return reseaux
+
+
+def remote_kind(adresse, reseaux=()):
+    """ "loopback", "local" ou "internet" pour une adresse distante sans
+    port ; "local" pour une adresse d'un des `reseaux`, d'une plage de
+    LOCAL_NETWORKS, de multidiffusion ou non spécifiée ; None pour une
+    adresse illisible. Une IPv4 dans IPv6 se classe comme IPv4."""
+    try:
+        ip = ipaddress.ip_address(adresse)
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return "loopback"
+    if ip.is_multicast or ip.is_unspecified:
+        return "local"
+    if any(ip in reseau for reseau in LOCAL_NETWORKS + tuple(reseaux)):
+        return "local"
+    return "internet"
+
+
 def keep(sockets):
     """Les sockets à l'écoute et les connexions établies."""
     return [s for s in sockets if s.state in KEPT_STATES]
@@ -554,7 +817,9 @@ def unnamed_state(socket):
 
 def exposure(adresse):
     """ "all" pour toutes les adresses, "loopback" pour la boucle locale,
-    "address" pour une adresse précise (ou illisible)."""
+    "link-local" pour une adresse de lien local (fe80::/10,
+    169.254.0.0/16), "address" pour une autre adresse précise (ou
+    illisible). Une IPv4 dans IPv6 se classe comme IPv4."""
     if adresse in ("*", ""):
         return "all"
     try:
@@ -567,12 +832,42 @@ def exposure(adresse):
         return "all"
     if ip.is_loopback:
         return "loopback"
+    if ip.is_link_local:
+        return "link-local"
     return "address"
 
 
-def exposed(socket):
-    """Vrai pour un socket à l'écoute hors de la boucle locale."""
-    return socket.listening and exposure(socket.address) != "loopback"
+def address_interface(adresse, liste):
+    """L'Interface de `liste` (Releve.interfaces) qui porte l'adresse
+    locale `adresse`, comparée sans longueur de préfixe ni `%interface`
+    (_normal) ; None quand aucune ne la porte ou que `liste` vaut None.
+    Une adresse de lien local que deux interfaces portent rend la
+    première."""
+    normale = _normal(adresse)
+    for interface in liste or ():
+        for texte in interface.addresses:
+            if _normal(texte.partition("/")[0]) == normale:
+                return interface
+    return None
+
+
+def exposed(socket, liste=None):
+    """Vrai pour un socket à l'écoute qu'une autre machine peut joindre :
+    sur toutes les adresses ou sur une adresse précise. Sur une adresse de
+    lien local, vrai seulement quand l'interface qui la porte
+    (address_interface dans `liste`, Releve.interfaces) partage son lien
+    avec d'autres appareils (SHARED_LINK_KINDS) : le lien local d'un
+    réseau mobile ou d'un VPN ne mène qu'à l'équipement d'en face, et
+    celui d'une interface inconnue ne compte pas."""
+    if not socket.listening:
+        return False
+    genre = exposure(socket.address)
+    if genre == "loopback":
+        return False
+    if genre == "link-local":
+        interface = address_interface(socket.address, liste)
+        return interface is not None and interface.kind in SHARED_LINK_KINDS
+    return True
 
 
 def owner(uid, paquets):
@@ -599,15 +894,30 @@ def service(socket):
     return SERVICES.get(port, "") if isinstance(port, int) else ""
 
 
-def sort_key(socket):
-    """Les sockets exposés d'abord, puis ceux de la boucle locale, puis les
-    connexions ; dans chaque groupe, par port puis par protocole."""
+def sort_key(socket, liste=None):
+    """Les sockets exposés d'abord (exposed, `liste` étant celle
+    d'exposed), puis les autres sockets à l'écoute, puis les connexions ;
+    dans chaque groupe, par port puis par protocole."""
     if socket.listening:
-        groupe = 0 if exposed(socket) else 1
+        groupe = 0 if exposed(socket, liste) else 1
     else:
         groupe = 2
     port = socket.port if isinstance(socket.port, int) else 1 << 17
     return (groupe, port, socket.proto, socket.address, socket.remote)
+
+
+def _normal(adresse):
+    """L'adresse sans suffixe `%interface`, écrite comme ipaddress
+    l'écrit, une IPv4 dans IPv6 (`::ffff:a.b.c.d`) ramenée à `a.b.c.d` ;
+    le texte sans le suffixe quand ce n'est pas une adresse."""
+    adresse = adresse.split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(adresse)
+    except ValueError:
+        return adresse
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ip)
 
 
 def remote_host(socket):
@@ -634,11 +944,12 @@ def _owner_key(uid, paquets):
     return (genre, uid), genre, nom
 
 
-def by_app(sockets, paquets, unnamed=()):
+def by_app(sockets, paquets, unnamed=(), interfaces=None):
     """[AppSummary] des sockets retenus et des sockets `unnamed` à l'état
     sans nom, un par propriétaire : le plus de ports exposés d'abord, puis
     le plus de ports à l'écoute, de connexions, d'hôtes distants et de
-    sockets sans nom d'état, le nom départageant les égalités."""
+    sockets sans nom d'état, le nom départageant les égalités.
+    `interfaces` est la liste d'exposed."""
     resumes = {}
     for socket in list(sockets) + list(unnamed):
         cle, genre, nom = _owner_key(socket.uid, paquets)
@@ -649,7 +960,7 @@ def by_app(sockets, paquets, unnamed=()):
             resume.uids.append(socket.uid)
         if socket.listening:
             resume.listening += 1
-            resume.exposed += 1 if exposed(socket) else 0
+            resume.exposed += 1 if exposed(socket, interfaces) else 0
         elif socket.state == ESTABLISHED:
             resume.established += 1
             resume.remotes.add(remote_host(socket))
@@ -755,9 +1066,10 @@ def _packages(serial, adb, run):
 
 def read(serial, adb="adb", run=None, horloge=None):
     """Un Releve de `serial` : ss, sinon netstat, sinon /proc/net, puis la
-    liste des paquets et le trafic quand une source a répondu ; ss et netstat ne
-    servent que s'ils listent au moins un socket, et ss jamais quand il dit
-    n'avoir pas accès à netlink (NETLINK_DENIED). Un appareil qui refuse
+    liste des paquets, le trafic, les interfaces et dumpsys connectivity
+    quand une source a répondu ; ss et netstat ne servent que s'ils listent
+    au moins un socket, et ss jamais quand il dit n'avoir pas accès à
+    netlink (NETLINK_DENIED). Un appareil qui refuse
     adb rend un relevé vide, sans source, et le message d'adb dans
     `error`. Chaque commande adb a le délai de mobile_adb.lancer ; un délai
     dépassé vaut un refus. `horloge` (défaut time.monotonic) sert les
@@ -801,4 +1113,19 @@ def read(serial, adb="adb", run=None, horloge=None):
     )
     releve.traffic = parse_netstats(sortie) if code == 0 else None
     releve.traffic_s = horloge() - debut
+    debut = horloge()
+    _code, sortie = mobile_adb.lancer(
+        adb, ["-s", serial] + NETWORK_ARGS, run=run, erreurs=False
+    )
+    reseau = parse_ip(sortie)
+    code, sortie = mobile_adb.lancer(
+        adb, ["-s", serial] + CONNECTIVITY_ARGS, run=run, erreurs=False
+    )
+    releve.connectivity = parse_connectivity(sortie) if code == 0 else None
+    if reseau is not None:
+        releve.interfaces = interfaces(*reseau, releve.connectivity)
+        # Un socket de lien local n'est exposé que selon son interface :
+        # l'ordre de sort_key se refait une fois les interfaces lues.
+        releve.sockets.sort(key=lambda s: sort_key(s, releve.interfaces))
+    releve.network_s = horloge() - debut
     return releve

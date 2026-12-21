@@ -30,15 +30,23 @@ Ce que ces tests gardent :
   écrit en nom ou en nombre, le débogage du VPN et les étiquettes écartés,
   regroupé par propriétaire avec ses sockets, applis désinstallées et
   partage de connexion compris ;
+- les interfaces : adresses et routes par défaut d'ip, `lo` et `dummy*`
+  écartés ; transport, DNS et réseau par défaut de dumpsys connectivity
+  sous ses formes d'Android 9, 11 et 12 ; le genre d'après le nom ;
+- les hôtes distants : boucle locale, réseau local (réseau d'une
+  interface, plage privée ou de lien local) ou Internet ;
 - la lecture : ss d'abord, netstat puis /proc/net en repli seulement, cmd
-  puis pm pour les paquets, puis le trafic, non lu sans arrêter l'entrée ;
+  puis pm pour les paquets, puis le trafic et les interfaces, chacun non
+  lu sans arrêter l'entrée ;
   un appareil non autorisé sans liste de paquets, la durée de chaque
   lecture ;
-- l'entrée : aucun appareil prêt, les tableaux, celui du trafic coupé et
+- l'entrée : aucun appareil prêt, les interfaces d'abord, le réseau de
+  chaque hôte distant et leur décompte, les tableaux, celui du trafic coupé et
   montré en entier par la lettre t, les avis que les sockets justifient, le
   français, l'entrée [19] du menu.
 """
 
+import ast
 import contextlib
 import io
 import sys
@@ -180,6 +188,66 @@ UID tag stats:
 """
 NETSTATS_REFUSE = "Permission Denial: can't dump netstats from pid=1, uid=2000\n"
 
+# La sortie de NETWORK_ARGS : `lo` et `dummy0` écartés, une adresse de
+# lien local que le tableau tait quand l'interface en a d'autres, des
+# routes par défaut avec et sans passerelle, une en double.
+IP = """## addr
+1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever
+3: dummy0    inet6 fe80::d/64 scope link \\       valid_lft forever preferred_lft forever
+9: rmnet_data0    inet 198.51.100.66/30 scope global rmnet_data0\\       valid_lft forever preferred_lft forever
+26: wlan0    inet 192.0.2.10/24 brd 192.0.2.255 scope global wlan0\\       valid_lft forever preferred_lft forever
+26: wlan0    inet6 2001:db8:1::10/64 scope global dynamic noprefixroute \\       valid_lft 7000sec preferred_lft 3000sec
+26: wlan0    inet6 fe80::10/64 scope link \\       valid_lft forever preferred_lft forever
+40: tun0    inet 198.51.100.200/32 scope global tun0\\       valid_lft forever preferred_lft forever
+## route
+default dev dummy0 table 1003 proto static scope link
+default via 192.0.2.1 dev wlan0 table 1026 proto static
+default via 198.51.100.65 dev rmnet_data0 table 1009 proto static
+default dev tun0 table 1040 proto static scope link
+default via fe80::1 dev wlan0 table 1026 proto ra metric 1024 expires 1799sec hoplimit 64 pref medium
+default via fe80::1 dev wlan0 table 1026 proto ra metric 1024 expires 1799sec hoplimit 64 pref medium
+"""
+
+# Des sockets liés à une adresse précise : deux d'un uid du système sur
+# l'adresse de lien local du réseau mobile, un d'une appli sur celle du
+# Wi-Fi, un sur l'adresse globale du Wi-Fi ; IP_LIEN donne au réseau
+# mobile cette adresse de lien local.
+SS_LIEN = SS + (
+    "udp   UNCONN    0      0      [fe80::db8]:42001      *:*"
+    "     uid:1000 ino:40031 sk:31 <->\n"
+    "udp   UNCONN    0      0      [fe80::db8]:42002      *:*"
+    "     uid:1000 ino:40032 sk:32 <->\n"
+    "udp   UNCONN    0      0       [fe80::10]:6000       *:*"
+    "     uid:10123 ino:40030 sk:30 <->\n"
+    "tcp   LISTEN    0      50      192.0.2.10:8443       0.0.0.0:*"
+    "     uid:10077 ino:40033 sk:33 <->\n"
+)
+IP_LIEN = IP.replace(
+    "## route",
+    "9: rmnet_data0    inet6 fe80::db8/64 scope link \\       valid_lft forever"
+    " preferred_lft forever\n## route",
+)
+
+# La sortie de CONNECTIVITY_ARGS : NetworkAgentInfo d'Android 11 (ni{…}
+# d'abord, DNS précédés de la barre), d'avant Android 10 (DNS sans barre)
+# et d'Android 12 et suivants (network{…} d'abord) ; un lien empilé v4-
+# du 464xlat sur le réseau mobile.
+CONNECTIVITY = """NetworkProviders for: WifiNetworkFactory TelephonyNetworkFactory[0]
+
+Active default network: 100
+
+Current Networks:
+  NetworkAgentInfo{ ni{[type: WIFI[], state: CONNECTED/CONNECTED, reason: (unspecified), extra: (none)]}  network{100}  nethandle{432902426637}  lp{{InterfaceName: wlan0 LinkAddresses: [ fe80::10/64,192.0.2.10/24,2001:db8:1::10/64 ] DnsAddresses: [ /192.0.2.1,/2001:db8:1::1 ] Domains: null MTU: 0 TcpBufferSizes: 524288,1048576 Routes: [ 0.0.0.0/0 -> 192.0.2.1 wlan0 mtu 0 ]}}  nc{[ Transports: WIFI Capabilities: NOT_METERED&INTERNET&VALIDATED]}  Score{60}  everValidated{true}}
+    Requests: REQUEST:1 LISTEN:20 BACKGROUND_REQUEST:0 total:21
+  NetworkAgentInfo{ ni{[type: MOBILE[LTE], state: CONNECTED/CONNECTED]}  network{101}  nethandle{437197393933}  lp{{InterfaceName: rmnet_data0 LinkAddresses: [ 198.51.100.66/30 ] DnsAddresses: [198.51.100.53,] Domains: null MTU: 1500 Routes: [ 0.0.0.0/0 -> 198.51.100.65 rmnet_data0 ] Stacked: [[{InterfaceName: v4-rmnet_data0 LinkAddresses: [ 192.0.2.4/32 ] DnsAddresses: [ ] Domains: null MTU: 0 Routes: [ ]}] ]}}  nc{[ Transports: CELLULAR Capabilities: INTERNET&NOT_RESTRICTED]}  Score{50}}
+  NetworkAgentInfo{network{102}  handle{441492361229}  ni{VPN CONNECTED extra: }  Score(50 ; Policies : IS_VPN)  lp{{InterfaceName: tun0 LinkAddresses: [ 198.51.100.200/32 ] DnsAddresses: [ ] Domains: null MTU: 1400 Routes: [ 0.0.0.0/0 -> 0.0.0.0 tun0 ]}}  nc{[ Transports: VPN Capabilities: INTERNET&NOT_VPN_EXCLUDED]}}
+
+Network Requests:
+  uid/pid:1000/1500 asUid: 1000 activeRequest: null callbackRequest: 1 [NetworkRequest [ REQUEST id=1, [ Capabilities: INTERNET] ]]
+"""
+CONNECTIVITY_REFUSE = "Can't find service: connectivity\n"
+
 # Des sockets que netstat écrit UNKNOWN : un code d'état hors de sa table.
 INCONNUS = """tcp        0      0 0.0.0.0:50002           0.0.0.0:*               UNKNOWN     1001       40011       -
 tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -
@@ -233,6 +301,10 @@ CLE_PROC = cle(SERIE, ports.PROC_ARGS)
 CLE_CMD = cle(SERIE, ports.PACKAGES_ARGS[0])
 CLE_PM = cle(SERIE, ports.PACKAGES_ARGS[1])
 CLE_TRAFIC = cle(SERIE, ports.TRAFFIC_ARGS)
+CLE_RESEAU = cle(SERIE, ports.NETWORK_ARGS)
+CLE_CONNECTIVITE = cle(SERIE, ports.CONNECTIVITY_ARGS)
+# Les interfaces et dumpsys connectivity, lus après le trafic.
+RESEAU = {CLE_RESEAU: (0, IP), CLE_CONNECTIVITE: (0, CONNECTIVITY)}
 
 
 class LesAdresses(unittest.TestCase):
@@ -265,6 +337,27 @@ class LesAdresses(unittest.TestCase):
             ("::ffff:127.0.0.1", 8081),
             ports.decode_proc_address("0000000000000000FFFF00000100007F:1F91"),
         )
+
+
+class LeModule(unittest.TestCase):
+    def test_annotations_name_only_classes_defined_above(self):
+        # Python avant 3.14 évalue une annotation de champ à la définition
+        # de la classe : une classe du module nommée sans guillemets doit
+        # être définie plus haut, sinon l'import lève NameError.
+        arbre = ast.parse(Path(ports.__file__).read_text(encoding="utf-8"))
+        classes = {n.name for n in arbre.body if isinstance(n, ast.ClassDef)}
+        vues = set()
+        for noeud in arbre.body:
+            if not isinstance(noeud, ast.ClassDef):
+                continue
+            for champ in noeud.body:
+                if isinstance(champ, ast.AnnAssign) and isinstance(
+                    champ.annotation, ast.Name
+                ):
+                    nom = champ.annotation.id
+                    with self.subTest(classe=noeud.name, annotation=nom):
+                        self.assertTrue(nom not in classes or nom in vues)
+            vues.add(noeud.name)
 
 
 class Ss(unittest.TestCase):
@@ -409,11 +502,66 @@ class LExposition(unittest.TestCase):
             ("::1", "loopback"),
             ("::ffff:127.0.0.1", "loopback"),
             ("192.0.2.10", "address"),
-            ("fe80::1", "address"),
+            ("2001:db8::10", "address"),
+            ("fe80::1", "link-local"),
+            ("169.254.3.1", "link-local"),
+            ("::ffff:169.254.3.1", "link-local"),
             ("illisible", "address"),
         ):
             with self.subTest(adresse=adresse):
                 self.assertEqual(attendu, ports.exposure(adresse))
+
+    def test_link_local_exposed_on_a_shared_link_only(self):
+        liste = [
+            ports.Interface("wlan0", "wifi", ["192.0.2.10/24", "fe80::10/64"]),
+            ports.Interface("rmnet_data0", "mobile", ["fe80::db8/64"]),
+            ports.Interface("tun0", "vpn", ["fe80::db9/64"]),
+            ports.Interface("rndis0", "tethering", ["169.254.3.1/16"]),
+            ports.Interface(
+                "p2p-wlan0-0", ports.interface_kind("p2p-wlan0-0"), ["fe80::5/64"]
+            ),
+            ports.Interface(
+                "aware_data0", ports.interface_kind("aware_data0"), ["fe80::6/64"]
+            ),
+        ]
+
+        def ecoute(adresse, port=4000, etat=ports.UNCONN):
+            return ports.Socket("udp", adresse, port, etat)
+
+        for adresse, interface, attendu in (
+            ("fe80::10", "wlan0", True),
+            ("FE80::DB8", "rmnet_data0", False),
+            ("fe80::db9", "tun0", False),
+            ("169.254.3.1", "rndis0", True),
+            ("::ffff:169.254.3.1", "rndis0", True),
+            # Wi-Fi Direct et Wi-Fi Aware partagent leur lien.
+            ("fe80::5", "p2p-wlan0-0", True),
+            ("fe80::6", "aware_data0", True),
+            ("fe80::dba", None, False),
+            ("192.0.2.10", "wlan0", True),
+            ("0.0.0.0", None, True),
+            ("127.0.0.1", None, False),
+        ):
+            with self.subTest(adresse=adresse):
+                trouvee = ports.address_interface(adresse, liste)
+                self.assertEqual(interface, trouvee and trouvee.name)
+                self.assertEqual(attendu, ports.exposed(ecoute(adresse), liste))
+        # Sans les interfaces, le lien local ne compte pas ; une connexion
+        # n'est jamais exposée.
+        self.assertIsNone(ports.address_interface("fe80::10", None))
+        self.assertFalse(ports.exposed(ecoute("fe80::10")))
+        self.assertFalse(
+            ports.exposed(ecoute("fe80::10", etat=ports.ESTABLISHED), liste)
+        )
+        # sort_key et by_app suivent les interfaces reçues.
+        mobile, wifi = ecoute("fe80::db8", 4001), ecoute("fe80::10", 4002)
+        self.assertEqual(
+            [wifi, mobile],
+            sorted([mobile, wifi], key=lambda s: ports.sort_key(s, liste)),
+        )
+        resume = ports.by_app([mobile, wifi], {}, interfaces=liste)[0]
+        self.assertEqual((2, 1), (resume.listening, resume.exposed))
+        self.assertEqual(0, ports.by_app([mobile, wifi], {})[0].exposed)
 
     def test_service_and_order(self):
         sockets = ports.keep(ports.parse_ss(SS))
@@ -618,13 +766,132 @@ class LeTrafic(unittest.TestCase):
         self.assertEqual([], ports.traffic_by_app(None, {}))
 
 
+class LesInterfaces(unittest.TestCase):
+    def test_addresses_and_default_routes(self):
+        adresses, passerelles = ports.parse_ip(IP)
+        self.assertEqual(
+            ["192.0.2.10/24", "2001:db8:1::10/64", "fe80::10/64"], adresses["wlan0"]
+        )
+        self.assertEqual(["127.0.0.1/8", "::1/128"], adresses["lo"])
+        self.assertEqual(["192.0.2.1", "fe80::1"], passerelles["wlan0"])
+        self.assertEqual([""], passerelles["tun0"])
+        self.assertEqual(["198.51.100.65"], passerelles["rmnet_data0"])
+        # ip absent : la section existe sans aucune adresse.
+        self.assertIsNone(ports.parse_ip("## addr\n## route\n"))
+        self.assertIsNone(ports.parse_ip("error: device offline\n"))
+
+    def test_connectivity_dns_transport_and_default(self):
+        connectivite = ports.parse_connectivity(CONNECTIVITY)
+        self.assertEqual("wlan0", connectivite.default)
+        self.assertEqual(
+            {
+                "wlan0": ["192.0.2.1", "2001:db8:1::1"],
+                "rmnet_data0": ["198.51.100.53"],
+                "tun0": [],
+            },
+            connectivite.dns,
+        )
+        self.assertEqual(
+            {"wlan0": "wifi", "rmnet_data0": "mobile", "tun0": "vpn"},
+            connectivite.kinds,
+        )
+        # WIFI_AWARE se compare entier, distinct de WIFI.
+        aware = (
+            "Active default network: none\n\nCurrent Networks:\n"
+            "  NetworkAgentInfo{ network{103}  lp{{InterfaceName: aware_data1"
+            " LinkAddresses: [ fe80::7/64 ] DnsAddresses: [ ] Routes: [ ]}}"
+            "  nc{[ Transports: WIFI_AWARE Capabilities: NOT_METERED]}}\n"
+        )
+        self.assertEqual(
+            {"aware_data1": "wifi"}, ports.parse_connectivity(aware).kinds
+        )
+        sans_reseau = "Active default network: none\n\nCurrent Networks:\n"
+        self.assertIsNone(ports.parse_connectivity(sans_reseau).default)
+        self.assertEqual({}, ports.parse_connectivity(sans_reseau).dns)
+        self.assertIsNone(ports.parse_connectivity(CONNECTIVITY_REFUSE))
+
+    def test_interfaces_default_first_lo_and_dummy_left_out(self):
+        liste = ports.interfaces(
+            *ports.parse_ip(IP), ports.parse_connectivity(CONNECTIVITY)
+        )
+        self.assertEqual(
+            [
+                ("wlan0", "wifi", True),
+                ("rmnet_data0", "mobile", False),
+                ("tun0", "vpn", False),
+            ],
+            [(i.name, i.kind, i.default) for i in liste],
+        )
+        self.assertEqual(["192.0.2.1", "2001:db8:1::1"], liste[0].dns)
+        sans = ports.interfaces(*ports.parse_ip(IP))
+        self.assertEqual(["wlan0", "rmnet_data0", "tun0"], [i.name for i in sans])
+        self.assertEqual({False}, {i.default for i in sans})
+        self.assertEqual({None}, {i.dns for i in sans})
+        # Le transport l'emporte sur le nom.
+        connectivite = ports.Connectivity(kinds={"ccinet0": "mobile"})
+        autre = ports.interfaces({"ccinet0": ["192.0.2.20/24"]}, {})
+        self.assertEqual("other", autre[0].kind)
+        lu = ports.interfaces({"ccinet0": ["192.0.2.20/24"]}, {}, connectivite)
+        self.assertEqual("mobile", lu[0].kind)
+
+    def test_interface_kind_by_name(self):
+        for nom, genre in (
+            ("wlan0", "wifi"),
+            ("swlan0", "tethering"),
+            ("ap0", "tethering"),
+            ("rndis0", "tethering"),
+            ("rmnet_data7", "mobile"),
+            ("ccmni0", "mobile"),
+            ("v4-rmnet_data0", "mobile"),
+            ("tun0", "vpn"),
+            ("eth0", "ethernet"),
+            ("p2p0", "wifi"),
+            ("p2p-wlan0-0", "wifi"),
+            ("aware_data0", "wifi"),
+            ("nan0", "wifi"),
+            ("ifb0", "other"),
+        ):
+            with self.subTest(nom=nom):
+                self.assertEqual(genre, ports.interface_kind(nom))
+
+    def test_remote_hosts_classified(self):
+        reseaux = ports.local_networks(ports.interfaces(*ports.parse_ip(IP)))
+        self.assertIn(ports.ipaddress.ip_network("192.0.2.0/24"), reseaux)
+        self.assertNotIn(ports.ipaddress.ip_network("127.0.0.0/8"), reseaux)
+        for adresse, genre in (
+            ("127.0.0.1", "loopback"),
+            ("::1", "loopback"),
+            ("::ffff:127.0.0.1", "loopback"),
+            ("192.0.2.1", "local"),
+            ("::ffff:192.0.2.1", "local"),
+            ("2001:db8:1::99", "local"),
+            ("fe80::99", "local"),
+            ("ff02::fb", "local"),
+            ("198.51.100.7", "internet"),
+            ("2001:db8:2::7", "internet"),
+            ("*", None),
+        ):
+            with self.subTest(adresse=adresse):
+                self.assertEqual(genre, ports.remote_kind(adresse, reseaux))
+        # Sans les réseaux des interfaces, seule une plage privée est locale.
+        self.assertEqual("internet", ports.remote_kind("192.0.2.1"))
+        self.assertEqual("local", ports.remote_kind("fe80::99"))
+
+
 class LaLecture(unittest.TestCase):
     def test_ss_first(self):
         run = FauxRun(
-            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual([CLE_SS, CLE_CMD, CLE_TRAFIC], run.commandes())
+        self.assertEqual(
+            [CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE], run.commandes()
+        )
         self.assertEqual("ss", releve.source)
         self.assertEqual(6, len(releve.sockets))
         self.assertEqual(["com.exemple.notes"], releve.packages[10123])
@@ -636,6 +903,7 @@ class LaLecture(unittest.TestCase):
                 CLE_NETSTAT: (0, NETSTAT),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         self.assertEqual("netstat", ports.read(SERIE, adb=ADB, run=run).source)
@@ -647,11 +915,21 @@ class LaLecture(unittest.TestCase):
                 CLE_PROC: (1, PROC),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
         self.assertEqual(
-            [CLE_SS, CLE_NETSTAT, CLE_PROC, CLE_CMD, CLE_TRAFIC], run.commandes()
+            [
+                CLE_SS,
+                CLE_NETSTAT,
+                CLE_PROC,
+                CLE_CMD,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+            ],
+            run.commandes(),
         )
         self.assertEqual("proc", releve.source)
         self.assertEqual(6, len(releve.sockets))
@@ -670,10 +948,14 @@ class LaLecture(unittest.TestCase):
                 CLE_NETSTAT: (0, NETSTAT),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual([CLE_SS, CLE_NETSTAT, CLE_CMD, CLE_TRAFIC], run.commandes())
+        self.assertEqual(
+            [CLE_SS, CLE_NETSTAT, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE],
+            run.commandes(),
+        )
         self.assertEqual("netstat", releve.source)
         self.assertTrue(all(s.uid is not None for s in releve.sockets))
 
@@ -684,6 +966,7 @@ class LaLecture(unittest.TestCase):
                 CLE_NETSTAT: (0, NETSTAT + INCONNUS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
@@ -695,19 +978,29 @@ class LaLecture(unittest.TestCase):
         )
         self.assertNotIn(50001, [s.port for s in releve.sockets])
         run = FauxRun(
-            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
         )
         self.assertEqual([], ports.read(SERIE, adb=ADB, run=run).unnamed)
 
     def test_each_read_is_timed(self):
         run = FauxRun(
-            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
         )
-        horloge = iter([10.0, 11.5, 12.0, 12.25, 13.0, 13.75]).__next__
+        horloge = iter([10.0, 11.5, 12.0, 12.25, 13.0, 13.75, 14.0, 14.5]).__next__
         releve = ports.read(SERIE, adb=ADB, run=run, horloge=horloge)
         self.assertEqual(
-            (1.5, 0.25, 0.75),
-            (releve.ports_s, releve.packages_s, releve.traffic_s),
+            (1.5, 0.25, 0.75, 0.5),
+            (releve.ports_s, releve.packages_s, releve.traffic_s, releve.network_s),
         )
         run = FauxRun(
             {
@@ -738,6 +1031,7 @@ class LaLecture(unittest.TestCase):
                 CLE_PROC: (0, "## tcp\n" + _TCP + "\n"),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
@@ -746,19 +1040,93 @@ class LaLecture(unittest.TestCase):
 
     def test_traffic_after_the_packages_and_unread_on_refusal(self):
         run = FauxRun(
-            {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: (0, NETSTATS)}
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
         self.assertEqual(1048576 + 1000 + 3000, releve.traffic[10123][("wifi", "rx")])
         for reponse in ((0, NETSTATS_REFUSE), (124, "timeout"), (1, "", "Error\n")):
             with self.subTest(reponse=reponse):
                 run = FauxRun(
-                    {CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS), CLE_TRAFIC: reponse}
+                    {
+                        CLE_SS: (0, SS),
+                        CLE_CMD: (0, PAQUETS),
+                        CLE_TRAFIC: reponse,
+                        **RESEAU,
+                    }
                 )
                 releve = ports.read(SERIE, adb=ADB, run=run)
                 self.assertIsNone(releve.traffic)
                 self.assertEqual("ss", releve.source)
                 self.assertEqual(6, len(releve.sockets))
+
+    def test_interfaces_after_the_traffic_and_unread_on_refusal(self):
+        run = FauxRun(
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual(
+            [CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE], run.commandes()
+        )
+        self.assertEqual("wlan0", releve.connectivity.default)
+        self.assertEqual(
+            ["wlan0", "rmnet_data0", "tun0"], [i.name for i in releve.interfaces]
+        )
+        for reseau, connectivite in (
+            ((124, "timeout"), (124, "timeout")),
+            ((1, "", "error: closed\n"), (0, CONNECTIVITY_REFUSE)),
+            ((0, IP), (1, "", "Error\n")),
+        ):
+            with self.subTest(reseau=reseau, connectivite=connectivite):
+                run = FauxRun(
+                    {
+                        CLE_SS: (0, SS),
+                        CLE_CMD: (0, PAQUETS),
+                        CLE_TRAFIC: (0, NETSTATS),
+                        CLE_RESEAU: reseau,
+                        CLE_CONNECTIVITE: connectivite,
+                    }
+                )
+                releve = ports.read(SERIE, adb=ADB, run=run)
+                self.assertIsNone(releve.connectivity)
+                self.assertEqual(reseau[0] == 0, releve.interfaces is not None)
+                self.assertEqual(6, len(releve.sockets))
+                self.assertIsNotNone(releve.traffic)
+
+    def test_link_local_sorted_once_the_interfaces_are_read(self):
+        # fe80::10 (6000) est au Wi-Fi : exposé, il passe avant 7070 ; le
+        # lien local du réseau mobile (42001, 42002) reste après la boucle
+        # locale, comme quand ip ne répond pas.
+        for reseau, attendus in (
+            ((0, IP_LIEN), [5353, 5555, 6000, 7070, 8443, 8080, 9000, 42001, 42002]),
+            (
+                (124, "timeout"),
+                [5353, 5555, 7070, 8443, 6000, 8080, 9000, 42001, 42002],
+            ),
+        ):
+            with self.subTest(reseau=reseau[0]):
+                run = FauxRun(
+                    {
+                        CLE_SS: (0, SS_LIEN),
+                        CLE_CMD: (0, PAQUETS),
+                        CLE_TRAFIC: (0, NETSTATS),
+                        **RESEAU,
+                        CLE_RESEAU: reseau,
+                    }
+                )
+                releve = ports.read(SERIE, adb=ADB, run=run)
+                self.assertEqual(
+                    attendus, [s.port for s in releve.sockets if s.listening]
+                )
 
     def test_pm_when_cmd_lists_nothing(self):
         run = FauxRun(
@@ -767,10 +1135,14 @@ class LaLecture(unittest.TestCase):
                 CLE_CMD: (255, "", "cmd: Can't find service: package\n"),
                 CLE_PM: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         releve = ports.read(SERIE, adb=ADB, run=run)
-        self.assertEqual([CLE_SS, CLE_CMD, CLE_PM, CLE_TRAFIC], run.commandes())
+        self.assertEqual(
+            [CLE_SS, CLE_CMD, CLE_PM, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE],
+            run.commandes(),
+        )
         self.assertIn(10077, releve.packages)
 
     def test_unauthorized_device_reads_nothing(self):
@@ -823,11 +1195,24 @@ class LEntree(Base):
                 CLE_SS: (0, SS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         sortie, run, rendu = self.jouer(["", "x", "0"], run)
         self.assertEqual(
-            ["devices -l", CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_SS, CLE_CMD, CLE_TRAFIC],
+            [
+                "devices -l",
+                CLE_SS,
+                CLE_CMD,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+                CLE_SS,
+                CLE_CMD,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+            ],
             run.commandes(),
         )
         self.assertEqual("ss", rendu.source)
@@ -854,8 +1239,8 @@ class LEntree(Base):
         self.assertIn("Established connections:", sortie)
         self.assertRegex(
             sortie,
-            r"\[::ffff:192\.0\.2\.10\]:41000\s+\[::ffff:198\.51\.100\.7\]:443\s+HTTPS"
-            r"\s+10123\s+com\.exemple\.notes",
+            r"\[::ffff:192\.0\.2\.10\]:41000\s+\[::ffff:198\.51\.100\.7\]:443"
+            r"\s+Internet\s+HTTPS\s+10123\s+com\.exemple\.notes",
         )
         self.assertIn("5 listening, 3 exposed to the network, 1 established.", sortie)
         self.assertIn("⚠ Exposed: other machines", sortie)
@@ -863,6 +1248,7 @@ class LEntree(Base):
         self.assertIn("adb over TCP listens on port 5555", sortie)
         # 5555 est à shell (2000) ; seul 7070, à root, est signalé.
         self.assertIn("should not expose listening sockets. Here: 7070.", sortie)
+        self.assertNotIn("Link-local", sortie)
         self.assertIn("Read with ss -tuanpe.", sortie)
         self.assertIn("Unknown choice: x", sortie)
         self.assertNotIn("package list could not be read", sortie)
@@ -875,6 +1261,7 @@ class LEntree(Base):
                 CLE_CMD: (1, "", "Error\n"),
                 CLE_PM: (1, "", "Error\n"),
                 CLE_TRAFIC: (1, "", "Error\n"),
+                **RESEAU,
             }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
@@ -897,21 +1284,31 @@ class LEntree(Base):
                 CLE_NETSTAT: (0, NETSTAT + INCONNUS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         sortie, run, rendu = self.jouer(["u", "0"], run)
         self.assertEqual("netstat", rendu.source)
         # u montre le relevé affiché : ni ss, ni netstat, ni paquets relus.
         self.assertEqual(
-            ["devices -l", CLE_SS, CLE_NETSTAT, CLE_CMD, CLE_TRAFIC], run.commandes()
+            [
+                "devices -l",
+                CLE_SS,
+                CLE_NETSTAT,
+                CLE_CMD,
+                CLE_TRAFIC,
+                CLE_RESEAU,
+                CLE_CONNECTIVITE,
+            ],
+            run.commandes(),
         )
         self.assertIn(
-            "7 socket(s) in a state the phone does not name are left out of "
-            "the tables (u lists them).",
+            "7 socket(s) in a state the phone does not name: counted by app,"
+            " left out of the port tables (u lists them).",
             sortie,
         )
         avant, _, tableau = sortie.partition(
-            "Sockets in a state the phone does not name, left out of the tables:"
+            "Sockets in a state the phone does not name, left out of the port tables:"
         )
         self.assertNotIn("50001", avant)
         # Le tableau par appli les compte par propriétaire, en dernière
@@ -944,6 +1341,7 @@ class LEntree(Base):
                         CLE_NETSTAT: (0, netstat),
                         CLE_CMD: (0, PAQUETS),
                         CLE_TRAFIC: (0, NETSTATS),
+                        **RESEAU,
                     }
                 )
                 with (
@@ -964,6 +1362,7 @@ class LEntree(Base):
                 CLE_SS: (0, SS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
@@ -982,7 +1381,8 @@ class LEntree(Base):
         self.assertRegex(
             sortie,
             r"⏱ Read on the phone in \d+\.\d s for the ports, \d+\.\d s for the"
-            r" packages and \d+\.\d s for the traffic\.",
+            r" packages, \d+\.\d s for the traffic and \d+\.\d s for the"
+            r" interfaces\.",
         )
 
     def test_traffic_between_the_summary_and_the_ports(self):
@@ -992,6 +1392,7 @@ class LEntree(Base):
                 CLE_SS: (0, SS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
@@ -1035,6 +1436,7 @@ class LEntree(Base):
                 CLE_SS: (0, SS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         with (
@@ -1051,7 +1453,10 @@ class LEntree(Base):
             saisie.call_args_list[0][0][0],
         )
         # t montre le relevé affiché : ni ports, ni paquets, ni trafic relus.
-        self.assertEqual(["devices -l", CLE_SS, CLE_CMD, CLE_TRAFIC], run.commandes())
+        self.assertEqual(
+            ["devices -l", CLE_SS, CLE_CMD, CLE_TRAFIC, CLE_RESEAU, CLE_CONNECTIVITE],
+            run.commandes(),
+        )
         avant, _, tout = sortie.partition(
             "3 more owner(s) with traffic: t lists them all."
         )
@@ -1072,6 +1477,7 @@ class LEntree(Base):
                 CLE_SS: (0, SS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, vide),
+                **RESEAU,
             }
         )
         sortie, _run, _rendu = self.jouer(["t", "0"], run)
@@ -1081,6 +1487,207 @@ class LEntree(Base):
         self.assertNotIn("Traffic by app", sortie)
         self.assertNotIn("No traffic reading", sortie)
         self.assertIn("Unknown choice: t", sortie)
+
+    def test_interfaces_first_and_remote_networks(self):
+        # Trois connexions de plus : vers la passerelle du Wi-Fi, vers la
+        # boucle locale, et une deuxième vers le même hôte d'Internet.
+        ss = SS + (
+            "tcp   ESTAB     0      0        192.0.2.10:41010        192.0.2.1:8069"
+            "  uid:10123 ino:40020 sk:20 <->\n"
+            "tcp   ESTAB     0      0         127.0.0.1:41020        127.0.0.1:8080"
+            "  uid:10200 ino:40021 sk:21 <->\n"
+            "tcp   ESTAB     0      0        192.0.2.10:41030     198.51.100.7:443"
+            "   uid:10077 ino:40022 sk:22 <->\n"
+        )
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, ss),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        interfaces = sortie.index("🌐 Network interfaces of the phone:")
+        self.assertLess(interfaces, sortie.index("By app, the most exposed first:"))
+        lignes = sortie[interfaces:].splitlines()
+        self.assertRegex(
+            lignes[1], r"Interface\s+Network\s+Default route\s+DNS\s+Addresses$"
+        )
+        # L'adresse de lien local se tait quand l'interface en a d'autres.
+        self.assertRegex(
+            lignes[2],
+            r"wlan0\s+Wi-Fi \(default\)\s+192\.0\.2\.1, fe80::1\s+"
+            r"192\.0\.2\.1, 2001:db8:1::1\s+192\.0\.2\.10/24, 2001:db8:1::10/64$",
+        )
+        self.assertRegex(
+            lignes[3],
+            r"rmnet_data0\s+Mobile\s+198\.51\.100\.65\s+198\.51\.100\.53\s+"
+            r"198\.51\.100\.66/30$",
+        )
+        self.assertRegex(lignes[4], r"tun0\s+VPN\s+on link\s+–\s+198\.51\.100\.200/32$")
+        self.assertRegex(
+            sortie,
+            r"192\.0\.2\.10:41010\s+192\.0\.2\.1:8069\s+local network\s+Odoo\s+",
+        )
+        self.assertRegex(
+            sortie, r"127\.0\.0\.1:41020\s+127\.0\.0\.1:8080\s+loopback\s+HTTP alt"
+        )
+        self.assertRegex(
+            sortie, r"192\.0\.2\.10:41030\s+198\.51\.100\.7:443\s+Internet"
+        )
+        # Deux connexions vers 198.51.100.7 : un seul hôte.
+        self.assertIn(
+            "Remote hosts: 1 on the Internet, 1 on the local network, 1 on the"
+            " loopback.",
+            sortie,
+        )
+        self.assertNotIn("No interface reading", sortie)
+        self.assertNotIn("dumpsys connectivity could not be read", sortie)
+
+    def test_link_local_named_by_its_interface(self):
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS_LIEN),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+                CLE_RESEAU: (0, IP_LIEN),
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertRegex(
+            sortie,
+            r"\[fe80::db8\]:42001\s+link-local · mobile data \(rmnet_data0\)"
+            r"\s+–\s+1000\s+system",
+        )
+        self.assertRegex(sortie, r"\[fe80::10\]:6000\s+link-local · Wi-Fi \(wlan0\)")
+        self.assertRegex(
+            sortie, r"192\.0\.2\.10:8443\s+network: one address · Wi-Fi \(wlan0\)"
+        )
+        self.assertRegex(sortie, r"0\.0\.0\.0:5353\s+network: every address\s+mDNS")
+        # Exposés : 5353, 5555, 7070, 6000 au Wi-Fi et 8443 ; le
+        # lien local du réseau mobile ne l'est pas, ni pour l'avis contre
+        # root et system, ni au tableau par appli.
+        self.assertIn("9 listening, 5 exposed to the network, 1 established.", sortie)
+        self.assertIn("should not expose listening sockets. Here: 7070.", sortie)
+        self.assertRegex(sortie, r"system \(system\)\s+1000\s+2\s+0\s")
+        self.assertIn(
+            "\n  Link-local on mobile data or a VPN: reachable only from the other"
+            " end of that link,",
+            sortie,
+        )
+        self.assertNotIn("does not identify", sortie)
+        self.assertIn(
+            "\n  System sockets on the link-local address of mobile data: 42001,"
+            " 42002 (operator: VoLTE/IMS calls, probably).",
+            sortie,
+        )
+        todo_i18n._current_lang = "fr"
+        run.appels.clear()
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertIn("lien local · données mobiles (rmnet_data0)", sortie)
+        self.assertIn("réseau : une adresse · Wi-Fi (wlan0)", sortie)
+        self.assertIn(
+            "Sockets du système sur l'adresse de lien local des données"
+            " mobiles : 42001, 42002 (opérateur : appels VoLTE/IMS probablement).",
+            sortie,
+        )
+
+    def test_link_local_on_unread_interfaces(self):
+        # ip refusé : aucune interface ne porte les adresses de lien local,
+        # qui se disent d'une interface inconnue, ne sont pas exposées et
+        # ont leur ligne à part, sans la phrase du lien mobile.
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS_LIEN),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+                CLE_RESEAU: (124, "timeout"),
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertRegex(
+            sortie,
+            r"\[fe80::db8\]:42001\s+link-local · unknown interface\s+–\s+1000",
+        )
+        self.assertRegex(sortie, r"\[fe80::10\]:6000\s+link-local · unknown interface")
+        self.assertIn(
+            "\n  Link-local on an interface the reading does not identify: 6000,"
+            " 42001, 42002, reachable only by the devices on that link, which may"
+            " be shared.",
+            sortie,
+        )
+        self.assertNotIn("Link-local on mobile data or a VPN", sortie)
+        self.assertNotIn("System sockets on the link-local address", sortie)
+        self.assertIn("should not expose listening sockets. Here: 7070.", sortie)
+        todo_i18n._current_lang = "fr"
+        run.appels.clear()
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertIn("lien local · interface inconnue", sortie)
+        self.assertIn(
+            "Lien local d'une interface que la lecture n'identifie pas : 6000,"
+            " 42001, 42002,",
+            sortie,
+        )
+
+    def test_unread_interfaces_and_connectivity(self):
+        for reseau, connectivite, attendus, absents in (
+            (
+                (124, "timeout"),
+                (124, "timeout"),
+                ["⚠ No interface reading", "⚠ dumpsys connectivity could not be read"],
+                ["🌐"],
+            ),
+            (
+                (0, IP),
+                (0, CONNECTIVITY_REFUSE),
+                ["⚠ dumpsys connectivity could not be read", "🌐"],
+                ["No interface reading", "(default)"],
+            ),
+            (
+                (0, "## addr\n1: lo    inet 127.0.0.1/8 scope host lo\n## route\n"),
+                (0, CONNECTIVITY),
+                ["No active network interface besides the loopback."],
+                ["🌐", "⚠ No interface reading", "could not be read"],
+            ),
+        ):
+            with self.subTest(reseau=reseau, connectivite=connectivite):
+                run = FauxRun(
+                    {
+                        "devices -l": (0, DEVICES),
+                        CLE_SS: (0, SS),
+                        CLE_CMD: (0, PAQUETS),
+                        CLE_TRAFIC: (0, NETSTATS),
+                        CLE_RESEAU: reseau,
+                        CLE_CONNECTIVITE: connectivite,
+                    }
+                )
+                sortie, _run, _rendu = self.jouer(["0"], run)
+                for texte in attendus:
+                    self.assertIn(texte, sortie)
+                for texte in absents:
+                    self.assertNotIn(texte, sortie)
+                # Sans les interfaces, 198.51.100.7 reste sur Internet.
+                self.assertRegex(sortie, r"\[::ffff:198\.51\.100\.7\]:443\s+Internet")
+                self.assertIn("Listening ports, exposed first:", sortie)
+        # DNS non lu : « ? » dans sa colonne.
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                CLE_RESEAU: (0, IP),
+                CLE_CONNECTIVITE: (0, CONNECTIVITY_REFUSE),
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertRegex(sortie, r"wlan0\s+Wi-Fi\s+192\.0\.2\.1, fe80::1\s+\?\s+192")
 
     def test_french_labels_and_no_reading(self):
         todo_i18n._current_lang = "fr"
@@ -1106,6 +1713,7 @@ class LEntree(Base):
                 CLE_SS: (0, SS),
                 CLE_CMD: (0, PAQUETS),
                 CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
             }
         )
         sortie, _run, _rendu = self.jouer(["0"], run)
@@ -1132,11 +1740,24 @@ class LEntree(Base):
         self.assertRegex(sortie, r"1\.0 Mo\s+1000 o\s+4\.9 ko\s+700 o")
         self.assertIn("applis désinstallées", sortie)
         self.assertIn("partage de connexion", sortie)
+        self.assertIn("🌐 Interfaces réseau du téléphone :", sortie)
+        self.assertRegex(
+            sortie, r"Interface\s+Réseau\s+Route par défaut\s+DNS\s+Adresses"
+        )
+        self.assertIn("Wi-Fi (par défaut)", sortie)
+        self.assertRegex(sortie, r"tun0\s+VPN\s+sur le lien")
+        self.assertRegex(sortie, r"Adresse distante\s+Réseau distant\s+Service")
+        self.assertIn(
+            "Hôtes distants : 1 sur Internet, 0 sur le réseau local, 0 en boucle"
+            " locale.",
+            sortie,
+        )
         self.assertIn("↓ reçu, ↑ envoyé : décompte d'Android", sortie)
         self.assertRegex(
             sortie,
             r"⏱ Lu sur le téléphone en \d+\.\d s pour les ports, \d+\.\d s pour"
-            r" les paquets et \d+\.\d s pour le trafic\.",
+            r" les paquets, \d+\.\d s pour le trafic et \d+\.\d s pour les"
+            r" interfaces\.",
         )
 
     def test_menu_entry_19_dispatches(self):
