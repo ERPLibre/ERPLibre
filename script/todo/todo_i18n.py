@@ -34391,6 +34391,67 @@ TRANSLATIONS = {
         "fr": "Usages dépréciés situés : {count}, dans {files} fichier(s) :",
         "en": "Deprecated usages located: {count}, in {files} file(s):",
     },
+    # Mobile : classement RAM et CPU des applis (mobile_app_top)
+    "Mobile - RAM and CPU ranking of the phone's apps": {
+        "fr": "📊 Mobile - Classement RAM et CPU des applis du téléphone",
+        "en": "📊 Mobile - RAM and CPU ranking of the phone's apps",
+    },
+    "Enter: read again, 0: back: ": {
+        "fr": "Entrée : relire, 0 : retour : ",
+        "en": "Enter: read again, 0: back: ",
+    },
+    "MB": {
+        "fr": "Mo",
+        "en": "MB",
+    },
+    "App or process": {
+        "fr": "Appli ou processus",
+        "en": "App or process",
+    },
+    "RAM by app ({kind}, as Android reports it), top {count}:": {
+        "fr": "RAM par appli ({kind}, telle qu'Android la rapporte), les {count} premières :",
+        "en": "RAM by app ({kind}, as Android reports it), top {count}:",
+    },
+    "Total RAM: {total} MB, used: {used} MB; the processes Android lists: {listed} MB.": {
+        "fr": "RAM totale : {total} Mo, utilisée : {used} Mo ; les processus que liste Android : {listed} Mo.",
+        "en": "Total RAM: {total} MB, used: {used} MB; the processes Android lists: {listed} MB.",
+    },
+    "The processes Android lists: {listed} MB.": {
+        "fr": "Les processus que liste Android : {listed} Mo.",
+        "en": "The processes Android lists: {listed} MB.",
+    },
+    "No RAM reading: dumpsys meminfo gave no process list.": {
+        "fr": "Aucune lecture de la RAM : dumpsys meminfo n'a donné aucune liste de processus.",
+        "en": "No RAM reading: dumpsys meminfo gave no process list.",
+    },
+    "CPU by app (one top iteration: an instant sample), top {count}:": {
+        "fr": "CPU par appli (une itération de top : un instantané), les {count} premières :",
+        "en": "CPU by app (one top iteration: an instant sample), top {count}:",
+    },
+    "CPU by app (top refused its options: dumpsys cpuinfo, the average of Android's last measurement window), top {count}:": {
+        "fr": "CPU par appli (top a refusé ses options : dumpsys cpuinfo, la moyenne de la dernière fenêtre de mesure d'Android), les {count} premières :",
+        "en": "CPU by app (top refused its options: dumpsys cpuinfo, the average of Android's last measurement window), top {count}:",
+    },
+    "No CPU reading: neither top nor dumpsys cpuinfo gave a process list.": {
+        "fr": "Aucune lecture du CPU : ni top ni dumpsys cpuinfo n'ont donné de liste de processus.",
+        "en": "No CPU reading: neither top nor dumpsys cpuinfo gave a process list.",
+    },
+    "100 % is one full core; the phone counts {capacity} % in all.": {
+        "fr": "100 % vaut un cœur entier ; le téléphone compte {capacity} % en tout.",
+        "en": "100 % is one full core; the phone counts {capacity} % in all.",
+    },
+    "100 % is one full core.": {
+        "fr": "100 % vaut un cœur entier.",
+        "en": "100 % is one full core.",
+    },
+    "No process used the CPU during the sample.": {
+        "fr": "Aucun processus n'a utilisé le CPU pendant l'instantané.",
+        "en": "No process used the CPU during the sample.",
+    },
+    "Read on the phone in {cpu} s for the CPU and {ram} s for the RAM.": {
+        "fr": "Lu sur le téléphone en {cpu} s pour le CPU et {ram} s pour la RAM.",
+        "en": "Read on the phone in {cpu} s for the CPU and {ram} s for the RAM.",
+    },
     # Mobile : l'APK du banc avec la sonde d'appel (mobile_call_probe)
     "Mobile - Compile the call probe (bench)": {
         "fr": "📞 Mobile - Compiler la sonde d'appel (banc)",

@@ -1225,7 +1225,7 @@ class LeMenu(Base):
                     "── Diagnostic ──",
                     "[17] 🔧 Avertissements de dépréciation Gradle",
                     "── Banc d'essai ──",
-                    "[18] 🧪 Banc d'essai mobile (TUI)",
+                    "[19] 🧪 Banc d'essai mobile (TUI)",
                 ),
             ),
             (
@@ -1247,7 +1247,7 @@ class LeMenu(Base):
                     "── Diagnostic ──",
                     "[17] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
                     "── Test bench ──",
-                    "[18] 🧪 Mobile test bench (TUI)",
+                    "[19] 🧪 Mobile test bench (TUI)",
                 ),
             ),
         ):
@@ -1257,7 +1257,7 @@ class LeMenu(Base):
                     mock.patch.object(
                         mobile_menu.click,
                         "prompt",
-                        side_effect=["7", "14", "16", "17", "18", "0"],
+                        side_effect=["7", "14", "16", "17", "19", "0"],
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
                     mock.patch.object(TODO, "_mobile_call_probe_build") as sonde,
@@ -1279,7 +1279,7 @@ class LeMenu(Base):
 
 
 class LeBanc(Base):
-    """L'entrée [18] ouvre l'écran du banc dans son propre processus."""
+    """L'entrée [19] ouvre l'écran du banc dans son propre processus."""
 
     def lancer(self, textual=True, code=0):
         with (
