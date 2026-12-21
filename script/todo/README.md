@@ -56,7 +56,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, the command that builds the bench APK with it, and the check that a bench launch is ignored |
 | `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
-| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the comparison of two readings, entry [19] of the Mobile menu |
+| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the export of a reading with its public addresses masked and the comparison of two readings, entry [19] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
@@ -279,6 +279,22 @@ match; the process name does not
 count, `ss` giving it for some sockets only. Two readings from different
 sources are not compared, each source writing the sockets its own way,
 and a reading that gave nothing does not replace the previous one.
+
+`e` exports the reading on screen, without reading the phone again, to
+two files: a `.txt` with the screen, the whole traffic table, the
+sockets in an unnamed state and the processes, and a `.json` with the
+same data under English keys, for a script. The path is asked without
+its extension; Enter writes under `cache/mobile_ports/ports_<date>` at
+the root of the repository, which git ignores, and both paths are
+printed. Neither file carries the serial number. The public addresses,
+those outside the loopback, the private ranges, link-local and
+multicast, are masked unless the answer is `n`: each becomes
+`public-1`, `public-2`…, the same address keeping the same label, so
+distinct hosts stay distinct and each remote host keeps the network it
+was read on. The `.json` names the packages of the uids the reading
+shows only, not every app installed. A file that already exists is
+replaced only on `y`; the files are written 0600, a folder created for
+them 0700.
 
 ## Mobile test bench
 

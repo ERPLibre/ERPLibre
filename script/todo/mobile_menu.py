@@ -53,8 +53,11 @@ Mixin de la classe TODO : ses méthodes vivent sur la même instance que
 celles des autres fichiers, elles s'appellent donc par « self. ».
 """
 
+import contextlib
 import datetime
 import getpass
+import io
+import json
 import os
 import shlex
 import shutil
@@ -3221,7 +3224,8 @@ class MobileMenuMixin:
         offerte quand le tableau du trafic est coupé à TRAFFIC_TOP lignes,
         le montre en entier, sans relire non plus ; la lettre p, offerte
         quand ps a listé un processus d'un uid du système ou inconnu, en
-        montre la liste par uid, sans relire.
+        montre la liste par uid, sans relire ; la lettre e exporte le
+        relevé affiché (_mobile_app_ports_export).
 
         Chaque relevé lu depuis l'ouverture de l'entrée se compare au
         dernier relevé qu'une source a donné (_mobile_app_ports_show).
@@ -3235,6 +3239,8 @@ class MobileMenuMixin:
 
         def options(releve):
             choix = []
+            if releve.source is None:
+                return choix
             if releve.unnamed:
                 choix.append(
                     (
@@ -3262,6 +3268,7 @@ class MobileMenuMixin:
                         self._mobile_app_ports_processes,
                     )
                 )
+            choix.append(("e", t("export"), self._mobile_app_ports_export))
             return choix
 
         return self._mobile_reread(mobile_app_ports.read, montrer, options)
@@ -3610,6 +3617,98 @@ class MobileMenuMixin:
             ):
                 print(ligne)
 
+    def _mobile_app_ports_export(self, releve):
+        """Le relevé affiché écrit en texte (`.txt`, l'écran avec le trafic
+        entier, les sockets sans nom d'état et les processus) et en JSON
+        (`.json`, mobile_app_ports.export_data), sans numéro de série.
+
+        Le chemin se demande sans extension, Entrée pour
+        cache/mobile_ports/ports_<date> sous la racine du dépôt ; un
+        dossier reçoit ce nom par défaut, et une extension .txt ou .json
+        tapée tombe. Un fichier qui existe ne se remplace que sur « o » ;
+        sinon rien ne s'écrit. Les adresses publiques sont masquées sauf
+        « n » (mobile_app_ports.mask_public). Le dossier créé est en 0700,
+        les fichiers en 0600. Les deux chemins s'impriment ; un fichier qui
+        ne s'écrit pas le dit sans quitter l'entrée."""
+        maintenant = datetime.datetime.now()
+        defaut = os.path.join(
+            RACINE, "cache", "mobile_ports", maintenant.strftime("ports_%Y%m%d_%H%M%S")
+        )
+        reponse = input(
+            t("Export to (path without extension, Enter: {path}): ").format(path=defaut)
+        ).strip()
+        base = os.path.abspath(os.path.expanduser(reponse)) if reponse else defaut
+        if os.path.isdir(base):
+            base = os.path.join(base, os.path.basename(defaut))
+        for extension in (".txt", ".json"):
+            if base.lower().endswith(extension):
+                base = base[: -len(extension)]
+        existants = [
+            f"{base}{e}" for e in (".txt", ".json") if os.path.exists(f"{base}{e}")
+        ]
+        if existants:
+            question = t("Replace {paths}? (y/N): ").format(paths=", ".join(existants))
+            if not self._is_yes(input(question)):
+                print(f"  {t('Export cancelled: nothing was written.')}")
+                return
+        masque = not self._is_no(input(t("Mask the public addresses? (Y/n): ")))
+        donnees = mobile_app_ports.mask_public(releve) if masque else releve
+        texte = io.StringIO()
+        with contextlib.redirect_stdout(texte):
+            message = t("Network ports of the phone, exported on {date}.")
+            print(f"  {message.format(date=maintenant.strftime('%Y-%m-%d %H:%M:%S'))}")
+            self._mobile_app_ports_show(donnees)
+            trafic = mobile_app_ports.traffic_by_app(
+                donnees.traffic, donnees.packages, donnees.sockets, donnees.names
+            )
+            if len(trafic) > self.TRAFFIC_TOP:
+                self._mobile_app_ports_traffic(donnees, tout=True)
+            if donnees.unnamed:
+                self._mobile_app_ports_unnamed(donnees)
+            if self._mobile_app_ports_uids(donnees):
+                self._mobile_app_ports_processes(donnees)
+        export = mobile_app_ports.export_data(
+            donnees, maintenant.isoformat(timespec="seconds"), masque
+        )
+
+        def ouvrir(chemin):
+            # Le relevé nomme les applis, les processus et les adresses du
+            # téléphone : seul le propriétaire lit le fichier, créé en 0600
+            # ou ramené à 0600 quand il existait déjà.
+            fichier = os.fdopen(
+                os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600),
+                "w",
+                encoding="utf-8",
+            )
+            try:
+                os.fchmod(fichier.fileno(), 0o600)
+            except OSError:
+                fichier.close()
+                raise
+            return fichier
+
+        try:
+            # mode ne vaut que pour le dernier dossier créé ; un dossier qui
+            # existait garde le sien.
+            os.makedirs(os.path.dirname(base), mode=0o700, exist_ok=True)
+            with ouvrir(f"{base}.txt") as fichier:
+                fichier.write(texte.getvalue())
+            with ouvrir(f"{base}.json") as fichier:
+                json.dump(export, fichier, ensure_ascii=False, indent=2)
+                fichier.write("\n")
+        except OSError as erreur:
+            message = t("The export could not be written: {error}")
+            print(f"  ⚠ {message.format(error=erreur)}")
+            return
+        print(f"  💾 {t('Reading exported, without the serial number:')}")
+        print(f"    {base}.txt")
+        print(f"    {base}.json")
+        if masque:
+            message = t("{count} public address(es) replaced by public-1, public-2…")
+            print(f"  {message.format(count=len(donnees.masked))}")
+        else:
+            print(f"  ⚠ {t('Public addresses kept: the files show them as read.')}")
+
     def _mobile_app_ports_show(self, releve, avant=None):
         """Les interfaces, le tableau par appli, celui du trafic, puis les
         sockets à l'écoute, exposés d'abord, puis les connexions établies et
@@ -3687,7 +3786,6 @@ class MobileMenuMixin:
                 for s, ligne in zip(sockets, lignes[1:])
             ]
 
-        reseaux = mobile_app_ports.local_networks(releve.interfaces)
         distants = {
             "internet": "Internet",
             "local": t("local network"),
@@ -3696,9 +3794,7 @@ class MobileMenuMixin:
         }
 
         def distant(socket):
-            return mobile_app_ports.remote_kind(
-                mobile_app_ports.remote_host(socket), reseaux
-            )
+            return mobile_app_ports.remote_network(socket, releve)
 
         self._mobile_app_ports_interfaces(releve)
         self._mobile_app_ports_summary(releve)

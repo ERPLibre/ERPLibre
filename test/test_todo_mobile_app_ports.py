@@ -43,6 +43,13 @@ Ce que ces tests gardent :
   processus, chacun non lu sans arrêter l'entrée ;
   un appareil non autorisé sans liste de paquets, la durée de chaque
   lecture ;
+- l'export : les adresses publiques remplacées par des étiquettes
+  stables, le réseau de l'hôte distant gardé, le relevé reçu intact ; les
+  données JSON sans numéro de série, les seuls paquets des uid du relevé,
+  une lecture manquée à None ; la lettre e, le chemin par défaut sous
+  cache/, l'extension tapée retirée, « n » qui garde les adresses, un
+  fichier existant remplacé sur « o » seulement, les fichiers en 0600 et
+  le dossier en 0700, un fichier qui ne s'écrit pas ;
 - la comparaison : les sockets reconnus d'une source à l'autre, comptés
   comme un multiensemble ; à la relecture, la marque + des apparus, les
   ports fermés et les connexions parties nommés par le relevé précédent,
@@ -57,7 +64,9 @@ Ce que ces tests gardent :
 import ast
 import contextlib
 import io
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1530,11 +1539,11 @@ class LEntree(Base):
             (
                 NETSTAT + INCONNUS,
                 "Enter: read again, u: sockets in an unnamed state, p: processes of the system and unknown uids,"
-                " 0: back: ",
+                " e: export, 0: back: ",
             ),
             (
                 NETSTAT,
-                "Enter: read again, p: processes of the system and unknown uids, 0: back: ",
+                "Enter: read again, p: processes of the system and unknown uids, e: export, 0: back: ",
             ),
         ):
             with self.subTest(invite=invite):
@@ -1653,7 +1662,7 @@ class LEntree(Base):
             self.todo._mobile_app_ports()
         sortie = sortie.getvalue()
         self.assertEqual(
-            "Enter: read again, t: all the traffic, p: processes of the system and unknown uids, 0: back: ",
+            "Enter: read again, t: all the traffic, p: processes of the system and unknown uids, e: export, 0: back: ",
             saisie.call_args_list[0][0][0],
         )
         # t montre le relevé affiché : ni ports, ni paquets, ni trafic relus.
@@ -1980,7 +1989,9 @@ class LEntree(Base):
         ):
             self.todo._mobile_app_ports()
         sortie = sortie.getvalue()
-        self.assertEqual("Enter: read again, 0: back: ", saisie.call_args_list[0][0][0])
+        self.assertEqual(
+            "Enter: read again, e: export, 0: back: ", saisie.call_args_list[0][0][0]
+        )
         self.assertIn(
             "⚠ No process reading: ps gave no process list; the system uids keep"
             " the names of the Android source.",
@@ -2090,6 +2101,159 @@ SS_SUIVANT = SS.replace(
     "tcp   LISTEN    0      4                     0.0.0.0:5555                 0.0.0.0:*     uid:2000 ino:40002 sk:2 <->\n",
     "tcp   LISTEN    0      10                    0.0.0.0:6100                 0.0.0.0:*     uid:10123 ino:40040 sk:40 <->\n",
 ).replace("41000  [::ffff:198.51.100.7]", "41006  [::ffff:198.51.100.9]")
+
+
+def releve_complet(**reponses):
+    """Le relevé de SS et de toutes les lectures, `reponses` remplaçant
+    celles de FauxRun."""
+    run = FauxRun(
+        {
+            CLE_SS: (0, SS),
+            CLE_CMD: (0, PAQUETS),
+            CLE_TRAFIC: (0, NETSTATS),
+            **RESEAU,
+            **reponses,
+        }
+    )
+    return ports.read(SERIE, adb=ADB, run=run)
+
+
+class LExport(unittest.TestCase):
+    def test_public_addresses_become_stable_labels(self):
+        releve = releve_complet()
+        masque = ports.mask_public(releve)
+        wlan = next(i for i in masque.interfaces if i.name == "wlan0")
+        self.assertEqual(["public-1/24", "public-2/64", "fe80::10/64"], wlan.addresses)
+        self.assertEqual(["public-3", "fe80::1"], wlan.gateways)
+        self.assertEqual(["public-3", "public-4"], wlan.dns)
+        self.assertEqual(["public-3", "public-4"], masque.connectivity.dns["wlan0"])
+        connexion = next(s for s in masque.sockets if not s.listening)
+        # L'IPv4 dans IPv6 prend l'étiquette de l'IPv4 de wlan0.
+        self.assertEqual("public-1", connexion.address)
+        etiquette, _, port = connexion.remote.rpartition(":")
+        self.assertRegex(etiquette, r"^public-\d+$")
+        self.assertEqual("443", port)
+        # Le réseau vient de l'adresse remplacée et des interfaces d'origine.
+        self.assertEqual("internet", masque.masked[etiquette])
+        self.assertEqual("local", masque.masked["public-1"])
+        self.assertEqual("internet", ports.remote_network(connexion, masque))
+        self.assertEqual(
+            ["0.0.0.0", "0.0.0.0", "*", "127.0.0.1", "::1"],
+            [s.address for s in masque.sockets if s.listening],
+        )
+        texte = json.dumps(ports.export_data(masque, "2026-01-02T03:04:05", True))
+        self.assertNotRegex(texte, r"192\.0\.2\.|198\.51\.100\.|2001:db8")
+        # Le relevé reçu ne change pas ; masquer deux fois ne change rien.
+        self.assertEqual({}, releve.masked)
+        self.assertEqual(
+            "::ffff:192.0.2.10",
+            next(s.address for s in releve.sockets if not s.listening),
+        )
+        self.assertEqual(masque, ports.mask_public(masque))
+
+    def test_export_data_without_serial(self):
+        donnees = ports.export_data(releve_complet(), "2026-01-02T03:04:05", False)
+        texte = json.dumps(donnees)
+        self.assertNotIn(SERIE, texte)
+        self.assertEqual(
+            (ports.EXPORT_FORMAT, "2026-01-02T03:04:05", False, {}, "ss"),
+            (
+                donnees["format"],
+                donnees["date"],
+                donnees["public_addresses_masked"],
+                donnees["masked"],
+                donnees["source"],
+            ),
+        )
+        self.assertEqual(
+            {"ports", "packages", "traffic", "network", "processes"},
+            set(donnees["durations_s"]),
+        )
+        mdns = donnees["sockets"][0]
+        self.assertEqual(
+            (5353, {"kind": "package", "name": "org.exemple.cartes"}, "all", "mDNS"),
+            (mdns["port"], mdns["owner"], mdns["exposure"], mdns["service"]),
+        )
+        connexion = next(s for s in donnees["sockets"] if s["state"] == "ESTABLISHED")
+        self.assertEqual("internet", connexion["remote_network"])
+        self.assertNotIn("exposure", connexion)
+        self.assertEqual(
+            ("package", "com.exemple.notes", ["198.51.100.7"]),
+            next(
+                (a["kind"], a["name"], a["remotes"])
+                for a in donnees["apps"]
+                if a["established"]
+            ),
+        )
+        notes = donnees["traffic"][0]
+        self.assertEqual("com.exemple.notes", notes["name"])
+        self.assertEqual(5000, notes["bytes"]["mobile_rx"])
+        self.assertEqual(
+            "mdnsr", next(p["user"] for p in donnees["processes"] if p["uid"] == 1020)
+        )
+        self.assertEqual(["org.exemple.cartes"], donnees["packages"]["10077"])
+        self.assertEqual("wlan0", donnees["connectivity"]["default"])
+        self.assertEqual("wlan0", donnees["interfaces"][0]["name"])
+
+    def test_link_local_exposure_with_its_interface(self):
+        releve = releve_complet(**{CLE_SS: (0, SS_LIEN), CLE_RESEAU: (0, IP_LIEN)})
+        donnees = ports.export_data(releve, "2026-01-02T03:04:05", False)
+        ecoute = {s["port"]: s for s in donnees["sockets"] if "exposure" in s}
+        self.assertEqual(
+            {
+                5353: ("all", None, True),
+                6000: ("link-local", "wlan0", True),
+                8443: ("address", "wlan0", True),
+                8080: ("loopback", None, False),
+                42001: ("link-local", "rmnet_data0", False),
+            },
+            {
+                port: (s["exposure"], s["interface"], s["exposed"])
+                for port, s in ecoute.items()
+                if port in (5353, 6000, 8443, 8080, 42001)
+            },
+        )
+        systeme = next(a for a in donnees["apps"] if a["uids"] == [1000])
+        self.assertEqual((2, 0), (systeme["listening"], systeme["exposed"]))
+
+    def test_packages_limited_to_the_uids_of_the_reading(self):
+        donnees = ports.export_data(
+            releve_complet(
+                **{CLE_CMD: (0, PAQUETS + "package:com.exemple.absent uid:10400\n")}
+            ),
+            "2026-01-02T03:04:05",
+            True,
+        )
+        # Un paquet sans socket, trafic ni processus reste hors de l'export.
+        self.assertNotIn("com.exemple.absent", json.dumps(donnees))
+        self.assertEqual(["10077", "10123", "10200"], sorted(donnees["packages"]))
+
+    def test_apps_count_the_unnamed_sockets(self):
+        releve = releve_complet()
+        releve.unnamed = ports.parse_netstat("Proto\n" + INCONNUS)
+        donnees = ports.export_data(releve, "2026-01-02T03:04:05", True)
+        self.assertEqual(
+            6, next(a["unnamed"] for a in donnees["apps"] if a["uids"] == [1001])
+        )
+
+    def test_unread_parts_are_null(self):
+        donnees = ports.export_data(
+            releve_complet(
+                **{
+                    CLE_TRAFIC: (1, "", "Error\n"),
+                    CLE_PROCESSUS: (124, "timeout"),
+                    CLE_CONNECTIVITE: (1, CONNECTIVITY_REFUSE),
+                    CLE_CMD: (1, "", "Error\n"),
+                    CLE_PM: (1, "", "Error\n"),
+                }
+            ),
+            "2026-01-02T03:04:05",
+            True,
+        )
+        for cle_ in ("traffic", "processes", "connectivity", "packages"):
+            with self.subTest(cle=cle_):
+                self.assertIsNone(donnees[cle_])
+        json.dumps(donnees)
 
 
 class LaComparaison(unittest.TestCase):
@@ -2218,7 +2382,7 @@ class LaRelecture(Base):
         ):
             self.todo._mobile_app_ports()
         sortie = sortie.getvalue()
-        # Le relevé refusé ne remplace pas le précédent.
+        # Le relevé refusé n'offre pas e et ne remplace pas le précédent.
         self.assertEqual("Enter: read again, 0: back: ", saisie.call_args_list[1][0][0])
         self.assertRegex(
             sortie, r"🔄 No change since the previous reading, \d+ s earlier\."
@@ -2229,6 +2393,115 @@ class LaRelecture(Base):
             r" with ss: the sources differ\.",
         )
         self.assertEqual(2, sortie.count("🔄"))
+
+    def exporter(self, reponses, racine=None, existants=None):
+        """(sortie, run, fichiers, invites) de l'entrée, `{dossier}` des
+        `reponses` valant un dossier temporaire ; `fichiers` associe le
+        chemin relatif de chaque fichier écrit à (son texte, ses droits).
+        `existants` associe un chemin relatif à un texte écrit en 0644
+        avant l'entrée."""
+        run = self.run_complet()
+        with tempfile.TemporaryDirectory() as dossier:
+            for nom, texte in (existants or {}).items():
+                Path(dossier, nom).write_text(texte, encoding="utf-8")
+                Path(dossier, nom).chmod(0o644)
+            with (
+                mock.patch.object(mobile_menu, "RACINE", racine or dossier),
+                mock.patch.object(mobile_adb, "adb_path", return_value=ADB),
+                mock.patch.object(mobile_adb.subprocess, "run", run),
+                mock.patch(
+                    "builtins.input",
+                    side_effect=[r.format(dossier=dossier) for r in reponses],
+                ) as saisie,
+                contextlib.redirect_stdout(io.StringIO()) as sortie,
+            ):
+                self.todo._mobile_app_ports()
+            fichiers = {
+                str(f.relative_to(dossier)): (
+                    f.read_text(encoding="utf-8"),
+                    f.stat().st_mode & 0o777,
+                )
+                for f in Path(dossier).rglob("*")
+                if f.is_file()
+            }
+        invites = [c[0][0] for c in saisie.call_args_list]
+        return sortie.getvalue().replace(dossier, "<dossier>"), run, fichiers, invites
+
+    def test_export_masks_the_public_addresses_by_default(self):
+        sortie, run, fichiers, invites = self.exporter(
+            ["e", "{dossier}/releve.txt", "", "0"]
+        )
+        self.assertTrue(invites[1].startswith("Export to (path without extension,"))
+        self.assertEqual("Mask the public addresses? (Y/n): ", invites[2])
+        # e exporte le relevé affiché : rien n'est relu.
+        self.assertEqual(1, run.commandes().count(CLE_SS))
+        self.assertEqual({"releve.txt", "releve.json"}, set(fichiers))
+        self.assertIn(
+            "💾 Reading exported, without the serial number:\n"
+            "    <dossier>/releve.txt\n    <dossier>/releve.json\n",
+            sortie,
+        )
+        self.assertRegex(sortie, r"\d+ public address\(es\) replaced by public-1")
+        # Seul le propriétaire lit les fichiers.
+        self.assertEqual({0o600}, {mode for _texte, mode in fichiers.values()})
+        texte = fichiers["releve.txt"][0]
+        self.assertTrue(texte.startswith("  Network ports of the phone, exported on "))
+        self.assertIn("Listening ports, exposed first:", texte)
+        self.assertIn("Processes of the system uids and of the unknown uids:", texte)
+        self.assertRegex(texte, r"public-1:41000\s+public-\d+:443\s+Internet")
+        donnees = json.loads(fichiers["releve.json"][0])
+        self.assertTrue(donnees["public_addresses_masked"])
+        for contenu, _mode in fichiers.values():
+            self.assertNotIn(SERIE, contenu)
+            self.assertNotRegex(contenu, r"192\.0\.2\.|198\.51\.100\.|2001:db8")
+
+    def test_export_default_path_and_kept_addresses(self):
+        with tempfile.TemporaryDirectory() as racine:
+            sortie, _run, _fichiers, invites = self.exporter(
+                ["e", "", "n", "0"], racine
+            )
+            self.assertIn(f"Enter: {racine}/cache/mobile_ports/ports_", invites[1])
+            fichiers = sorted(
+                str(f.relative_to(racine)) for f in Path(racine).rglob("*.*")
+            )
+            self.assertEqual(2, len(fichiers))
+            self.assertRegex(
+                fichiers[0], r"^cache/mobile_ports/ports_\d{8}_\d{6}\.json$"
+            )
+            self.assertEqual(fichiers[0][:-5] + ".txt", fichiers[1])
+            self.assertEqual(
+                0o700, Path(racine, "cache", "mobile_ports").stat().st_mode & 0o777
+            )
+            donnees = json.loads(Path(racine, fichiers[0]).read_text(encoding="utf-8"))
+        self.assertFalse(donnees["public_addresses_masked"])
+        self.assertIn("198.51.100.7", json.dumps(donnees))
+        self.assertIn("⚠ Public addresses kept: the files show them as read.", sortie)
+
+    def test_export_that_cannot_be_written(self):
+        sortie, _run, fichiers, _invites = self.exporter(
+            ["e", "/dev/null/releve", "", "e", "{dossier}/x", "", "0"],
+        )
+        # Le premier export échoue sous un fichier pris pour un dossier ;
+        # l'entrée continue et le second s'écrit.
+        self.assertIn("⚠ The export could not be written:", sortie)
+        self.assertEqual({"x.txt", "x.json"}, set(fichiers))
+
+    def test_export_asks_before_replacing_a_file(self):
+        existants = {"notes.txt": "mes notes\n"}
+        sortie, _run, fichiers, invites = self.exporter(
+            ["e", "{dossier}/notes", "", "0"], existants=existants
+        )
+        # Entrée garde le fichier : rien ne s'écrit, pas même le .json.
+        self.assertRegex(invites[2], r"^Replace /\S+/notes\.txt\? \(y/N\): $")
+        self.assertIn("Export cancelled: nothing was written.", sortie)
+        self.assertEqual({"notes.txt": ("mes notes\n", 0o644)}, fichiers)
+        sortie, _run, fichiers, invites = self.exporter(
+            ["e", "{dossier}/notes", "o", "", "0"], existants=existants
+        )
+        self.assertEqual("Mask the public addresses? (Y/n): ", invites[3])
+        self.assertEqual({"notes.txt", "notes.json"}, set(fichiers))
+        self.assertTrue(fichiers["notes.txt"][0].startswith("  Network ports"))
+        self.assertEqual(0o600, fichiers["notes.txt"][1])
 
     def test_french_comparison(self):
         todo_i18n._current_lang = "fr"
@@ -2247,6 +2520,18 @@ class LaRelecture(Base):
         self.assertRegex(
             sortie, r"🔄 Aucun changement depuis le relevé précédent, \d+ s plus tôt\."
         )
+
+    def test_french_export(self):
+        todo_i18n._current_lang = "fr"
+        sortie, _run, _fichiers, invites = self.exporter(["e", "{dossier}/r", "", "0"])
+        self.assertEqual(
+            "Entrée : relire, p : processus des uid système et inconnus,"
+            " e : exporter, 0 : retour : ",
+            invites[0],
+        )
+        self.assertEqual("Masquer les adresses publiques ? (O/n) : ", invites[2])
+        self.assertIn("💾 Relevé exporté, sans le numéro de série :", sortie)
+        self.assertRegex(sortie, r"adresse\(s\) publique\(s\) remplacée\(s\)")
 
 
 if __name__ == "__main__":

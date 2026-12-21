@@ -78,19 +78,24 @@ système, ou un uid inconnu ; les sockets dont l'état n'a pas de nom
 (`unnamed_state`) se regroupent à part (`group_unnamed`), leurs ports
 réduits en plages (`port_ranges`).
 
-Deux relevés se comparent (`compare`) socket par socket, une clé
-(`socket_key`) reconnaissant le même socket d'une lecture à l'autre.
+Un relevé s'exporte (`export_data`) en données JSON sans numéro de
+série, ses adresses publiques remplacées au besoin par des étiquettes
+(`mask_public`) ; deux relevés se comparent (`compare`) socket par
+socket, une clé (`socket_key`) reconnaissant le même socket d'une lecture
+à l'autre.
 
 Les fonctions `parse_*`, `uid_names`, `network_kind`, `interface_kind`,
-`interfaces`, `local_networks`, `remote_kind`, `exposure`,
-`address_interface`, `exposed`, `owner`, `service`, `sort_key`, `by_app`,
-`traffic_by_app`, `processes_by_uid`, `group_unnamed`, `port_ranges`,
-`socket_key` et `compare` travaillent sur
-des chaînes, des Socket et des Releve, sans I/O ; `read` passe par mobile_adb et son
+`interfaces`, `local_networks`, `remote_kind`, `remote_network`,
+`exposure`, `address_interface`, `exposed`, `owner`, `service`,
+`sort_key`, `by_app`, `traffic_by_app`, `processes_by_uid`,
+`group_unnamed`, `port_ranges`, `mask_public`, `export_data`,
+`socket_key` et `compare` travaillent sur des chaînes, des
+Socket et des Releve, sans I/O ; `read` passe par mobile_adb et son
 exécuteur injectable. Aucune phrase affichée : mobile_menu traduit.
 """
 
 import collections
+import copy
 import dataclasses
 import ipaddress
 import re
@@ -325,6 +330,11 @@ _STATE_NAMES = {
     "ESTABLISHED": ESTABLISHED,
     "UNCONN": UNCONN,
 }
+#: Le début des étiquettes qui remplacent les adresses publiques d'un
+#: relevé masqué (mask_public) : public-1, public-2…
+MASK_PREFIX = "public-"
+#: La version du format de export_data, à changer avec ses clés.
+EXPORT_FORMAT = 1
 #: Les réseaux du trafic, dans l'ordre d'affichage.
 NETWORKS = ("wifi", "mobile", "other")
 # ConnectivityManager.TYPE_* : MOBILE 0, MMS 2, SUPL 3, DUN 4, HIPRI 5,
@@ -431,7 +441,9 @@ class Releve:
     `processes` est ce que rend parse_ps, None quand ps n'a pas pu se
     lire, et `processes_s` la durée de sa lecture. `started` est l'instant
     du début du relevé sur l'horloge de read, qui date deux relevés l'un
-    par rapport à l'autre."""
+    par rapport à l'autre. `masked` associe chaque étiquette de
+    mask_public au réseau (remote_kind) de l'adresse qu'elle remplace,
+    vide pour un relevé qui n'est pas masqué."""
 
     source: str = None
     sockets: list = dataclasses.field(default_factory=list)
@@ -450,6 +462,7 @@ class Releve:
     processes: list = None
     processes_s: float = 0.0
     started: float = 0.0
+    masked: dict = dataclasses.field(default_factory=dict)
 
     @property
     def names(self):
@@ -1132,6 +1145,16 @@ def remote_host(socket):
     return _normal(split_endpoint(socket.remote)[0])
 
 
+def remote_network(socket, releve):
+    """Le réseau de l'hôte distant d'un socket du relevé : remote_kind
+    avec les réseaux des interfaces du relevé, ou, pour une étiquette de
+    mask_public, le réseau de l'adresse qu'elle remplace."""
+    hote = remote_host(socket)
+    if hote in releve.masked:
+        return releve.masked[hote]
+    return remote_kind(hote, local_networks(releve.interfaces))
+
+
 def _owner_key(uid, paquets, noms=None):
     """(clé de regroupement, genre, nom) : un paquet se regroupe par ses
     noms, un uid du système par son appId, un uid inconnu par lui-même."""
@@ -1285,6 +1308,161 @@ def group_unnamed(sockets):
             g.program,
         ),
     )
+
+
+def mask_public(releve):
+    """Une copie du relevé où chaque adresse publique, celle que
+    remote_kind sans les réseaux des interfaces classe sur Internet,
+    devient une étiquette MASK_PREFIX numérotée dans l'ordre de rencontre :
+    les adresses des interfaces, leurs passerelles et leurs DNS, puis les
+    adresses locales et distantes des sockets. La même adresse garde la
+    même étiquette, une IPv4 dans IPv6 comptant comme l'IPv4, si bien que
+    les hôtes distincts restent distincts. Le port et la longueur de
+    préfixe restent. `masked` de la copie associe chaque étiquette au
+    réseau de l'adresse remplacée, calculé avec les réseaux des interfaces
+    d'origine (une adresse publique du réseau du téléphone reste
+    « local »). Le relevé reçu ne change pas."""
+    copie = copy.deepcopy(releve)
+    reseaux = local_networks(releve.interfaces)
+    etiquettes = {}
+
+    def masquer(adresse):
+        normale = _normal(adresse)
+        if remote_kind(normale) != "internet":
+            return adresse
+        if normale not in etiquettes:
+            etiquettes[normale] = f"{MASK_PREFIX}{len(etiquettes) + 1}"
+            copie.masked[etiquettes[normale]] = remote_kind(normale, reseaux)
+        return etiquettes[normale]
+
+    def masquer_point(texte):
+        adresse = split_endpoint(texte)[0]
+        masquee = masquer(adresse)
+        if masquee == adresse:
+            return texte
+        return f"{masquee}:{texte.rpartition(':')[2]}"
+
+    for interface in copie.interfaces or ():
+        adresses = []
+        for adresse in interface.addresses:
+            ip, barre, longueur = adresse.partition("/")
+            adresses.append(masquer(ip) + barre + longueur)
+        interface.addresses = adresses
+        interface.gateways = [masquer(g) if g else g for g in interface.gateways]
+        if interface.dns is not None:
+            interface.dns = [masquer(d) for d in interface.dns]
+    if copie.connectivity is not None:
+        copie.connectivity.dns = {
+            nom: [masquer(d) for d in dns]
+            for nom, dns in copie.connectivity.dns.items()
+        }
+    for socket in copie.sockets + copie.unnamed:
+        socket.address = masquer(socket.address)
+        socket.remote = masquer_point(socket.remote)
+    return copie
+
+
+def export_data(releve, date, masque):
+    """Le relevé en données que json écrit telles quelles, clés en
+    anglais et sans phrase traduite, sans numéro de série : le format
+    (EXPORT_FORMAT), `date` (texte ISO 8601 de l'export), `masque` (vrai
+    quand les adresses publiques sont remplacées, mask_public) et les
+    étiquettes, la source, les durées des lectures, les sockets avec leur
+    propriétaire (genre et nom d'owner), leur exposition (exposure,
+    l'interface qui porte leur adresse et exposed) ou le réseau de leur
+    hôte distant et leur service, les sockets sans nom d'état, le
+    résumé par appli, le trafic par appli (octets par `réseau_rx` et
+    `réseau_tx`), les interfaces, ce que dit dumpsys connectivity, les
+    processus et, par appId, les paquets des seuls uid que le relevé
+    nomme (_app_ids), pas l'inventaire du téléphone. Une lecture qui n'a
+    rien donné vaut None."""
+    paquets = releve.packages
+    noms = releve.names
+
+    def proprietaire(uid):
+        genre, nom = owner(uid, paquets, noms)
+        return {"kind": genre, "name": nom}
+
+    def socket(s):
+        donnees = dataclasses.asdict(s)
+        donnees["owner"] = proprietaire(s.uid)
+        if s.listening:
+            donnees["exposure"] = exposure(s.address)
+            interface = address_interface(s.address, releve.interfaces)
+            donnees["interface"] = interface.name if interface else None
+            donnees["exposed"] = exposed(s, releve.interfaces)
+        else:
+            donnees["remote_network"] = remote_network(s, releve)
+        donnees["service"] = service(s)
+        return donnees
+
+    def resume(r):
+        donnees = dataclasses.asdict(r)
+        donnees["remotes"] = sorted(r.remotes)
+        return donnees
+
+    def trafic(a):
+        donnees = dataclasses.asdict(a)
+        donnees["bytes"] = {f"{r}_{s}": n for (r, s), n in sorted(a.bytes.items())}
+        return donnees
+
+    def liste(elements):
+        if elements is None:
+            return None
+        return [dataclasses.asdict(e) for e in elements]
+
+    return {
+        "format": EXPORT_FORMAT,
+        "date": date,
+        "public_addresses_masked": masque,
+        "masked": dict(releve.masked),
+        "source": releve.source,
+        "durations_s": {
+            "ports": round(releve.ports_s, 3),
+            "packages": round(releve.packages_s, 3),
+            "traffic": round(releve.traffic_s, 3),
+            "network": round(releve.network_s, 3),
+            "processes": round(releve.processes_s, 3),
+        },
+        "sockets": [socket(s) for s in releve.sockets],
+        "unnamed": [
+            dict(dataclasses.asdict(s), owner=proprietaire(s.uid))
+            for s in releve.unnamed
+        ],
+        "apps": [
+            resume(r)
+            for r in by_app(
+                releve.sockets, paquets, noms, releve.unnamed, releve.interfaces
+            )
+        ],
+        "traffic": None
+        if releve.traffic is None
+        else [
+            trafic(a)
+            for a in traffic_by_app(releve.traffic, paquets, releve.sockets, noms)
+        ],
+        "interfaces": liste(releve.interfaces),
+        "connectivity": None
+        if releve.connectivity is None
+        else dataclasses.asdict(releve.connectivity),
+        "processes": liste(releve.processes),
+        "packages": None
+        if paquets is None
+        else {
+            str(app_id): paquets[app_id]
+            for app_id in sorted(_app_ids(releve))
+            if app_id in paquets
+        },
+    }
+
+
+def _app_ids(releve):
+    """Les appId des uid que le relevé nomme : sockets, sockets sans nom
+    d'état, trafic et processus."""
+    uids = [s.uid for s in releve.sockets + releve.unnamed]
+    uids += list(releve.traffic or ())
+    uids += [p.uid for p in releve.processes or ()]
+    return {u % PER_USER_RANGE for u in uids if u is not None and u >= 0}
 
 
 @dataclasses.dataclass

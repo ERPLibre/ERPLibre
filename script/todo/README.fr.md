@@ -57,7 +57,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
-| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, la comparaison de deux relevés, l'entrée [19] du menu Mobile |
+| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, l'export d'un relevé aux adresses publiques masquées et la comparaison de deux relevés, l'entrée [19] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
@@ -290,6 +290,22 @@ processus ne compte pas, `ss` ne le donnant que pour certains sockets.
 Deux relevés de sources différentes ne se comparent pas, chaque source
 écrivant les sockets à sa façon, et un relevé qui n'a rien donné ne
 remplace pas le précédent.
+
+`e` exporte le relevé affiché, sans relire le téléphone, dans deux
+fichiers : un `.txt` avec l'écran, le tableau du trafic entier, les
+sockets dans un état sans nom et les processus, et un `.json` avec les
+mêmes données sous des clés anglaises, pour un script. Le chemin se
+demande sans extension ; Entrée écrit sous `cache/mobile_ports/ports_<date>`
+à la racine du dépôt, que git ignore, et les deux chemins s'impriment.
+Aucun des deux fichiers ne porte le numéro de série. Les adresses
+publiques, celles hors de la boucle locale, des plages privées, du lien
+local et de la multidiffusion, sont masquées sauf réponse `n` : chacune
+devient `public-1`, `public-2`…, la même adresse gardant la même
+étiquette, si bien que les hôtes distincts restent distincts et que
+chaque hôte distant garde le réseau où il a été lu. Le `.json` ne nomme
+que les paquets des uid que montre le relevé, pas toutes les applis
+installées. Un fichier qui existe déjà ne se remplace que sur `o` ; les
+fichiers s'écrivent en 0600, un dossier créé pour eux en 0700.
 
 ## Banc d'essai mobile
 

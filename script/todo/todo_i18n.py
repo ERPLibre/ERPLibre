@@ -34557,6 +34557,46 @@ TRANSLATIONS = {
         "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets, {traffic} s pour le trafic, {network} s pour les interfaces et {processes} s pour les processus.",
         "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes.",
     },
+    "export": {
+        "fr": "exporter",
+        "en": "export",
+    },
+    "Export to (path without extension, Enter: {path}): ": {
+        "fr": "Exporter vers (chemin sans extension, Entrée : {path}) : ",
+        "en": "Export to (path without extension, Enter: {path}): ",
+    },
+    "Mask the public addresses? (Y/n): ": {
+        "fr": "Masquer les adresses publiques ? (O/n) : ",
+        "en": "Mask the public addresses? (Y/n): ",
+    },
+    "Network ports of the phone, exported on {date}.": {
+        "fr": "Ports réseau du téléphone, exportés le {date}.",
+        "en": "Network ports of the phone, exported on {date}.",
+    },
+    "Replace {paths}? (y/N): ": {
+        "fr": "Remplacer {paths} ? (o/N) : ",
+        "en": "Replace {paths}? (y/N): ",
+    },
+    "Export cancelled: nothing was written.": {
+        "fr": "Export annulé : rien n'a été écrit.",
+        "en": "Export cancelled: nothing was written.",
+    },
+    "The export could not be written: {error}": {
+        "fr": "L'export n'a pas pu s'écrire : {error}",
+        "en": "The export could not be written: {error}",
+    },
+    "Reading exported, without the serial number:": {
+        "fr": "Relevé exporté, sans le numéro de série :",
+        "en": "Reading exported, without the serial number:",
+    },
+    "{count} public address(es) replaced by public-1, public-2…": {
+        "fr": "{count} adresse(s) publique(s) remplacée(s) par public-1, public-2…",
+        "en": "{count} public address(es) replaced by public-1, public-2…",
+    },
+    "Public addresses kept: the files show them as read.": {
+        "fr": "Adresses publiques gardées : les fichiers les montrent telles que lues.",
+        "en": "Public addresses kept: the files show them as read.",
+    },
     "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ.": {
         "fr": "Aucune comparaison avec le relevé précédent, fait {seconds} s plus tôt avec {source} : les sources diffèrent.",
         "en": "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ.",

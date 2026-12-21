@@ -61,7 +61,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, the command that builds the bench APK with it, and the check that a bench launch is ignored |
 | `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
-| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the comparison of two readings, entry [19] of the Mobile menu |
+| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the export of a reading with its public addresses masked and the comparison of two readings, entry [19] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
@@ -284,6 +284,22 @@ match; the process name does not
 count, `ss` giving it for some sockets only. Two readings from different
 sources are not compared, each source writing the sockets its own way,
 and a reading that gave nothing does not replace the previous one.
+
+`e` exports the reading on screen, without reading the phone again, to
+two files: a `.txt` with the screen, the whole traffic table, the
+sockets in an unnamed state and the processes, and a `.json` with the
+same data under English keys, for a script. The path is asked without
+its extension; Enter writes under `cache/mobile_ports/ports_<date>` at
+the root of the repository, which git ignores, and both paths are
+printed. Neither file carries the serial number. The public addresses,
+those outside the loopback, the private ranges, link-local and
+multicast, are masked unless the answer is `n`: each becomes
+`public-1`, `public-2`…, the same address keeping the same label, so
+distinct hosts stay distinct and each remote host keeps the network it
+was read on. The `.json` names the packages of the uids the reading
+shows only, not every app installed. A file that already exists is
+replaced only on `y`; the files are written 0600, a folder created for
+them 0700.
 
 ## Mobile test bench
 
@@ -545,7 +561,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
-| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, la comparaison de deux relevés, l'entrée [19] du menu Mobile |
+| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, l'export d'un relevé aux adresses publiques masquées et la comparaison de deux relevés, l'entrée [19] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
@@ -778,6 +794,22 @@ processus ne compte pas, `ss` ne le donnant que pour certains sockets.
 Deux relevés de sources différentes ne se comparent pas, chaque source
 écrivant les sockets à sa façon, et un relevé qui n'a rien donné ne
 remplace pas le précédent.
+
+`e` exporte le relevé affiché, sans relire le téléphone, dans deux
+fichiers : un `.txt` avec l'écran, le tableau du trafic entier, les
+sockets dans un état sans nom et les processus, et un `.json` avec les
+mêmes données sous des clés anglaises, pour un script. Le chemin se
+demande sans extension ; Entrée écrit sous `cache/mobile_ports/ports_<date>`
+à la racine du dépôt, que git ignore, et les deux chemins s'impriment.
+Aucun des deux fichiers ne porte le numéro de série. Les adresses
+publiques, celles hors de la boucle locale, des plages privées, du lien
+local et de la multidiffusion, sont masquées sauf réponse `n` : chacune
+devient `public-1`, `public-2`…, la même adresse gardant la même
+étiquette, si bien que les hôtes distincts restent distincts et que
+chaque hôte distant garde le réseau où il a été lu. Le `.json` ne nomme
+que les paquets des uid que montre le relevé, pas toutes les applis
+installées. Un fichier qui existe déjà ne se remplace que sur `o` ; les
+fichiers s'écrivent en 0600, un dossier créé pour eux en 0700.
 
 ## Banc d'essai mobile
 
