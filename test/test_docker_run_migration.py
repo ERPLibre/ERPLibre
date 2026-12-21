@@ -33,7 +33,8 @@ case "$1" in
     if [ "$2" = "--format" ]; then echo "${FAUX_SECURITE}"; fi ;;
   run) echo "${FAUX_UID_IMAGE}" ;;
   compose)
-    echo "env ${EL_MIGRATION_BACKUPS} ${EL_MIGRATION_IMAGE} ${EL_MIGRATION_PORT}" >> "${JOURNAL}" ;;
+    echo "env ${EL_MIGRATION_BACKUPS} ${EL_MIGRATION_IMAGE} ${EL_MIGRATION_PORT}" >> "${JOURNAL}"
+    echo "sortie ${EL_MIGRATION_OUTPUT}" >> "${JOURNAL}" ;;
 esac
 """
 FAUX_SETFACL = """#!/usr/bin/env bash
@@ -47,6 +48,9 @@ class TestLancement(unittest.TestCase):
         self.dossier = Path(self._tmp.name)
         self.sauvegardes = self.dossier / "sauvegardes"
         self.sauvegardes.mkdir()
+        # Jamais le défaut, private/image_db/ du checkout : un test ne crée
+        # rien dans le dépôt.
+        self.sortie = self.dossier / "sortie"
         bin_ = self.dossier / "bin"
         bin_.mkdir()
         for nom, corps in (("docker", FAUX_DOCKER), ("setfacl", FAUX_SETFACL)):
@@ -61,6 +65,7 @@ class TestLancement(unittest.TestCase):
             EL_SUBUID_FILE=str(self.subuid),
             DOCKER_HOST="unix:///run/faux.sock",
             FAUX_UID_IMAGE="1000",
+            EL_MIGRATION_OUTPUT=str(self.sortie),
         )
 
     def tearDown(self):
@@ -85,6 +90,21 @@ class TestLancement(unittest.TestCase):
         self.assertIn(f"setfacl -d -m u:100999:rX {self.sauvegardes}", journal)
         self.assertIn("setfacl -R -x u:100999", fait.stdout)
         self.assertLess(journal.index("setfacl"), journal.index("docker compose"))
+
+    def test_rootless_ecriture_du_seul_dossier_de_sortie(self):
+        self.subuid.write_text(f"{getpass.getuser()}:100000:65536\n")
+        fait, journal = self.lancer(securite="name=rootless")
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertIn(f"setfacl -R -m u:100999:rwX {self.sortie}", journal)
+        self.assertIn(f"setfacl -d -m u:100999:rwX {self.sortie}", journal)
+        self.assertNotIn(f"rwX {self.sauvegardes}", journal)
+
+    def test_le_dossier_de_sortie_est_cree_et_va_a_compose(self):
+        autre = self.dossier / "ailleurs" / "finales"
+        fait, journal = self.lancer(f"--output={autre}")
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertTrue(autre.is_dir())
+        self.assertIn(f"sortie {autre}", journal)
 
     def test_demon_root_aucune_acl(self):
         fait, journal = self.lancer()

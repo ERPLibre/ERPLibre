@@ -4047,6 +4047,7 @@ def decisions(
         "migration_file": os.path.basename(
             progression.get("migration_file") or ""
         ),
+        "final_backup": progression.get("final_backup") or "",
         "neutralized": is_neutralized(source_database)
         and bool(progression.get("state_1_neutralize_database", True)),
         "theme_uninstalled": bool(
@@ -5348,6 +5349,7 @@ def decisions_html(report):
         (t("Target version"), d.get("target_version")),
         (t("Migrated database"), d.get("database")),
         (t("Backup restored"), d.get("migration_file")),
+        (t("Final backup"), d.get("final_backup")),
         (t("Neutralized"), oui if d.get("neutralized") else non),
         (
             t("Themes uninstalled before migrating"),

@@ -930,7 +930,7 @@ class TestTheMigrationWiring(unittest.TestCase):
         # qui suit doit capturer l'état nettoyé.
         src = self.source("script/todo/todo_upgrade.py")
         appel = "self.prompt_purge_dead_attachments(database_name_upgrade)"
-        self.assertLess(src.index(appel), src.index("cmd_backup_template"))
+        self.assertLess(src.index(appel), src.index("self.prompt_final_backup("))
 
     def test_the_restore_offers_to_tidy_where_the_fault_is_born(self):
         # L'APPEL, pas le nom : `pass` à sa place laisse la fonction

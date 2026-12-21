@@ -442,6 +442,30 @@ class TestReport(unittest.TestCase):
         html = self.html({"checked": False, "database": DATABASE})
         self.assertIn(rm.t("Not checked:"), html)
 
+    def decisions_de(self, progression):
+        with mock.patch.object(
+            rm, "header_demo_chain", return_value=([], [])
+        ), mock.patch.object(
+            rm, "uninstalled_per_step", return_value=[]
+        ), mock.patch.object(
+            rm, "cow_resets", return_value=[]
+        ), mock.patch.object(
+            rm, "code_at_target", return_value=[]
+        ), mock.patch.object(
+            rm, "is_neutralized", return_value=False
+        ):
+            return rm.decisions(progression, [], [], "src", "dst", "18.0", [])
+
+    def test_the_final_backup_path_is_shown_in_full(self):
+        d = self.decisions_de({"final_backup": "/srv/principal/private/image_db/b.zip"})
+        html = rm.decisions_html({"decisions": d})
+        self.assertIn(rm.t("Final backup"), html)
+        self.assertIn("/srv/principal/private/image_db/b.zip", html)
+
+    def test_no_final_backup_no_row(self):
+        html = rm.decisions_html({"decisions": self.decisions_de({})})
+        self.assertNotIn(rm.t("Final backup"), html)
+
     def test_decisions_carry_it_into_the_section(self):
         progression = {
             "restore_filestore": {

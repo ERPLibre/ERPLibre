@@ -2317,6 +2317,7 @@ class TODO(
                     os.environ.pop(cle, None)
                 else:
                     os.environ[cle] = valeur
+        upgrade.print_final_backup()
         if isinstance(getattr(upgrade, "pending_tui", None), dict):
             return self._run_pending_tui(upgrade)
         return bool(getattr(upgrade, "finished", False))

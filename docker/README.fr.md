@@ -122,6 +122,12 @@ par une ACL (`setfacl u:<uid>:rX`, récursive et par défaut), l'annonce
 d'abord et dit comment la retirer ; `--no-acl` s'en passe. Le compte ne
 peut pas être root : PostgreSQL refuse d'y tourner.
 
+La sauvegarde finale de chaque migration arrive sur l'hôte, dans le dossier
+que donne `--output=<dossier>` (par défaut `private/image_db/` de ce
+checkout), monté comme `private/image_db/` du conteneur ; sous Docker
+rootless, le même uid y reçoit l'écriture (`u:<uid>:rwX`). La migration
+affiche son chemin absolu à la fin, et le rapport HTML le montre.
+
 Les sauvegardes sont en lecture seule sous `/backups`, lues par un compte à
 l'uid de qui a construit l'image : une sauvegarde en 0600 d'un autre compte
 de l'hôte lui reste illisible. Rapports, archives, bases restaurées et leur

@@ -567,42 +567,117 @@ class TestTheBackupAtTheEnd(unittest.TestCase):
     nom de fichier. « non.zip » est donc un fichier, pas un refus.
     """
 
-    TPL = "./odoo_bin.sh db dump x --image"
-    DEFAUT = "./odoo_bin.sh db dump x --image x_f_2026"
+    PRINCIPAL = "/srv/checkout_principal"
+    DEFAUT = "x_upgrade_18_finish_2026"
 
-    def cmd(self, answer):
-        return TodoUpgrade.backup_command(answer, self.TPL, self.DEFAUT)
+    def chemin(self, answer):
+        return TodoUpgrade.final_backup_path(answer, self.DEFAUT, self.PRINCIPAL)
 
-    def test_yes_takes_the_timestamped_name(self):
-        self.assertEqual(self.cmd("y"), self.DEFAUT)
+    def dans_private(self, nom):
+        return os.path.join(self.PRINCIPAL, "private", "image_db", nom)
+
+    def test_yes_takes_the_timestamped_name_in_private(self):
+        self.assertEqual(self.chemin("y"), self.dans_private(self.DEFAUT + ".zip"))
 
     def test_case_does_not_matter(self):
-        self.assertEqual(self.cmd("Y"), self.DEFAUT)
+        self.assertEqual(self.chemin("Y"), self.chemin("y"))
 
     def test_n_refuses(self):
         # Le défaut ne retire pas le choix : il ne fait qu'en proposer un.
-        self.assertEqual(self.cmd("n"), "")
-        self.assertEqual(self.cmd("N"), "")
+        self.assertIsNone(self.chemin("n"))
+        self.assertIsNone(self.chemin("N"))
 
     def test_anything_else_is_a_filename(self):
-        self.assertTrue(self.cmd("archive.zip").endswith(" archive.zip"))
+        self.assertEqual(self.chemin("archive.zip"), self.dans_private("archive.zip"))
+
+    def test_zip_is_added_when_missing(self):
+        self.assertEqual(self.chemin("archive"), self.dans_private("archive.zip"))
 
     def test_a_filename_that_STARTS_with_n_is_still_a_filename(self):
         # Le piège : comparer un début de mot au lieu de la réponse
         # entière ferait passer « non.zip » pour un refus, et l'on
         # perdrait l'archive d'une migration de plusieurs heures.
-        self.assertTrue(self.cmd("non.zip").endswith(" non.zip"))
+        self.assertEqual(self.chemin("non.zip"), self.dans_private("non.zip"))
+
+    def test_a_path_is_taken_as_is_and_made_absolute(self):
+        self.assertEqual(self.chemin("/tmp/sortie/a.zip"), "/tmp/sortie/a.zip")
+        self.assertEqual(
+            self.chemin("sous/b"), os.path.abspath(os.path.join("sous", "b.zip"))
+        )
 
     def test_blanks_are_not_a_filename(self):
-        self.assertEqual(self.cmd("   "), "")
+        self.assertIsNone(self.chemin("   "))
 
     def test_none_does_not_crash(self):
-        self.assertEqual(self.cmd(None), "")
+        self.assertIsNone(self.chemin(None))
+
+    def test_private_image_db_stays_out_of_git(self):
+        racine = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+        fait = subprocess.run(
+            ["git", "check-ignore", "-q", "private/image_db/x_finish.zip"],
+            cwd=racine,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(fait.returncode, 0)
+
+    def lancer_sauvegarde(self, answer, ecrit=True, status=0, deja=False):
+        """prompt_final_backup sur un principal temporaire, le dump simulé."""
+        import tempfile
+        from unittest import mock
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        obj = TodoUpgrade.__new__(TodoUpgrade)
+        obj.dct_progression = {}
+        obj.write_config = mock.Mock()
+        obj.ask = mock.Mock(return_value=answer)
+        cible = os.path.join(tmp.name, "private", "image_db", "f.zip")
+        if deja:
+            os.makedirs(os.path.dirname(cible))
+            with open(cible, "w") as fichier:
+                fichier.write("ancien")
+            os.utime(cible, (1, 1))
+
+        def dump(cmd):
+            if ecrit:
+                with open(cible, "w") as fichier:
+                    fichier.write("zip")
+            return status, cmd
+
+        obj.todo_upgrade_execute = mock.Mock(side_effect=dump)
+        with mock.patch(
+            "script.odoo.migration.migration_archive.main_root",
+            return_value=tmp.name,
+        ), contextlib.redirect_stdout(io.StringIO()):
+            rendu = obj.prompt_final_backup("x_upgrade_18")
+        return obj, cible, rendu
+
+    def test_a_written_dump_is_recorded_with_its_absolute_path(self):
+        obj, cible, rendu = self.lancer_sauvegarde("f.zip")
+        self.assertEqual(rendu, cible)
+        self.assertEqual(obj.dct_progression["final_backup"], cible)
+        cmd = obj.todo_upgrade_execute.call_args.args[0]
+        self.assertEqual(cmd, f"./odoo_bin.sh db dump x_upgrade_18 {cible}")
+
+    def test_a_failed_dump_is_not_recorded(self):
+        obj, _cible, rendu = self.lancer_sauvegarde("f.zip", status=1)
+        self.assertIsNone(rendu)
+        self.assertNotIn("final_backup", obj.dct_progression)
+
+    def test_a_zip_left_by_an_earlier_run_is_not_taken_for_this_one(self):
+        obj, _cible, rendu = self.lancer_sauvegarde("f.zip", ecrit=False, deja=True)
+        self.assertIsNone(rendu)
+        self.assertNotIn("final_backup", obj.dct_progression)
+
+    def test_n_runs_nothing(self):
+        obj, _cible, rendu = self.lancer_sauvegarde("n")
+        self.assertIsNone(rendu)
+        obj.todo_upgrade_execute.assert_not_called()
 
     def test_enter_backs_up_because_the_default_says_so(self):
         import inspect
 
-        source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
+        source = inspect.getsource(TodoUpgrade.prompt_final_backup)
         debut = source.index("Export a backup?")
         fenetre = source[debut : debut + 200]
         self.assertIn('default="y"', fenetre)

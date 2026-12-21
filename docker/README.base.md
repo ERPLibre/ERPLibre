@@ -156,6 +156,12 @@ u:<uid>:rX`, recursive and default), says so first and prints how to remove
 it; `--no-acl` skips it. The account cannot be root: PostgreSQL refuses to
 run as root.
 
+The final backup of each migration lands on the host, in the folder given by
+`--output=<folder>` (default `private/image_db/` of this checkout), mounted
+as the container's `private/image_db/`; under rootless Docker the same uid
+gets write access to it (`u:<uid>:rwX`). The migration prints its absolute
+path at the end and the HTML report shows it.
+
 The backups are read-only under `/backups`, read by an account with the uid
 of whoever built the image: a backup in mode 0600 owned by another host
 account stays unreadable. Reports, archives, restored databases and their
@@ -260,6 +266,12 @@ donne alors à cet uid, et à lui seul, la lecture du dossier des sauvegardes
 par une ACL (`setfacl u:<uid>:rX`, récursive et par défaut), l'annonce
 d'abord et dit comment la retirer ; `--no-acl` s'en passe. Le compte ne
 peut pas être root : PostgreSQL refuse d'y tourner.
+
+La sauvegarde finale de chaque migration arrive sur l'hôte, dans le dossier
+que donne `--output=<dossier>` (par défaut `private/image_db/` de ce
+checkout), monté comme `private/image_db/` du conteneur ; sous Docker
+rootless, le même uid y reçoit l'écriture (`u:<uid>:rwX`). La migration
+affiche son chemin absolu à la fin, et le rapport HTML le montre.
 
 Les sauvegardes sont en lecture seule sous `/backups`, lues par un compte à
 l'uid de qui a construit l'image : une sauvegarde en 0600 d'un autre compte

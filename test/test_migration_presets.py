@@ -351,6 +351,9 @@ class TestTodoRunsItAfterTheLock(unittest.TestCase):
             def archive_session(self, rewound=False):
                 return None
 
+            def print_final_backup(self):
+                return None
+
         def run(pending):
             self.ordre.append(("tui", pending))
             return self.retour.pop(0) if self.retour else None

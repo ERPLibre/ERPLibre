@@ -13,7 +13,9 @@
 # Ce que la migration produit survit au conteneur, dans des volumes nommés :
 # rapports, archives et cluster PostgreSQL 16 (private/), bases archivées
 # (image_db/), bases restaurées (PostgreSQL), leur filestore, et les
-# préférences du TODO. Les checkouts de travail (~/erplibre_worktree), eux,
+# préférences du TODO. Les sauvegardes finales des migrations
+# (private/image_db/) vont, elles, dans un dossier de l'hôte,
+# EL_MIGRATION_OUTPUT. Les checkouts de travail (~/erplibre_worktree), eux,
 # ne durent qu'une session : leur administration git vit dans le .git de
 # l'image, qui ne persiste pas.
 services:
@@ -40,6 +42,8 @@ services:
     volumes:
       - ${EL_MIGRATION_BACKUPS:?EL_MIGRATION_BACKUPS names the folder of the backups}:/backups:ro
       - migration_private:/home/erplibre/ERPLibre/private
+      # Les sauvegardes finales des migrations arrivent sur l'hôte.
+      - ${EL_MIGRATION_OUTPUT:?EL_MIGRATION_OUTPUT names the folder of the final backups}:/home/erplibre/ERPLibre/private/image_db
       - migration_image_db:/home/erplibre/ERPLibre/image_db
       - migration_postgresql:/var/lib/postgresql
       - migration_odoo_data:/home/erplibre/.local/share/Odoo

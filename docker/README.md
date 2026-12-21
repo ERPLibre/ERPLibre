@@ -120,6 +120,12 @@ u:<uid>:rX`, recursive and default), says so first and prints how to remove
 it; `--no-acl` skips it. The account cannot be root: PostgreSQL refuses to
 run as root.
 
+The final backup of each migration lands on the host, in the folder given by
+`--output=<folder>` (default `private/image_db/` of this checkout), mounted
+as the container's `private/image_db/`; under rootless Docker the same uid
+gets write access to it (`u:<uid>:rwX`). The migration prints its absolute
+path at the end and the HTML report shows it.
+
 The backups are read-only under `/backups`, read by an account with the uid
 of whoever built the image: a backup in mode 0600 owned by another host
 account stays unreadable. Reports, archives, restored databases and their

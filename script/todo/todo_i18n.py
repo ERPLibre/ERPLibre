@@ -34732,6 +34732,14 @@ TRANSLATIONS = {
         "fr": "Sauvegarde restaurée",
         "en": "Backup restored",
     },
+    "Final backup": {
+        "fr": "Sauvegarde finale",
+        "en": "Final backup",
+    },
+    "The final backup was not written": {
+        "fr": "La sauvegarde finale n'a pas été écrite",
+        "en": "The final backup was not written",
+    },
     "Decisions": {
         "fr": "Décisions",
         "en": "Decisions",

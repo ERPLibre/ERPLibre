@@ -55,6 +55,8 @@ from script.todo.version_manager import odoo_tree_layout  # noqa: F401
 _logger = logging.getLogger(__name__)
 
 PYTHON_BIN = ".venv.erplibre/bin/python3"
+# Où va la sauvegarde finale d'une migration, dans le checkout principal.
+FINAL_BACKUP_DIR = os.path.join("private", "image_db")
 # L'état d'une migration appartient au checkout (migration_state).
 UPGRADE_DATABASE_CONFIG_LOG = migration_state.PROGRESSION
 UPGRADE_LOCK = migration_state.LOCK
@@ -183,6 +185,9 @@ STEP_OWNED_KEY = {
         "unique_duplicates",
         "python_dependencies",
         "cow_block_grafts",
+        # La sauvegarde finale de la migration terminée : rejouer un palier
+        # la rend périmée.
+        "final_backup",
     ),
 }
 
@@ -1963,25 +1968,32 @@ class TodoUpgrade:
             # on revient à la même invite, exactement là où l'on était.
 
     @staticmethod
-    def backup_command(answer, template, default_cmd):
-        """La commande de sauvegarde à lancer, ou « » pour ne rien faire.
+    def final_backup_path(answer, default_name, main_root):
+        """Le chemin absolu du zip de la sauvegarde finale, ou None.
 
         Trois réponses, trois sens, et le troisième est celui qui piège :
-        « n » refuse, « y » ou Entrée prend le nom horodaté, et TOUT LE
+        « n » refuse, « y » ou Entrée prend `default_name`, et TOUT LE
         RESTE est un nom de fichier. Une réponse comme « non.zip » est donc
         un fichier, pas un refus — d'où la comparaison exacte plutôt qu'un
         début de mot.
 
-        Entrée sauvegarde : au bout d'une migration de plusieurs heures,
-        l'archive est ce qu'on voulait de toute façon. Mais refuser doit
-        rester possible, et avoir un mot pour le dire.
+        Un nom nu va dans `<main_root>/private/image_db/` : le checkout
+        principal, et non le checkout de travail où la migration tourne,
+        que l'on supprime avec ce qu'il contient ; et private/, que la
+        règle « image_db » du .gitignore garde hors de git, plutôt
+        qu'image_db/, clone du dépôt public d'images. Un nom qui contient
+        « / » est un chemin, pris tel quel. « .zip » est ajouté s'il
+        manque.
         """
         reponse = (answer or "").strip()
         if reponse.lower() in ("", "n"):
-            return ""
-        if reponse.lower() == "y":
-            return default_cmd
-        return f"{template} {reponse}"
+            return None
+        nom = default_name if reponse.lower() == "y" else reponse
+        if not nom.endswith(".zip"):
+            nom += ".zip"
+        if "/" in nom:
+            return os.path.abspath(os.path.expanduser(nom))
+        return os.path.join(os.path.abspath(main_root), FINAL_BACKUP_DIR, nom)
 
     def show_migration_status(self):
         """Ouvrir l'état de la migration, en plein écran.
@@ -4313,16 +4325,8 @@ class TodoUpgrade:
         self.add_comment_progression(msg)
         self.finished = True
 
-        cmd_backup_template = f"./odoo_bin.sh db dump {database_name_upgrade} --image"
-        cmd_backup = f"{cmd_backup_template} {database_name_upgrade}_finish_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
-        print(f"✨ {t('A backup can be created')} :\n{cmd_backup}")
-        status = self.ask(
-            f"💬 {t('Export a backup?')} (Y/n, {t('or type filename.zip')}) : ",
-            default="y",
-        ).strip()
-        cmd_backup = self.backup_command(status, cmd_backup_template, cmd_backup)
-        if cmd_backup:
-            self.todo_upgrade_execute(cmd_backup)
+        if database_name_upgrade:
+            self.prompt_final_backup(database_name_upgrade)
 
         if database_name_upgrade:
             self.prompt_migration_report(database_name, database_name_upgrade)
@@ -4330,6 +4334,50 @@ class TodoUpgrade:
         status = self.ask(f"💬 {t('Test the migration, press y/Y')} : ")
         if status.lower().strip() == "y":
             self.todo.prompt_execute_selenium_and_run_db(database_name_upgrade)
+
+    def prompt_final_backup(self, database_name_upgrade):
+        """Proposer la sauvegarde finale, et retenir où elle est écrite.
+
+        Le chemin, absolu, va dans `final_backup` de la progression — que
+        le rapport HTML affiche — seulement quand le dump a réussi et que
+        le fichier existe : un nom tapé peut désigner un zip laissé par un
+        essai précédent. Le chemin est affiché une dernière fois en fin de
+        session par `print_final_backup`, après les lignes d'Odoo.
+        """
+        from script.odoo.migration import migration_archive
+
+        horodatage = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+        defaut = f"{database_name_upgrade}_finish_{horodatage}"
+        principal = migration_archive.main_root(".")
+        propose = self.final_backup_path("y", defaut, principal)
+        print(f"✨ {t('A backup can be created')} :\n{propose}")
+        answer = self.ask(
+            f"💬 {t('Export a backup?')} (Y/n, {t('or type filename.zip')}) : ",
+            default="y",
+        ).strip()
+        chemin = self.final_backup_path(answer, defaut, principal)
+        if not chemin:
+            return None
+        avant = os.path.getmtime(chemin) if os.path.isfile(chemin) else None
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        status, _cmd = self.todo_upgrade_execute(
+            f"./odoo_bin.sh db dump {shlex.quote(database_name_upgrade)}"
+            f" {shlex.quote(chemin)}"
+        )
+        ecrit = os.path.isfile(chemin) and os.path.getmtime(chemin) != avant
+        if status or not ecrit:
+            print(f"❌ {t('The final backup was not written')} : {chemin}")
+            return None
+        self.dct_progression["final_backup"] = chemin
+        self.write_config()
+        print(f"💾 {t('Final backup')} : {chemin}")
+        return chemin
+
+    def print_final_backup(self):
+        """La dernière ligne d'une migration terminée : où est sa sauvegarde."""
+        chemin = (self.dct_progression or {}).get("final_backup")
+        if chemin and getattr(self, "finished", False):
+            print(f"💾 {t('Final backup')} : {chemin}")
 
     def archive_session(self, rewound=False):
         """Copie l'essai de cette session dans l'archive commune des
