@@ -98,6 +98,12 @@ RUN /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
 # Jamais 0 : useradd refuserait l'uid de root, et un compte root ferait
 # tourner Odoo avec tous les droits.
 #
+# umask 022 dans /etc/bash.bashrc : « docker exec » démarre ses processus en
+# umask 0000, là où le processus principal du conteneur a 0022, et un shell
+# ouvert ainsi écrirait dans les volumes — bases, sauvegardes, rapports —
+# des fichiers que tout compte peut modifier. bash le lit à chaque shell
+# interactif, celui de l'entrypoint comme celui de « docker exec -it ».
+#
 # sudo sans mot de passe, parce que les installateurs l'appellent comme sur
 # un hôte ; ces variables traversent sudo, qui sinon les retire, et apt
 # poserait des questions à une construction sans terminal.
@@ -109,7 +115,10 @@ RUN if [ "${EL_UID}" = 0 ]; then echo "EL_UID=0 : le compte de la migration ne p
          'Defaults env_keep += "DEBIAN_FRONTEND EL_NON_INTERACTIVE EL_INSTALL_MISE"' \
          > /etc/sudoers.d/erplibre \
     && chmod 0440 /etc/sudoers.d/erplibre \
-    && visudo -cf /etc/sudoers.d/erplibre
+    && visudo -cf /etc/sudoers.d/erplibre \
+    && printf '\n%s\n%s\n' \
+         '# ERPLibre : docker exec démarre ses processus en umask 0000.' \
+         'umask 022' >> /etc/bash.bashrc
 
 USER erplibre
 # Docker pose HOME pour USER, pas USER ni LOGNAME. Les installateurs lisent

@@ -109,6 +109,11 @@ class TestCouches(unittest.TestCase):
         self.assertRegex(DOCKERFILE, r"(?m)^ENV USER=erplibre")
         self.assertIn('if [ "${EL_UID}" = 0 ]', DOCKERFILE)
 
+    def test_umask_des_shells_interactifs(self):
+        # docker exec démarre en umask 0000 : les volumes recevraient des
+        # fichiers modifiables par tous.
+        self.assertRegex(DOCKERFILE, r"'umask 022' >> /etc/bash.bashrc")
+
     def test_mise_autorise_sans_terminal(self):
         self.assertRegex(DOCKERFILE, r"EL_INSTALL_MISE=1")
 
