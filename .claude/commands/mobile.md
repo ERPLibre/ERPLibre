@@ -104,7 +104,7 @@ npx cap open android     # Ouvrir Android Studio
 - **Stockage sécurisé** : `capacitor-secure-storage-plugin` (tokens, clés)
 - **SQLite** : toujours passer par `DatabaseService`, jamais directement
 - **Offline-first** : sync avec ERPLibre via `syncService.ts`
-- **Banc d'essai** (TODO › Execute › Mobile › [19]) : Odoo 18 jetable, ntfy,
+- **Banc d'essai** (TODO › Execute › Mobile › [20]) : Odoo 18 jetable, ntfy,
   répondeur STUN `script/todo/mobile_bench_stun.py` et pair web d'appel
   `script/todo/mobile_bench_callpeer.py` ; mode d'emploi dans
   `script/todo/README.md`
@@ -117,6 +117,10 @@ npx cap open android     # Ouvrir Android Studio
 - **RAM et CPU des applis** (TODO › Execute › Mobile › [18]) : classement
   par paquet, RAM de `dumpsys meminfo` (PSS, sinon RSS), CPU d'une itération
   de `top` (repli `dumpsys cpuinfo`), lu par `script/todo/mobile_app_top.py`
+- **Ports réseau des applis** (TODO › Execute › Mobile › [19]) : sockets à
+  l'écoute, exposés d'abord, et connexions établies, chacun avec son uid et
+  son paquet ; `ss`, sinon `netstat`, sinon `/proc/net`, lus par
+  `script/todo/mobile_app_ports.py`
 - **Compilation native, protoc et flatc hôtes** : le manifeste fige
   sentencepiece `v0.2.3` et whisper.cpp `v1.9.6`. sentencepiece `v0.2.3`
   récupère protobuf et flatbuffers et exige un `protoc` et un `flatc`

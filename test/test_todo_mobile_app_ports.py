@@ -1,0 +1,585 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""TODO › Exécution › Mobile › Ports réseau des applis (adb).
+
+Aucun adb ne part : chaque sortie de ss, de netstat, de /proc/net et de
+`list packages -U` est un texte écrit ici, l'exécuteur est doublé. Les
+paquets, numéros de série, uid et inodes sont inventés ; les adresses
+viennent des blocs réservés à la documentation (RFC 5737).
+
+Ce que ces tests gardent :
+
+- `adresse:port` sous les formes de ss et de netstat : crochets, `*`,
+  `%interface`, IPv4 dans IPv6 ;
+- ss : l'en-tête, les états d'iproute2, l'uid absent qui vaut root quand
+  `ino:` est là, la ligne de détails renvoyée à la ligne, le processus de
+  `users:` ;
+- netstat (toybox) : l'état vide d'un UDP non connecté, l'uid en nombre,
+  le processus de -p ;
+- /proc/net : les mots petit-boutistes en IPv4 et IPv6, les états en
+  hexadécimal, un fichier absent ignoré ;
+- les paquets : uid partagé, uid d'un autre utilisateur ramené à l'appId ;
+- l'exposition, le propriétaire, le service et l'ordre : exposés d'abord ;
+- la lecture : ss d'abord, netstat puis /proc/net en repli seulement, cmd
+  puis pm pour les paquets, un appareil non autorisé sans liste de paquets ;
+- l'entrée : aucun appareil prêt, les deux tableaux, les avis que les
+  sockets justifient, le français, l'entrée [19] du menu.
+"""
+
+import contextlib
+import io
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+RACINE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE))
+sys.argv = ["todo.py"]
+
+from script.todo import mobile_adb, mobile_menu, todo_i18n  # noqa: E402
+from script.todo import mobile_app_ports as ports  # noqa: E402
+from script.todo.todo import TODO  # noqa: E402
+
+ADB = "/opt/inventé/platform-tools/adb"
+SERIE = "PORTFAKE0001"
+SERIE2 = "PORTFAKE0002"
+
+DEVICES = f"""List of devices attached
+{SERIE}            device usb:1-1 product:fauxprod model:PHONE_FAUX device:fauxdev transport_id:1
+{SERIE2}           unauthorized usb:1-2 transport_id:2
+"""
+
+SS = """Netid State     Recv-Q Send-Q          Local Address:Port            Peer Address:Port Process
+udp   UNCONN    0      0                     0.0.0.0:5353                 0.0.0.0:*     uid:10077 ino:40001 sk:1 <->
+tcp   LISTEN    0      4                     0.0.0.0:5555                 0.0.0.0:*     uid:2000 ino:40002 sk:2 <->
+tcp   LISTEN    0      50                  127.0.0.1:8080                 0.0.0.0:*     uid:10123 ino:40003 sk:3 <->
+tcp   LISTEN    0      10                          *:7070                       *:*     ino:40004 sk:4 users:(("faux_daemon",pid=700,fd=9)) <->
+tcp   ESTAB     0      0      [::ffff:192.0.2.10]:41000  [::ffff:198.51.100.7]:443
+\t uid:10123 ino:40005 sk:5 <->
+tcp   TIME-WAIT 0      0                  192.0.2.10:41002           198.51.100.7:443
+tcp   LISTEN    0      50                    [::1]:9000                    [::]:*     uid:10200 ino:40006 sk:6 <->
+"""
+
+NETSTAT = """Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode       PID/Program Name
+tcp        0      0 0.0.0.0:5555            0.0.0.0:*               LISTEN      2000       40002       -
+tcp        0      0 127.0.0.1:8080          0.0.0.0:*               LISTEN      10123      40003       -
+tcp6       0      0 ::ffff:192.0.2.10:41000 ::ffff:198.51.100.7:443 ESTABLISHED 10123      40005       4100/com.exemple.notes
+tcp        0      0 192.0.2.10:41002        198.51.100.7:443        TIME_WAIT   0          0           -
+udp        0      0 0.0.0.0:5353            0.0.0.0:*                           10077      40001       -
+udp6       0      0 [::]:5353               [::]:*                              10077      40007       -
+"""
+
+_TCP = (
+    "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when"
+    " retrnsmt   uid  timeout inode"
+)
+_UDP = _TCP + " ref pointer drops"
+_SUITE = "00000000:00000000 00:00000000 00000000"
+PROC = f"""## tcp
+{_TCP}
+   0: 00000000:15B3 00000000:0000 0A {_SUITE}  2000        0 40002 1 0000000000000000 100 0 0 10 0
+   1: 0100007F:1F90 00000000:0000 0A {_SUITE} 10123        0 40003 1 0000000000000000 100 0 0 10 0
+   2: 0A0200C0:A028 076433C6:01BB 01 {_SUITE} 10123        0 40005 2 0000000000000000 20 4 30 10 -1
+   3: 0A0200C0:A02A 076433C6:01BB 06 {_SUITE}     0        0 0 3 0000000000000000
+## tcp6
+{_TCP}
+   0: 00000000000000000000000001000000:2328 00000000000000000000000000000000:0000 0A {_SUITE} 10200        0 40006 1 0000000000000000 100 0 0 10 0
+   1: 0000000000000000FFFF00000100007F:1F91 00000000000000000000000000000000:0000 0A {_SUITE} 1010123        0 40008 1 0000000000000000 100 0 0 10 0
+## udp
+{_UDP}
+ 1200: 00000000:14E9 00000000:0000 07 {_SUITE} 10077        0 40001 2 0000000000000000 0
+## udp6
+cat: /proc/net/udp6: No such file or directory
+"""
+
+PAQUETS = """package:com.exemple.notes uid:10123
+package:org.exemple.cartes uid:10077
+package:com.exemple.partage uid:10200
+package:com.exemple.partage.extension uid:10200
+"""
+
+SS_ABSENT = "/system/bin/sh: ss: inaccessible or not found\n"
+NETLINK_REFUSE = "Cannot open netlink socket: Permission denied\n"
+NON_AUTORISE = (
+    "error: device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set\n"
+)
+
+
+class Resultat:
+    def __init__(self, code, sortie, erreur=""):
+        self.returncode = code
+        self.stdout = sortie
+        self.stderr = erreur
+
+
+class FauxRun:
+    """Double de subprocess.run : `reponses` associe les arguments après
+    l'exécutable à (code, sortie[, erreur]). Retient chaque argv."""
+
+    def __init__(self, reponses):
+        self.reponses = dict(reponses)
+        self.appels = []
+
+    def __call__(self, argv, **_kw):
+        self.appels.append(list(argv))
+        cle = " ".join(argv[1:])
+        if cle not in self.reponses:
+            raise AssertionError(f"commande imprévue : {cle}")
+        return Resultat(*self.reponses[cle])
+
+    def commandes(self):
+        return [" ".join(a[1:]) for a in self.appels]
+
+
+def cle(serie, args):
+    return " ".join(["-s", serie] + args)
+
+
+CLE_SS = cle(SERIE, ports.SS_ARGS)
+CLE_NETSTAT = cle(SERIE, ports.NETSTAT_ARGS)
+CLE_PROC = cle(SERIE, ports.PROC_ARGS)
+CLE_CMD = cle(SERIE, ports.PACKAGES_ARGS[0])
+CLE_PM = cle(SERIE, ports.PACKAGES_ARGS[1])
+
+
+class LesAdresses(unittest.TestCase):
+    def test_endpoints_of_ss_and_netstat(self):
+        for texte, attendu in (
+            ("0.0.0.0:5555", ("0.0.0.0", 5555)),
+            ("*:7070", ("*", 7070)),
+            ("[::]:*", ("::", 0)),
+            ("[::ffff:192.0.2.10]:41000", ("::ffff:192.0.2.10", 41000)),
+            ("::ffff:192.0.2.10:41000", ("::ffff:192.0.2.10", 41000)),
+            ("0.0.0.0%wlan0:67", ("0.0.0.0", 67)),
+            ("[fe80::1]%wlan0:5353", ("fe80::1", 5353)),
+            ("0.0.0.0:http", ("0.0.0.0", "http")),
+        ):
+            with self.subTest(texte=texte):
+                self.assertEqual(attendu, ports.split_endpoint(texte))
+
+    def test_proc_words_are_little_endian(self):
+        self.assertEqual(
+            ("127.0.0.1", 8080), ports.decode_proc_address("0100007F:1F90")
+        )
+        self.assertEqual(
+            ("192.0.2.10", 41000), ports.decode_proc_address("0A0200C0:A028")
+        )
+        self.assertEqual(
+            ("::1", 9000),
+            ports.decode_proc_address("00000000000000000000000001000000:2328"),
+        )
+        self.assertEqual(
+            ("::ffff:127.0.0.1", 8081),
+            ports.decode_proc_address("0000000000000000FFFF00000100007F:1F91"),
+        )
+
+
+class Ss(unittest.TestCase):
+    def test_states_uids_and_details(self):
+        sockets = ports.parse_ss(SS)
+        self.assertEqual(7, len(sockets))
+        udp, adb, local, root, connexion, attente, v6 = sockets
+        self.assertEqual(
+            ("udp", "0.0.0.0", 5353, "UNCONN", 10077),
+            (udp.proto, udp.address, udp.port, udp.state, udp.uid),
+        )
+        self.assertEqual((5555, "LISTEN", 2000), (adb.port, adb.state, adb.uid))
+        # ss tait l'uid 0 : `ino:` sans `uid:` désigne root.
+        self.assertEqual(
+            ("*", 0, "faux_daemon"), (root.address, root.uid, root.program)
+        )
+        # Les détails renvoyés à la ligne complètent le socket précédent.
+        self.assertEqual(
+            ("ESTABLISHED", 10123, 443),
+            (connexion.state, connexion.uid, connexion.remote_port),
+        )
+        self.assertEqual("::ffff:192.0.2.10", connexion.address)
+        self.assertEqual(("TIME_WAIT", None), (attente.state, attente.uid))
+        self.assertEqual(("::1", 9000, 10200), (v6.address, v6.port, v6.uid))
+        self.assertEqual(
+            ("127.0.0.1", 8080, 10123), (local.address, local.port, local.uid)
+        )
+
+    def test_no_header_reads_nothing(self):
+        self.assertIsNone(ports.parse_ss(SS_ABSENT))
+        self.assertIsNone(ports.parse_ss(""))
+
+
+class Netstat(unittest.TestCase):
+    def test_blank_udp_state_uid_and_program(self):
+        sockets = ports.parse_netstat(NETSTAT)
+        self.assertEqual(6, len(sockets))
+        adb, _local, connexion, attente, udp, udp6 = sockets
+        self.assertEqual(
+            ("tcp", 5555, "LISTEN", 2000, ""),
+            (adb.proto, adb.port, adb.state, adb.uid, adb.program),
+        )
+        self.assertEqual(
+            ("tcp", "ESTABLISHED", "com.exemple.notes", 443),
+            (
+                connexion.proto,
+                connexion.state,
+                connexion.program,
+                connexion.remote_port,
+            ),
+        )
+        self.assertEqual("TIME_WAIT", attente.state)
+        self.assertEqual(("udp", "UNCONN", 10077), (udp.proto, udp.state, udp.uid))
+        self.assertEqual(("::", 5353), (udp6.address, udp6.port))
+
+    def test_no_header_reads_nothing(self):
+        self.assertIsNone(ports.parse_netstat("netstat: not found\n"))
+
+
+class ProcNet(unittest.TestCase):
+    def test_sections_states_and_missing_file(self):
+        sockets = ports.parse_proc_net(PROC)
+        self.assertEqual(7, len(sockets))
+        adb = sockets[0]
+        self.assertEqual(
+            ("tcp", "0.0.0.0", 5555, "LISTEN", 2000),
+            (adb.proto, adb.address, adb.port, adb.state, adb.uid),
+        )
+        connexion = sockets[2]
+        self.assertEqual(
+            ("ESTABLISHED", "198.51.100.7:443", 443),
+            (connexion.state, connexion.remote, connexion.remote_port),
+        )
+        self.assertEqual("0x06", sockets[3].state)
+        self.assertEqual(
+            ("tcp", "::1", 9000),
+            (sockets[4].proto, sockets[4].address, sockets[4].port),
+        )
+        self.assertEqual(1010123, sockets[5].uid)
+        udp = sockets[6]
+        self.assertEqual(
+            ("udp", 5353, "UNCONN", 10077), (udp.proto, udp.port, udp.state, udp.uid)
+        )
+
+    def test_no_section_reads_nothing(self):
+        self.assertIsNone(ports.parse_proc_net(NON_AUTORISE))
+
+
+class LesPaquets(unittest.TestCase):
+    def test_shared_uid_and_other_user(self):
+        paquets = ports.parse_packages(
+            PAQUETS + "package:com.exemple.double uid:10300,1010300\n"
+        )
+        self.assertEqual(
+            ["com.exemple.partage", "com.exemple.partage.extension"], paquets[10200]
+        )
+        self.assertEqual(["com.exemple.double"], paquets[10300])
+        self.assertEqual({}, ports.parse_packages("Error: unknown option -U\n"))
+
+
+class LeProprietaire(unittest.TestCase):
+    def test_owner_by_app_id(self):
+        paquets = ports.parse_packages(PAQUETS)
+        for uid, attendu in (
+            (None, ("unknown", "")),
+            (0, ("system", "root")),
+            (1000, ("system", "system")),
+            (2000, ("system", "shell")),
+            (1066, ("system", "")),
+            (10123, ("package", "com.exemple.notes")),
+            # L'utilisateur 10 porte le même appId.
+            (1010123, ("package", "com.exemple.notes")),
+            (10999, ("unknown", "")),
+            (99005, ("unknown", "")),
+        ):
+            with self.subTest(uid=uid):
+                self.assertEqual(attendu, ports.owner(uid, paquets))
+        self.assertEqual(("unknown", ""), ports.owner(10123, None))
+
+
+class LExposition(unittest.TestCase):
+    def test_exposure_of_addresses(self):
+        for adresse, attendu in (
+            ("*", "all"),
+            ("0.0.0.0", "all"),
+            ("::", "all"),
+            ("::ffff:0.0.0.0", "all"),
+            ("127.0.0.1", "loopback"),
+            ("127.0.0.53", "loopback"),
+            ("::1", "loopback"),
+            ("::ffff:127.0.0.1", "loopback"),
+            ("192.0.2.10", "address"),
+            ("fe80::1", "address"),
+            ("illisible", "address"),
+        ):
+            with self.subTest(adresse=adresse):
+                self.assertEqual(attendu, ports.exposure(adresse))
+
+    def test_service_and_order(self):
+        sockets = ports.keep(ports.parse_ss(SS))
+        sockets.sort(key=ports.sort_key)
+        self.assertEqual(
+            [5353, 5555, 7070, 8080, 9000, 41000], [s.port for s in sockets]
+        )
+        self.assertEqual(
+            ["mDNS", "adb tcpip", "", "HTTP alt", "", "HTTPS"],
+            [ports.service(s) for s in sockets],
+        )
+        self.assertNotIn("TIME_WAIT", [s.state for s in sockets])
+
+
+class LaLecture(unittest.TestCase):
+    def test_ss_first(self):
+        run = FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual([CLE_SS, CLE_CMD], run.commandes())
+        self.assertEqual("ss", releve.source)
+        self.assertEqual(6, len(releve.sockets))
+        self.assertEqual(["com.exemple.notes"], releve.packages[10123])
+
+    def test_netstat_then_proc_as_fallbacks(self):
+        run = FauxRun(
+            {
+                CLE_SS: (1, "", NETLINK_REFUSE),
+                CLE_NETSTAT: (0, NETSTAT),
+                CLE_CMD: (0, PAQUETS),
+            }
+        )
+        self.assertEqual("netstat", ports.read(SERIE, adb=ADB, run=run).source)
+        run = FauxRun(
+            {
+                CLE_SS: (127, "", SS_ABSENT),
+                CLE_NETSTAT: (127, "", "netstat: not found\n"),
+                # Le dernier cat échoue sur udp6 : la boucle rend 1.
+                CLE_PROC: (1, PROC),
+                CLE_CMD: (0, PAQUETS),
+            }
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual([CLE_SS, CLE_NETSTAT, CLE_PROC, CLE_CMD], run.commandes())
+        self.assertEqual("proc", releve.source)
+        self.assertEqual(6, len(releve.sockets))
+
+    def test_ss_without_netlink_falls_back_to_netstat(self):
+        # ss répond 0 mais sans netlink : liste partielle, sans uid, octets
+        # bruts (décodés en U+FFFD) dans la colonne d'état.
+        partiel = (
+            SS.splitlines()[0] + "\n" + NETLINK_REFUSE
+            + "udp    \ufffdC\ufffd{ 0      0      0.0.0.0:41000   0.0.0.0:*\n"
+            + "udp    UNCONN     0      0      0.0.0.0:5353    0.0.0.0:*\n"
+        )
+        run = FauxRun(
+            {CLE_SS: (0, partiel), CLE_NETSTAT: (0, NETSTAT), CLE_CMD: (0, PAQUETS)}
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual([CLE_SS, CLE_NETSTAT, CLE_CMD], run.commandes())
+        self.assertEqual("netstat", releve.source)
+        self.assertTrue(all(s.uid is not None for s in releve.sockets))
+
+    def test_unnamed_states_are_counted_not_listed(self):
+        # netstat écrit UNKNOWN pour un code d'état TCP hors de la liste.
+        inconnu = "tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -\n"
+        run = FauxRun({CLE_SS: (127, "", SS_ABSENT), CLE_NETSTAT: (0, NETSTAT + inconnu), CLE_CMD: (0, PAQUETS)})
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual(1, releve.unnamed)
+        self.assertNotIn(50001, [s.port for s in releve.sockets])
+        self.assertEqual(0, ports.read(SERIE, adb=ADB, run=FauxRun({CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)})).unnamed)
+
+    def test_a_raw_state_reads_unknown(self):
+        partiel = (
+            SS.splitlines()[0] + "\n"
+            + "udp    \ufffdC\ufffd{ 0      0      0.0.0.0:41000   0.0.0.0:*\n"
+        )
+        self.assertEqual(["UNKNOWN"], [s.state for s in ports.parse_ss(partiel)])
+
+    def test_an_empty_ss_list_falls_back(self):
+        entete = SS.splitlines()[0] + "\n"
+        run = FauxRun(
+            {
+                CLE_SS: (0, entete),
+                CLE_NETSTAT: (0, NETSTAT.split("tcp ")[0]),
+                CLE_PROC: (0, "## tcp\n" + _TCP + "\n"),
+                CLE_CMD: (0, PAQUETS),
+            }
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual("proc", releve.source)
+        self.assertEqual([], releve.sockets)
+
+    def test_pm_when_cmd_lists_nothing(self):
+        run = FauxRun(
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (255, "", "cmd: Can't find service: package\n"),
+                CLE_PM: (0, PAQUETS),
+            }
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual([CLE_SS, CLE_CMD, CLE_PM], run.commandes())
+        self.assertIn(10077, releve.packages)
+
+    def test_unauthorized_device_reads_nothing(self):
+        run = FauxRun(
+            {
+                CLE_SS: (1, "", NON_AUTORISE),
+                CLE_NETSTAT: (1, "", NON_AUTORISE),
+                CLE_PROC: (1, "", NON_AUTORISE),
+            }
+        )
+        releve = ports.read(SERIE, adb=ADB, run=run)
+        self.assertEqual([CLE_SS, CLE_NETSTAT, CLE_PROC], run.commandes())
+        self.assertIsNone(releve.source)
+        self.assertIsNone(releve.packages)
+        self.assertTrue(releve.error.startswith("error: device unauthorized."))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, todo_i18n, "_current_lang", todo_i18n._current_lang)
+        todo_i18n._current_lang = "en"
+        self.todo = TODO.__new__(TODO)
+
+    def jouer(self, reponses, run):
+        """(sortie, run, rendu) de l'entrée, `reponses` servant input()."""
+        with (
+            mock.patch.object(mobile_adb, "adb_path", return_value=ADB),
+            mock.patch.object(mobile_adb.subprocess, "run", run),
+            mock.patch("builtins.input", side_effect=list(reponses)),
+            contextlib.redirect_stdout(io.StringIO()) as sortie,
+        ):
+            rendu = self.todo._mobile_app_ports()
+        return sortie.getvalue(), run, rendu
+
+
+class LEntree(Base):
+    def test_no_ready_device_reads_nothing(self):
+        run = FauxRun(
+            {"devices -l": (0, f"List of devices attached\n{SERIE2} unauthorized\n")}
+        )
+        sortie, run, rendu = self.jouer([], run)
+        self.assertIsNone(rendu)
+        self.assertEqual(["devices -l"], run.commandes())
+        self.assertIn("No device ready.", sortie)
+
+    def test_tables_advice_then_enter_reads_again_then_back(self):
+        run = FauxRun(
+            {"devices -l": (0, DEVICES), CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)}
+        )
+        sortie, run, rendu = self.jouer(["", "x", "0"], run)
+        self.assertEqual(
+            ["devices -l", CLE_SS, CLE_CMD, CLE_SS, CLE_CMD], run.commandes()
+        )
+        self.assertEqual("ss", rendu.source)
+        self.assertIn(f"Device: {SERIE} [USB] PHONE FAUX", sortie)
+        self.assertIn("Listening ports, exposed first:", sortie)
+        lignes = sortie.splitlines()
+        premiere = next(i for i, l in enumerate(lignes) if "0.0.0.0:5353" in l)
+        boucle = next(i for i, l in enumerate(lignes) if "127.0.0.1:8080" in l)
+        self.assertLess(premiere, boucle)
+        self.assertRegex(
+            sortie,
+            r"udp\s+0\.0\.0\.0:5353\s+network: every address\s+mDNS\s+10077"
+            r"\s+org\.exemple\.cartes",
+        )
+        self.assertRegex(
+            sortie, r"tcp\s+0\.0\.0\.0:5555 .*adb tcpip\s+2000\s+system \(shell\)"
+        )
+        self.assertRegex(sortie, r"\*:7070 .*0\s+system \(root\) \[faux_daemon\]")
+        self.assertRegex(
+            sortie,
+            r"\[::1\]:9000\s+this phone only \(loopback\)\s+–\s+10200\s+"
+            r"com\.exemple\.partage, com\.exemple\.partage\.extension",
+        )
+        self.assertIn("Established connections:", sortie)
+        self.assertRegex(
+            sortie,
+            r"\[::ffff:192\.0\.2\.10\]:41000\s+\[::ffff:198\.51\.100\.7\]:443\s+HTTPS"
+            r"\s+10123\s+com\.exemple\.notes",
+        )
+        self.assertIn("5 listening, 3 exposed to the network, 1 established.", sortie)
+        self.assertIn("⚠ Exposed: other machines", sortie)
+        self.assertIn("Loopback: reachable from this phone only", sortie)
+        self.assertIn("adb over TCP listens on port 5555", sortie)
+        # 5555 est à shell (2000) ; seul 7070, à root, est signalé.
+        self.assertIn("should not expose listening sockets. Here: 7070.", sortie)
+        self.assertIn("Read with ss -tuanpe.", sortie)
+        self.assertIn("Unknown choice: x", sortie)
+        self.assertNotIn("package list could not be read", sortie)
+
+    def test_unreadable_packages_and_loopback_only(self):
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS.splitlines()[0] + "\n" + SS.splitlines()[3] + "\n"),
+                CLE_CMD: (1, "", "Error\n"),
+                CLE_PM: (1, "", "Error\n"),
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertIn("unknown uid", sortie)
+        self.assertIn("No established connection.", sortie)
+        self.assertIn("1 listening, 0 exposed to the network, 0 established.", sortie)
+        self.assertNotIn("⚠ Exposed", sortie)
+        self.assertNotIn("5555", sortie)
+        self.assertIn("The package list could not be read", sortie)
+
+    def test_unnamed_sockets_are_announced(self):
+        inconnu = "tcp        0      0 0.0.0.0:50001           0.0.0.0:*               UNKNOWN     1001       40010       -\n"
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (127, "", SS_ABSENT),
+                CLE_NETSTAT: (0, NETSTAT + inconnu),
+                CLE_CMD: (0, PAQUETS),
+            }
+        )
+        sortie, _run, rendu = self.jouer(["0"], run)
+        self.assertEqual("netstat", rendu.source)
+        self.assertIn("1 socket(s) in a state the phone does not name (UNKNOWN) are left out.", sortie)
+
+    def test_french_labels_and_no_reading(self):
+        todo_i18n._current_lang = "fr"
+        run = FauxRun(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (1, "", NON_AUTORISE),
+                CLE_NETSTAT: (1, "", NON_AUTORISE),
+                CLE_PROC: (1, "", NON_AUTORISE),
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertIn("Aucune lecture des ports", sortie)
+        self.assertIn("⚠ adb: error: device unauthorized.", sortie)
+
+    def test_french_table(self):
+        todo_i18n._current_lang = "fr"
+        run = FauxRun(
+            {"devices -l": (0, DEVICES), CLE_SS: (0, SS), CLE_CMD: (0, PAQUETS)}
+        )
+        sortie, _run, _rendu = self.jouer(["0"], run)
+        self.assertIn("Ports à l'écoute, les exposés d'abord :", sortie)
+        self.assertIn("réseau : toutes les adresses", sortie)
+        self.assertIn("ce téléphone seul (boucle locale)", sortie)
+        self.assertIn("système (shell)", sortie)
+        self.assertIn("5 à l'écoute, 3 exposé(s) au réseau, 1 établie(s).", sortie)
+
+    def test_menu_entry_19_dispatches(self):
+        for langue, libelle in (
+            ("fr", "[19] 🔌 Mobile - Ports réseau des applis (adb)"),
+            ("en", "[19] 🔌 Mobile - Network ports of the apps (adb)"),
+        ):
+            with self.subTest(langue=langue):
+                todo_i18n._current_lang = langue
+                with (
+                    mock.patch.object(
+                        mobile_menu.click, "prompt", side_effect=["19", "0"]
+                    ) as invite,
+                    mock.patch.object(TODO, "_menu_header", return_value=""),
+                    mock.patch.object(TODO, "_mobile_app_ports") as entree,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertIs(False, self.todo.prompt_execute_mobile())
+                entree.assert_called_once_with()
+                self.assertIn(libelle, invite.call_args_list[0][0][0])
+
+
+if __name__ == "__main__":
+    unittest.main()

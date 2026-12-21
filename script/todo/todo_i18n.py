@@ -34452,6 +34452,99 @@ TRANSLATIONS = {
         "fr": "Lu sur le téléphone en {cpu} s pour le CPU et {ram} s pour la RAM.",
         "en": "Read on the phone in {cpu} s for the CPU and {ram} s for the RAM.",
     },
+    # Mobile : ports réseau des applis (mobile_app_ports)
+    "Mobile - Network ports of the apps (adb)": {
+        "fr": "🔌 Mobile - Ports réseau des applis (adb)",
+        "en": "🔌 Mobile - Network ports of the apps (adb)",
+    },
+    "No port reading: neither ss, netstat nor /proc/net gave a socket list.": {
+        "fr": "Aucune lecture des ports : ni ss, ni netstat, ni /proc/net n'ont donné de liste de sockets.",
+        "en": "No port reading: neither ss, netstat nor /proc/net gave a socket list.",
+    },
+    "network: every address": {
+        "fr": "réseau : toutes les adresses",
+        "en": "network: every address",
+    },
+    "network: one address": {
+        "fr": "réseau : une adresse",
+        "en": "network: one address",
+    },
+    "this phone only (loopback)": {
+        "fr": "ce téléphone seul (boucle locale)",
+        "en": "this phone only (loopback)",
+    },
+    "{count} socket(s) in a state the phone does not name (UNKNOWN) are left out.": {
+        "fr": "{count} socket(s) dans un état que le téléphone ne nomme pas (UNKNOWN) sont laissés de côté.",
+        "en": "{count} socket(s) in a state the phone does not name (UNKNOWN) are left out.",
+    },
+    "Listening ports, exposed first:": {
+        "fr": "Ports à l'écoute, les exposés d'abord :",
+        "en": "Listening ports, exposed first:",
+    },
+    "Proto": {
+        "fr": "Proto",
+        "en": "Proto",
+    },
+    "Local address": {
+        "fr": "Adresse locale",
+        "en": "Local address",
+    },
+    "Remote address": {
+        "fr": "Adresse distante",
+        "en": "Remote address",
+    },
+    "Exposure": {
+        "fr": "Exposition",
+        "en": "Exposure",
+    },
+    "No listening port.": {
+        "fr": "Aucun port à l'écoute.",
+        "en": "No listening port.",
+    },
+    "Established connections:": {
+        "fr": "Connexions établies :",
+        "en": "Established connections:",
+    },
+    "No established connection.": {
+        "fr": "Aucune connexion établie.",
+        "en": "No established connection.",
+    },
+    "system": {
+        "fr": "système",
+        "en": "system",
+    },
+    "unknown uid": {
+        "fr": "uid inconnu",
+        "en": "unknown uid",
+    },
+    "{listening} listening, {exposed} exposed to the network, {established} established.": {
+        "fr": "{listening} à l'écoute, {exposed} exposé(s) au réseau, {established} établie(s).",
+        "en": "{listening} listening, {exposed} exposed to the network, {established} established.",
+    },
+    "Exposed: other machines on the networks of the phone can try to connect to these ports.": {
+        "fr": "Exposé : les autres machines des réseaux du téléphone peuvent tenter de se connecter à ces ports.",
+        "en": "Exposed: other machines on the networks of the phone can try to connect to these ports.",
+    },
+    "Loopback: reachable from this phone only, by any app on it allowed to use the network.": {
+        "fr": "Boucle locale : joignable depuis ce téléphone seulement, par toute appli qui y a le droit d'utiliser le réseau.",
+        "en": "Loopback: reachable from this phone only, by any app on it allowed to use the network.",
+    },
+    "adb over TCP listens on port 5555: any computer on the same network can try to connect, until the phone restarts or USB debugging is turned off.": {
+        "fr": "adb par TCP écoute sur le port 5555 : tout ordinateur du même réseau peut tenter de s'y connecter, jusqu'au redémarrage du téléphone ou à la désactivation du débogage USB.",
+        "en": "adb over TCP listens on port 5555: any computer on the same network can try to connect, until the phone restarts or USB debugging is turned off.",
+    },
+    "Android's network security best practices: root and system processes should not expose listening sockets. Here: {ports}.": {
+        "fr": "Bonnes pratiques de sécurité réseau d'Android : les processus root et system ne devraient exposer aucun socket à l'écoute. Ici : {ports}.",
+        "en": "Android's network security best practices: root and system processes should not expose listening sockets. Here: {ports}.",
+    },
+    "The package list could not be read: app uids stay numbers.": {
+        "fr": "La liste des paquets n'a pas pu se lire : les uid des applis restent des nombres.",
+        "en": "The package list could not be read: app uids stay numbers.",
+    },
+    "Read with {source}.": {
+        "fr": "Lu avec {source}.",
+        "en": "Read with {source}.",
+    },
     # Mobile : l'APK du banc avec la sonde d'appel (mobile_call_probe)
     "Mobile - Compile the call probe (bench)": {
         "fr": "📞 Mobile - Compiler la sonde d'appel (banc)",

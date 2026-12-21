@@ -23,8 +23,10 @@ une carte de test que le scénario réécrit, ses invites affichées au fil de
 l'eau et la touche Entrée lue sur le terminal du TODO ; le rapport
 des usages Gradle dépréciés du projet Android de l'application, chacun
 avec son fichier et sa ligne, à lire avant de monter de version Gradle,
-et le classement des applications d'un appareil prêt par mémoire vive et
-par processeur (mobile_app_top), relu sur Entrée ;
+le classement des applications d'un appareil prêt par mémoire vive et
+par processeur (mobile_app_top), et ses ports réseau, à l'écoute puis
+établis, chacun avec son exposition et l'application qui le tient
+(mobile_app_ports), tous deux relus sur Entrée ;
 le banc d'essai, un écran Textual (mobile_bench_tui) lancé dans son propre
 processus, qui monte un Odoo 18 et un ntfy jetables sur cet ordinateur et
 y fait passer les scénarios ; les émulateurs du poste (mobile_emulator) :
@@ -65,6 +67,7 @@ import click
 
 from script.todo import (
     mobile_adb,
+    mobile_app_ports,
     mobile_app_top,
     mobile_bench,
     mobile_bench_phone,
@@ -271,6 +274,7 @@ class MobileMenuMixin:
                     "Mobile - RAM and CPU ranking of the phone's apps"
                 )
             },
+            {"prompt_description": t("Mobile - Network ports of the apps (adb)")},
             {"section": t("Test bench")},
             {"prompt_description": t("Mobile test bench (TUI)")},
             {"section": t("Emulators")},
@@ -335,36 +339,38 @@ class MobileMenuMixin:
             elif status == "18":
                 self._mobile_app_top()
             elif status == "19":
-                self._mobile_bench_tui()
+                self._mobile_app_ports()
             elif status == "20":
-                self._mobile_emulators_status()
+                self._mobile_bench_tui()
             elif status == "21":
-                self._mobile_emulator_start()
+                self._mobile_emulators_status()
             elif status == "22":
-                self._mobile_emulator_stop()
+                self._mobile_emulator_start()
             elif status == "23":
-                self._mobile_emulator_restart()
+                self._mobile_emulator_stop()
             elif status == "24":
-                self._mobile_emulators_stop_all()
+                self._mobile_emulator_restart()
             elif status == "25":
-                self._mobile_emulator_create()
+                self._mobile_emulators_stop_all()
             elif status == "26":
-                self._mobile_emulator_download_image()
+                self._mobile_emulator_create()
             elif status == "27":
-                self._mobile_emulator_delete()
+                self._mobile_emulator_download_image()
             elif status == "28":
-                self._mobile_emulator_wipe()
+                self._mobile_emulator_delete()
             elif status == "29":
-                self._mobile_emulator_install_app()
+                self._mobile_emulator_wipe()
             elif status == "30":
-                self._mobile_emulator_launch_app()
+                self._mobile_emulator_install_app()
             elif status == "31":
-                self._mobile_emulator_screenshot()
+                self._mobile_emulator_launch_app()
             elif status == "32":
-                self._mobile_emulator_webview()
+                self._mobile_emulator_screenshot()
             elif status == "33":
-                self._mobile_emulator_snapshots()
+                self._mobile_emulator_webview()
             elif status == "34":
+                self._mobile_emulator_snapshots()
+            elif status == "35":
                 self._mobile_emulator_simulate()
             else:
                 print(t("Command not found !"))
@@ -3073,7 +3079,13 @@ class MobileMenuMixin:
         """Le classement des applications d'un appareil prêt par mémoire
         vive et par processeur (mobile_app_top.read), relu sur Entrée
         jusqu'à 0 ; rend la dernière Lecture, ou None quand aucun appareil
-        n'est lu.
+        n'est lu."""
+        return self._mobile_reread(mobile_app_top.read, self._mobile_app_top_show)
+
+    def _mobile_reread(self, lire, montrer):
+        """`montrer(lire(serial, adb=adb))` sur un appareil prêt, relu sur
+        Entrée jusqu'à 0 ; rend la dernière lecture, ou None quand aucun
+        appareil n'est lu.
 
         Seuls les appareils prêts sont proposés, le seul d'office ; les
         autres sont nommés avec le geste qui les rend prêts."""
@@ -3091,8 +3103,8 @@ class MobileMenuMixin:
         if appareil is None:
             return None
         while True:
-            lecture = mobile_app_top.read(appareil.serial, adb=adb)
-            self._mobile_app_top_show(lecture)
+            lecture = lire(appareil.serial, adb=adb)
+            montrer(lecture)
             while True:
                 reponse = input(t("Enter: read again, 0: back: ")).strip()
                 if reponse in ("", "0"):
@@ -3178,3 +3190,167 @@ class MobileMenuMixin:
         print(
             f"  ⏱ {message.format(cpu=f'{lecture.cpu_s:.1f}', ram=f'{lecture.ram_s:.1f}')}"
         )
+
+    def _mobile_app_ports(self):
+        """Les ports réseau d'un appareil prêt et l'application qui tient
+        chacun (mobile_app_ports.read), relus sur Entrée jusqu'à 0 ; rend
+        le dernier Releve, ou None quand aucun appareil n'est lu."""
+        return self._mobile_reread(
+            mobile_app_ports.read, self._mobile_app_ports_show
+        )
+
+    @staticmethod
+    def _mobile_app_ports_app(socket, paquets):
+        """La cellule Appli d'un socket : ses paquets, « système (nom) » ou
+        « uid inconnu », suivie du processus que donne -p, entre crochets."""
+        genre, nom = mobile_app_ports.owner(socket.uid, paquets)
+        if genre == "package":
+            cellule = nom
+        elif genre == "system":
+            cellule = t("system") + (f" ({nom})" if nom else "")
+        else:
+            cellule = t("unknown uid")
+        if socket.program:
+            cellule += f" [{socket.program}]"
+        return cellule
+
+    def _mobile_app_ports_show(self, releve):
+        """Les sockets à l'écoute, exposés d'abord, puis les connexions
+        établies, chacun avec son uid et son application, suivis du
+        décompte et des avis que les sockets lus justifient."""
+        print()
+        if releve.source is None:
+            print(
+                f"  ⚠ {t('No port reading: neither ss, netstat nor /proc/net gave a socket list.')}"
+            )
+            if releve.error:
+                print(f"  ⚠ adb: {releve.error.splitlines()[0]}")
+            return
+        expositions = {
+            "all": t("network: every address"),
+            "address": t("network: one address"),
+            "loopback": t("this phone only (loopback)"),
+        }
+        paquets = releve.packages
+
+        def uid(socket):
+            return "?" if socket.uid is None else str(socket.uid)
+
+        def adresse(socket):
+            if ":" in socket.address:
+                return f"[{socket.address}]:{socket.port}"
+            return f"{socket.address}:{socket.port}"
+
+        ecoute = [s for s in releve.sockets if s.listening]
+        connexions = [s for s in releve.sockets if not s.listening]
+        if ecoute:
+            print(f"  🔌 {t('Listening ports, exposed first:')}")
+            lignes = [
+                [
+                    t("Proto"),
+                    t("Local address"),
+                    t("Exposure"),
+                    t("Service"),
+                    "UID",
+                    t("App or process"),
+                ]
+            ]
+            for s in ecoute:
+                lignes.append(
+                    [
+                        s.proto,
+                        adresse(s),
+                        expositions[mobile_app_ports.exposure(s.address)],
+                        mobile_app_ports.service(s) or "–",
+                        uid(s),
+                        self._mobile_app_ports_app(s, paquets),
+                    ]
+                )
+            for ligne in _colonnes(lignes):
+                print(f"    {ligne}")
+        else:
+            print(f"  {t('No listening port.')}")
+        print()
+        if connexions:
+            print(f"  🔗 {t('Established connections:')}")
+            lignes = [
+                [
+                    t("Proto"),
+                    t("Local address"),
+                    t("Remote address"),
+                    t("Service"),
+                    "UID",
+                    t("App or process"),
+                ]
+            ]
+            for s in connexions:
+                lignes.append(
+                    [
+                        s.proto,
+                        adresse(s),
+                        s.remote,
+                        mobile_app_ports.service(s) or "–",
+                        uid(s),
+                        self._mobile_app_ports_app(s, paquets),
+                    ]
+                )
+            for ligne in _colonnes(lignes):
+                print(f"    {ligne}")
+        else:
+            print(f"  {t('No established connection.')}")
+        print()
+        exposes = [s for s in ecoute if mobile_app_ports.exposed(s)]
+        message = t(
+            "{listening} listening, {exposed} exposed to the network, {established} established."
+        )
+        print(
+            "  "
+            + message.format(
+                listening=len(ecoute),
+                exposed=len(exposes),
+                established=len(connexions),
+            )
+        )
+        if releve.unnamed:
+            print(
+                "  "
+                + t(
+                    "{count} socket(s) in a state the phone does not name (UNKNOWN) are left out."
+                ).format(count=releve.unnamed)
+            )
+        if exposes:
+            print(
+                f"  ⚠ {t('Exposed: other machines on the networks of the phone can try to connect to these ports.')}"
+            )
+        if len(exposes) < len(ecoute):
+            print(
+                f"  {t('Loopback: reachable from this phone only, by any app on it allowed to use the network.')}"
+            )
+        if any(s.port == mobile_app_ports.ADB_TCP_PORT for s in exposes):
+            print(
+                f"  ⚠ {t('adb over TCP listens on port 5555: any computer on the same network can try to connect, until the phone restarts or USB debugging is turned off.')}"
+            )
+        privilegies = sorted(
+            {
+                str(s.port)
+                for s in exposes
+                if s.uid is not None
+                and s.uid % mobile_app_ports.PER_USER_RANGE in (0, 1000)
+            }
+        )
+        if privilegies:
+            message = t(
+                "Android's network security best practices: root and system processes should not expose listening sockets. Here: {ports}."
+            )
+            print(f"  ⚠ {message.format(ports=', '.join(privilegies))}")
+        if paquets is None:
+            print(
+                f"  ⚠ {t('The package list could not be read: app uids stay numbers.')}"
+            )
+        sources = {
+            "ss": " ".join(mobile_app_ports.SS_ARGS[1:]),
+            "netstat": " ".join(mobile_app_ports.NETSTAT_ARGS[1:]),
+            "proc": "/proc/net",
+        }
+        message = t("Read with {source}.")
+        print(f"  {message.format(source=sources[releve.source])}")
