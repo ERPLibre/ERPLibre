@@ -43,6 +43,11 @@ Ce que ces tests gardent :
   processus, chacun non lu sans arrêter l'entrée ;
   un appareil non autorisé sans liste de paquets, la durée de chaque
   lecture ;
+- la comparaison : les sockets reconnus d'une source à l'autre, comptés
+  comme un multiensemble ; à la relecture, la marque + des apparus, les
+  ports fermés et les connexions parties nommés par le relevé précédent,
+  aucune comparaison entre deux sources, un relevé sans source qui ne
+  remplace pas le précédent ;
 - l'entrée : aucun appareil prêt, les interfaces d'abord, le réseau de
   chaque hôte distant et leur décompte, les tableaux, celui du trafic coupé et
   montré en entier par la lettre t, les processus par la lettre p, les
@@ -314,6 +319,18 @@ class FauxRun:
 
     def commandes(self):
         return [" ".join(a[1:]) for a in self.appels]
+
+
+class FauxRunSuite(FauxRun):
+    """FauxRun dont une réponse peut être une liste : chaque appel prend
+    la suivante, la dernière servant ensuite."""
+
+    def __call__(self, argv, **kw):
+        reponse = self.reponses.get(" ".join(argv[1:]))
+        if not isinstance(reponse, list):
+            return super().__call__(argv, **kw)
+        self.appels.append(list(argv))
+        return Resultat(*(reponse.pop(0) if len(reponse) > 1 else reponse[0]))
 
 
 def cle(serie, args):
@@ -2065,6 +2082,171 @@ class LEntree(Base):
                     self.assertIs(False, self.todo.prompt_execute_mobile())
                 entree.assert_called_once_with()
                 self.assertIn(libelle, invite.call_args_list[0][0][0])
+
+
+# Le relevé suivant de SS : 5555 fermé, 6100 ouvert, la connexion vers
+# 198.51.100.7 partie et une autre vers 198.51.100.9 apparue.
+SS_SUIVANT = SS.replace(
+    "tcp   LISTEN    0      4                     0.0.0.0:5555                 0.0.0.0:*     uid:2000 ino:40002 sk:2 <->\n",
+    "tcp   LISTEN    0      10                    0.0.0.0:6100                 0.0.0.0:*     uid:10123 ino:40040 sk:40 <->\n",
+).replace("41000  [::ffff:198.51.100.7]", "41006  [::ffff:198.51.100.9]")
+
+
+class LaComparaison(unittest.TestCase):
+    def test_sockets_matched_across_sources_as_a_multiset(self):
+        ecoute = ports.Socket("tcp", "0.0.0.0", 5555, ports.LISTEN, uid=2000)
+        mdns = ports.Socket("udp", "0.0.0.0", 5353, ports.UNCONN, uid=10077)
+        # ss écrit l'IPv4 dans IPv6 entre crochets, netstat sans ; le
+        # processus, que ss donne seul, ne compte pas.
+        connexion = ports.Socket(
+            "tcp",
+            "::ffff:192.0.2.10",
+            41000,
+            ports.ESTABLISHED,
+            remote="[::ffff:198.51.100.7]:443",
+            remote_port=443,
+            uid=10123,
+            program="exemple",
+        )
+        meme = ports.Socket(
+            "tcp",
+            "192.0.2.10",
+            41000,
+            ports.ESTABLISHED,
+            remote="198.51.100.7:443",
+            remote_port=443,
+            uid=10123,
+        )
+        nouvelle = ports.Socket(
+            "tcp",
+            "192.0.2.10",
+            41006,
+            ports.ESTABLISHED,
+            remote="198.51.100.9:443",
+            remote_port=443,
+            uid=10123,
+        )
+        second = ports.Socket("udp", "0.0.0.0", 5353, ports.UNCONN, uid=10077)
+        avant = ports.Releve(source="ss", sockets=[ecoute, mdns, connexion])
+        apres = ports.Releve(source="ss", sockets=[mdns, second, meme, nouvelle])
+        changes = ports.compare(avant, apres)
+        self.assertEqual([second], changes.opened)
+        self.assertEqual([ecoute], changes.closed)
+        self.assertEqual([nouvelle], changes.appeared)
+        self.assertEqual([], changes.gone)
+        self.assertTrue(changes)
+        self.assertFalse(ports.compare(avant, avant))
+        self.assertEqual([nouvelle], ports.compare(apres, avant).gone)
+
+    def test_read_dates_the_reading(self):
+        run = FauxRun(
+            {
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+            }
+        )
+        horloge = iter(
+            [10.0, 11.5, 12.0, 12.25, 13.0, 13.75, 14.0, 14.5, 15.0, 15.125]
+        ).__next__
+        self.assertEqual(
+            10.0, ports.read(SERIE, adb=ADB, run=run, horloge=horloge).started
+        )
+
+
+class LaRelecture(Base):
+    def run_complet(self, **reponses):
+        return FauxRunSuite(
+            {
+                "devices -l": (0, DEVICES),
+                CLE_SS: (0, SS),
+                CLE_CMD: (0, PAQUETS),
+                CLE_TRAFIC: (0, NETSTATS),
+                **RESEAU,
+                **reponses,
+            }
+        )
+
+    def test_reread_marks_new_and_lists_closed_and_gone(self):
+        run = self.run_complet(**{CLE_SS: [(0, SS), (0, SS_SUIVANT)]})
+        sortie, _run, _rendu = self.jouer(["", "0"], run)
+        premier = sortie[: sortie.index("⏱")]
+        self.assertNotIn("🔄", premier)
+        self.assertNotRegex(premier, r"\+\s+tcp")
+        self.assertRegex(
+            sortie,
+            r"🔄 Since the previous reading, \d+ s earlier: 1 new listening"
+            r" port\(s\) and 1 new connection\(s\), marked \+; 1 port\(s\)"
+            r" closed and 1 connection\(s\) gone\.",
+        )
+        self.assertRegex(sortie, r"\n    \+\s+tcp\s+0\.0\.0\.0:6100\s")
+        self.assertRegex(sortie, r"\n     +udp\s+0\.0\.0\.0:5353\s")
+        self.assertRegex(sortie, r"\n    \+\s+tcp\s+\[::ffff:192\.0\.2\.10\]:41006\s")
+        self.assertIn("Closed: tcp 0.0.0.0:5555 (system (shell))", sortie)
+        self.assertIn("Gone: tcp [::ffff:198.51.100.7]:443 (com.exemple.notes)", sortie)
+
+    def test_closed_and_gone_named_by_the_previous_reading(self):
+        refus = (1, "", "Error\n")
+        run = self.run_complet(
+            **{
+                CLE_SS: [(0, SS), (0, SS_SUIVANT)],
+                CLE_CMD: [(0, PAQUETS), refus],
+                CLE_PM: refus,
+            }
+        )
+        sortie, _run, _rendu = self.jouer(["", "0"], run)
+        # La relecture n'a plus la liste des paquets : la connexion partie
+        # garde le nom que lui donnait le relevé précédent.
+        self.assertIn("The package list could not be read", sortie)
+        self.assertIn("Gone: tcp [::ffff:198.51.100.7]:443 (com.exemple.notes)", sortie)
+
+    def test_no_change_other_source_and_a_failed_reading(self):
+        refus = (1, "", NON_AUTORISE)
+        run = self.run_complet(
+            **{
+                CLE_SS: [(0, SS), refus, (0, SS), (127, "", SS_ABSENT)],
+                CLE_NETSTAT: [refus, (0, NETSTAT)],
+                CLE_PROC: refus,
+            }
+        )
+        with (
+            mock.patch.object(mobile_adb, "adb_path", return_value=ADB),
+            mock.patch.object(mobile_adb.subprocess, "run", run),
+            mock.patch("builtins.input", side_effect=["", "", "", "0"]) as saisie,
+            contextlib.redirect_stdout(io.StringIO()) as sortie,
+        ):
+            self.todo._mobile_app_ports()
+        sortie = sortie.getvalue()
+        # Le relevé refusé ne remplace pas le précédent.
+        self.assertEqual("Enter: read again, 0: back: ", saisie.call_args_list[1][0][0])
+        self.assertRegex(
+            sortie, r"🔄 No change since the previous reading, \d+ s earlier\."
+        )
+        self.assertRegex(
+            sortie,
+            r"🔄 No comparison with the previous reading, made \d+ s earlier"
+            r" with ss: the sources differ\.",
+        )
+        self.assertEqual(2, sortie.count("🔄"))
+
+    def test_french_comparison(self):
+        todo_i18n._current_lang = "fr"
+        run = self.run_complet(**{CLE_SS: [(0, SS), (0, SS_SUIVANT), (0, SS_SUIVANT)]})
+        sortie, _run, _rendu = self.jouer(["", "", "0"], run)
+        self.assertRegex(
+            sortie,
+            r"🔄 Depuis le relevé précédent, \d+ s plus tôt : 1 nouveau\(x\)"
+            r" port\(s\) à l'écoute et 1 nouvelle\(s\) connexion\(s\), marqués"
+            r" \+ ; 1 port\(s\) fermé\(s\) et 1 connexion\(s\) partie\(s\)\.",
+        )
+        self.assertIn("Fermés : tcp 0.0.0.0:5555 (système (shell))", sortie)
+        self.assertIn(
+            "Parties : tcp [::ffff:198.51.100.7]:443 (com.exemple.notes)", sortie
+        )
+        self.assertRegex(
+            sortie, r"🔄 Aucun changement depuis le relevé précédent, \d+ s plus tôt\."
+        )
 
 
 if __name__ == "__main__":

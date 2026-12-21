@@ -61,7 +61,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, the command that builds the bench APK with it, and the check that a bench launch is ignored |
 | `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
-| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, entry [19] of the Mobile menu |
+| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the comparison of two readings, entry [19] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
@@ -271,6 +271,19 @@ timeout, and one that expires counts as a refusal: the traffic, the
 interfaces or the processes are then not read, and the screen says so
 without stopping. Without
 `dumpsys connectivity`, the DNS column reads `?`.
+
+Enter reads the phone again and compares the new reading with the
+previous one since the entry opened: a first column `+` marks the
+listening ports and the connections that appeared, and a line under the
+tables counts the new ports and connections, the closed ports and the
+gone connections, then names the closed ports and the gone connections,
+ten of each at most, with the app the previous reading gave them. A
+socket stays the same from one reading to the next when its protocol,
+local address and port, uid and, for a connection, remote host and port
+match; the process name does not
+count, `ss` giving it for some sockets only. Two readings from different
+sources are not compared, each source writing the sockets its own way,
+and a reading that gave nothing does not replace the previous one.
 
 ## Mobile test bench
 
@@ -532,7 +545,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
-| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, l'entrée [19] du menu Mobile |
+| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, la comparaison de deux relevés, l'entrée [19] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
@@ -751,6 +764,20 @@ a son délai, et un délai dépassé vaut un refus : le trafic, les
 interfaces ou les processus ne sont alors pas lus, et l'écran le dit sans
 s'arrêter. Sans `dumpsys connectivity`,
 la colonne DNS porte `?`.
+
+Entrée relit le téléphone et compare le nouveau relevé au précédent
+depuis l'ouverture de l'entrée : une première colonne `+` marque les
+ports à l'écoute et les connexions apparus, et une ligne sous les
+tableaux compte les nouveaux ports et connexions, les ports fermés et
+les connexions parties, puis nomme les ports fermés et les connexions
+parties, dix de chaque au plus, avec l'appli que leur donnait le relevé
+précédent. Un socket reste le même d'un relevé à l'autre quand son
+protocole, son adresse et son port locaux, son uid et, pour une
+connexion, son hôte et son port distants concordent ; le nom du
+processus ne compte pas, `ss` ne le donnant que pour certains sockets.
+Deux relevés de sources différentes ne se comparent pas, chaque source
+écrivant les sockets à sa façon, et un relevé qui n'a rien donné ne
+remplace pas le précédent.
 
 ## Banc d'essai mobile
 

@@ -3221,7 +3221,17 @@ class MobileMenuMixin:
         offerte quand le tableau du trafic est coupé à TRAFFIC_TOP lignes,
         le montre en entier, sans relire non plus ; la lettre p, offerte
         quand ps a listé un processus d'un uid du système ou inconnu, en
-        montre la liste par uid, sans relire."""
+        montre la liste par uid, sans relire.
+
+        Chaque relevé lu depuis l'ouverture de l'entrée se compare au
+        dernier relevé qu'une source a donné (_mobile_app_ports_show).
+        Un relevé sans source ne le remplace pas."""
+        precedent = []
+
+        def montrer(releve):
+            self._mobile_app_ports_show(releve, precedent[-1] if precedent else None)
+            if releve.source is not None:
+                precedent[:] = [releve]
 
         def options(releve):
             choix = []
@@ -3254,9 +3264,7 @@ class MobileMenuMixin:
                 )
             return choix
 
-        return self._mobile_reread(
-            mobile_app_ports.read, self._mobile_app_ports_show, options
-        )
+        return self._mobile_reread(mobile_app_ports.read, montrer, options)
 
     @staticmethod
     def _mobile_app_ports_owner(genre, nom):
@@ -3529,12 +3537,90 @@ class MobileMenuMixin:
                 print(ligne)
         print()
 
-    def _mobile_app_ports_show(self, releve):
+    @staticmethod
+    def _mobile_app_ports_endpoint(socket):
+        """L'adresse locale et le port d'un socket, l'IPv6 entre
+        crochets."""
+        if ":" in socket.address:
+            return f"[{socket.address}]:{socket.port}"
+        return f"{socket.address}:{socket.port}"
+
+    #: Le plus de ports fermés, puis de connexions parties, que nomme la
+    #: comparaison de deux relevés ; « n de plus » compte les autres.
+    CHANGES_TOP = 10
+
+    def _mobile_app_ports_changes(self, avant, releve, changes):
+        """La comparaison du relevé au précédent : une ligne quand rien ne
+        change, sinon le décompte des ports ouverts et fermés, des
+        connexions apparues et parties, puis les ports fermés et les
+        connexions parties, absents des tableaux, coupés à CHANGES_TOP
+        chacun et à la largeur de l'écran. `changes` vaut None quand les
+        deux relevés viennent de sources différentes, qui n'écrivent pas
+        les sockets de la même façon : une ligne le dit."""
+        secondes = f"{releve.started - avant.started:.0f}"
+        if changes is None:
+            message = t(
+                "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ."
+            )
+            print(f"  🔄 {message.format(seconds=secondes, source=avant.source)}")
+            return
+        if not changes:
+            message = t("No change since the previous reading, {seconds} s earlier.")
+            print(f"  🔄 {message.format(seconds=secondes)}")
+            return
+        message = t(
+            "Since the previous reading, {seconds} s earlier: {opened} new listening port(s) and {appeared} new connection(s), marked +; {closed} port(s) closed and {gone} connection(s) gone."
+        )
+        print(
+            "  🔄 "
+            + message.format(
+                seconds=secondes,
+                opened=len(changes.opened),
+                appeared=len(changes.appeared),
+                closed=len(changes.closed),
+                gone=len(changes.gone),
+            )
+        )
+        # Un socket fermé ou parti vient du relevé précédent : ses paquets
+        # et ses noms d'uid le nomment, même pour une appli désinstallée
+        # depuis ; ceux du relevé courant servent quand ils manquaient.
+        paquets = avant.packages if avant.packages is not None else releve.packages
+        noms = avant.names or releve.names
+        largeur = max(40, shutil.get_terminal_size().columns - 1)
+        for titre, sockets, point in (
+            (t("Closed:"), changes.closed, self._mobile_app_ports_endpoint),
+            (t("Gone:"), changes.gone, lambda s: s.remote),
+        ):
+            if not sockets:
+                continue
+            noms = [
+                f"{s.proto} {point(s)} ({self._mobile_app_ports_app(s, paquets, noms)})"
+                for s in sockets[: self.CHANGES_TOP]
+            ]
+            if len(sockets) > self.CHANGES_TOP:
+                noms.append(
+                    t("{count} more").format(count=len(sockets) - self.CHANGES_TOP)
+                )
+            for ligne in textwrap.wrap(
+                ", ".join(noms),
+                largeur,
+                initial_indent=f"    {titre} ",
+                subsequent_indent="      ",
+                break_on_hyphens=False,
+            ):
+                print(ligne)
+
+    def _mobile_app_ports_show(self, releve, avant=None):
         """Les interfaces, le tableau par appli, celui du trafic, puis les
         sockets à l'écoute, exposés d'abord, puis les connexions établies et
         le réseau de leur hôte distant, chacun avec son uid et son
         application, suivis du décompte, des avis que les sockets lus
-        justifient et de la durée des lectures."""
+        justifient et de la durée des lectures.
+
+        `avant`, le relevé précédent, ajoute la comparaison
+        (mobile_app_ports.compare) : une première colonne « + » marque les
+        ports et connexions apparus quand un tableau en a, et
+        _mobile_app_ports_changes suit le décompte."""
         print()
         if releve.source is None:
             print(
@@ -3579,14 +3665,27 @@ class MobileMenuMixin:
 
         paquets = releve.packages
         noms = releve.names
+        changes = None
+        if avant is not None and avant.source == releve.source:
+            changes = mobile_app_ports.compare(avant, releve)
+        apparus = (
+            {id(s) for s in changes.opened + changes.appeared} if changes else set()
+        )
 
         def uid(socket):
             return "?" if socket.uid is None else str(socket.uid)
 
-        def adresse(socket):
-            if ":" in socket.address:
-                return f"[{socket.address}]:{socket.port}"
-            return f"{socket.address}:{socket.port}"
+        adresse = self._mobile_app_ports_endpoint
+
+        def marquer(lignes, sockets):
+            """Les lignes du tableau, précédées d'une colonne « + » quand
+            un de ses sockets est apparu."""
+            if not any(id(s) in apparus for s in sockets):
+                return lignes
+            return [[""] + lignes[0]] + [
+                ["+" if id(s) in apparus else ""] + ligne
+                for s, ligne in zip(sockets, lignes[1:])
+            ]
 
         reseaux = mobile_app_ports.local_networks(releve.interfaces)
         distants = {
@@ -3629,7 +3728,7 @@ class MobileMenuMixin:
                         self._mobile_app_ports_app(s, paquets, noms),
                     ]
                 )
-            for ligne in _colonnes(lignes):
+            for ligne in _colonnes(marquer(lignes, ecoute)):
                 print(f"    {ligne}")
         else:
             print(f"  {t('No listening port.')}")
@@ -3659,7 +3758,7 @@ class MobileMenuMixin:
                         self._mobile_app_ports_app(s, paquets, noms),
                     ]
                 )
-            for ligne in _colonnes(lignes):
+            for ligne in _colonnes(marquer(lignes, connexions)):
                 print(f"    {ligne}")
         else:
             print(f"  {t('No established connection.')}")
@@ -3708,6 +3807,8 @@ class MobileMenuMixin:
                     loopback=genres.count("loopback"),
                 )
             )
+        if avant is not None:
+            self._mobile_app_ports_changes(avant, releve, changes)
         if releve.unnamed:
             print(
                 "  "

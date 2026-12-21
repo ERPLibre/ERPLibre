@@ -56,7 +56,7 @@ boundary.
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
 | `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, the command that builds the bench APK with it, and the check that a bench launch is ignored |
 | `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
-| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, entry [19] of the Mobile menu |
+| `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the comparison of two readings, entry [19] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
@@ -266,6 +266,19 @@ timeout, and one that expires counts as a refusal: the traffic, the
 interfaces or the processes are then not read, and the screen says so
 without stopping. Without
 `dumpsys connectivity`, the DNS column reads `?`.
+
+Enter reads the phone again and compares the new reading with the
+previous one since the entry opened: a first column `+` marks the
+listening ports and the connections that appeared, and a line under the
+tables counts the new ports and connections, the closed ports and the
+gone connections, then names the closed ports and the gone connections,
+ten of each at most, with the app the previous reading gave them. A
+socket stays the same from one reading to the next when its protocol,
+local address and port, uid and, for a connection, remote host and port
+match; the process name does not
+count, `ss` giving it for some sockets only. Two readings from different
+sources are not compared, each source writing the sockets its own way,
+and a reading that gave nothing does not replace the previous one.
 
 ## Mobile test bench
 

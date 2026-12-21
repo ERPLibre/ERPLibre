@@ -34557,6 +34557,30 @@ TRANSLATIONS = {
         "fr": "Lu sur le téléphone en {ports} s pour les ports, {packages} s pour les paquets, {traffic} s pour le trafic, {network} s pour les interfaces et {processes} s pour les processus.",
         "en": "Read on the phone in {ports} s for the ports, {packages} s for the packages, {traffic} s for the traffic, {network} s for the interfaces and {processes} s for the processes.",
     },
+    "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ.": {
+        "fr": "Aucune comparaison avec le relevé précédent, fait {seconds} s plus tôt avec {source} : les sources diffèrent.",
+        "en": "No comparison with the previous reading, made {seconds} s earlier with {source}: the sources differ.",
+    },
+    "No change since the previous reading, {seconds} s earlier.": {
+        "fr": "Aucun changement depuis le relevé précédent, {seconds} s plus tôt.",
+        "en": "No change since the previous reading, {seconds} s earlier.",
+    },
+    "Since the previous reading, {seconds} s earlier: {opened} new listening port(s) and {appeared} new connection(s), marked +; {closed} port(s) closed and {gone} connection(s) gone.": {
+        "fr": "Depuis le relevé précédent, {seconds} s plus tôt : {opened} nouveau(x) port(s) à l'écoute et {appeared} nouvelle(s) connexion(s), marqués + ; {closed} port(s) fermé(s) et {gone} connexion(s) partie(s).",
+        "en": "Since the previous reading, {seconds} s earlier: {opened} new listening port(s) and {appeared} new connection(s), marked +; {closed} port(s) closed and {gone} connection(s) gone.",
+    },
+    "Closed:": {
+        "fr": "Fermés :",
+        "en": "Closed:",
+    },
+    "Gone:": {
+        "fr": "Parties :",
+        "en": "Gone:",
+    },
+    "{count} more": {
+        "fr": "{count} de plus",
+        "en": "{count} more",
+    },
     "processes of the system and unknown uids": {
         "fr": "processus des uid système et inconnus",
         "en": "processes of the system and unknown uids",

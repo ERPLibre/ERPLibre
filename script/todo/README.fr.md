@@ -57,7 +57,7 @@ frontière.
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
 | `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
-| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, l'entrée [19] du menu Mobile |
+| `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, la comparaison de deux relevés, l'entrée [19] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
@@ -276,6 +276,20 @@ a son délai, et un délai dépassé vaut un refus : le trafic, les
 interfaces ou les processus ne sont alors pas lus, et l'écran le dit sans
 s'arrêter. Sans `dumpsys connectivity`,
 la colonne DNS porte `?`.
+
+Entrée relit le téléphone et compare le nouveau relevé au précédent
+depuis l'ouverture de l'entrée : une première colonne `+` marque les
+ports à l'écoute et les connexions apparus, et une ligne sous les
+tableaux compte les nouveaux ports et connexions, les ports fermés et
+les connexions parties, puis nomme les ports fermés et les connexions
+parties, dix de chaque au plus, avec l'appli que leur donnait le relevé
+précédent. Un socket reste le même d'un relevé à l'autre quand son
+protocole, son adresse et son port locaux, son uid et, pour une
+connexion, son hôte et son port distants concordent ; le nom du
+processus ne compte pas, `ss` ne le donnant que pour certains sockets.
+Deux relevés de sources différentes ne se comparent pas, chaque source
+écrivant les sockets à sa façon, et un relevé qui n'a rien donné ne
+remplace pas le précédent.
 
 ## Banc d'essai mobile
 

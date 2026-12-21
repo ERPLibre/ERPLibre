@@ -78,14 +78,19 @@ système, ou un uid inconnu ; les sockets dont l'état n'a pas de nom
 (`unnamed_state`) se regroupent à part (`group_unnamed`), leurs ports
 réduits en plages (`port_ranges`).
 
+Deux relevés se comparent (`compare`) socket par socket, une clé
+(`socket_key`) reconnaissant le même socket d'une lecture à l'autre.
+
 Les fonctions `parse_*`, `uid_names`, `network_kind`, `interface_kind`,
 `interfaces`, `local_networks`, `remote_kind`, `exposure`,
 `address_interface`, `exposed`, `owner`, `service`, `sort_key`, `by_app`,
-`traffic_by_app`, `processes_by_uid`, `group_unnamed` et `port_ranges`
-travaillent sur des chaînes et des Socket, sans I/O ; `read` passe par mobile_adb et son exécuteur
-injectable. Aucune phrase affichée : mobile_menu traduit.
+`traffic_by_app`, `processes_by_uid`, `group_unnamed`, `port_ranges`,
+`socket_key` et `compare` travaillent sur
+des chaînes, des Socket et des Releve, sans I/O ; `read` passe par mobile_adb et son
+exécuteur injectable. Aucune phrase affichée : mobile_menu traduit.
 """
 
+import collections
 import dataclasses
 import ipaddress
 import re
@@ -424,7 +429,9 @@ class Releve:
     quand ip n'a listé aucune adresse ; `connectivity` ce que rend
     parse_connectivity ; `network_s` la durée des deux lectures.
     `processes` est ce que rend parse_ps, None quand ps n'a pas pu se
-    lire, et `processes_s` la durée de sa lecture."""
+    lire, et `processes_s` la durée de sa lecture. `started` est l'instant
+    du début du relevé sur l'horloge de read, qui date deux relevés l'un
+    par rapport à l'autre."""
 
     source: str = None
     sockets: list = dataclasses.field(default_factory=list)
@@ -442,6 +449,7 @@ class Releve:
     network_s: float = 0.0
     processes: list = None
     processes_s: float = 0.0
+    started: float = 0.0
 
     @property
     def names(self):
@@ -1121,14 +1129,7 @@ def _normal(adresse):
 def remote_host(socket):
     """L'adresse distante d'un socket sans son port, une IPv4 dans IPv6
     (`::ffff:a.b.c.d`) ramenée à `a.b.c.d`."""
-    adresse, _port_distant = split_endpoint(socket.remote)
-    try:
-        ip = ipaddress.ip_address(adresse)
-    except ValueError:
-        return adresse
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        return str(ip.ipv4_mapped)
-    return str(ip)
+    return _normal(split_endpoint(socket.remote)[0])
 
 
 def _owner_key(uid, paquets, noms=None):
@@ -1286,6 +1287,66 @@ def group_unnamed(sockets):
     )
 
 
+@dataclasses.dataclass
+class Changes:
+    """Ce qui change d'un relevé au suivant, dans l'ordre de sort_key :
+    `opened` et `closed` les sockets à l'écoute apparus et disparus,
+    `appeared` et `gone` les connexions établies apparues et
+    disparues."""
+
+    opened: list = dataclasses.field(default_factory=list)
+    closed: list = dataclasses.field(default_factory=list)
+    appeared: list = dataclasses.field(default_factory=list)
+    gone: list = dataclasses.field(default_factory=list)
+
+    def __bool__(self):
+        return bool(self.opened or self.closed or self.appeared or self.gone)
+
+
+def socket_key(socket):
+    """Ce qui reconnaît un socket d'un relevé à l'autre : protocole,
+    adresse locale normalisée (_normal), port, uid, et pour une connexion
+    son hôte (remote_host) et son port distants. Le processus n'en est
+    pas : ss le donne pour certains sockets seulement."""
+    if socket.listening:
+        distant = ("", None)
+    else:
+        distant = (remote_host(socket), socket.remote_port)
+    return (
+        socket.proto,
+        _normal(socket.address),
+        socket.port,
+        socket.listening,
+        socket.uid,
+    ) + distant
+
+
+def compare(avant, apres):
+    """Les Changes des sockets retenus d'`avant` à `apres`, comptés comme
+    un multiensemble de socket_key : un second socket sur la même clé
+    compte comme apparu."""
+
+    def ecart(sockets, autres):
+        restants = collections.Counter(socket_key(s) for s in autres)
+        nouveaux = []
+        for s in sockets:
+            cle = socket_key(s)
+            if restants[cle]:
+                restants[cle] -= 1
+            else:
+                nouveaux.append(s)
+        return nouveaux
+
+    apparus = ecart(apres.sockets, avant.sockets)
+    partis = ecart(avant.sockets, apres.sockets)
+    return Changes(
+        opened=[s for s in apparus if s.listening],
+        closed=[s for s in partis if s.listening],
+        appeared=[s for s in apparus if not s.listening],
+        gone=[s for s in partis if not s.listening],
+    )
+
+
 def _packages(serial, adb, run):
     for args in PACKAGES_ARGS:
         code, sortie = mobile_adb.lancer(
@@ -1310,7 +1371,7 @@ def read(serial, adb="adb", run=None, horloge=None):
     horloge = horloge or time.monotonic
     releve = Releve()
     erreur = ""
-    debut = horloge()
+    debut = releve.started = horloge()
     for source, args, parse in (
         ("ss", SS_ARGS, parse_ss),
         ("netstat", NETSTAT_ARGS, parse_netstat),
