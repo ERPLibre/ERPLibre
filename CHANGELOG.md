@@ -548,6 +548,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Fixed
 
+- TODO no longer stops on a phone tool that writes bytes outside UTF-8: `mobile_adb.lancer` reads adb's output with each invalid byte replaced, so a Mobile entry gets the rest of the text instead of ending the session on `UnicodeDecodeError` (`ss` run without netlink access on Android 11 writes such bytes)
 - The unit suite no longer fails by chance on the name of a temporary directory: an assertion that a program or a word is absent searched text that also carries tempfile names, eight random characters, so `nft`, `sudo` or `crm` could turn up there, about once in eight thousand runs for the most exposed test. The checks in eleven test files remove the temporary root first or match the program as a whole word
 - The two desktop-stage tests of `test/test_longtest_install_erplibre_home.py` keep the run journal and report inside their temporary root: the unit suite leaves nothing in TMPDIR, and the launcher no longer reports four leftover `sd-bureau-*` files after each full run
 - `Assistant › IA › LLM › Known servers` finds the server in use by its identity, host, port, software and model, rather than by its number, which entries receive by rank: once an entry listed before it was deleted, the `in use` mark landed on another line and `/model` rewrote that neighbour in its place. Deleting an entry drops the server in use only when it is that entry

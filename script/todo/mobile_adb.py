@@ -128,13 +128,18 @@ def lancer(adb, args, timeout=30, run=None, erreurs=True):
     différentes), qu'un analyseur de liste lirait comme des lignes.
 
     Un délai dépassé rend le code 124 et un exécutable introuvable 127,
-    comme un shell : l'appelant n'a qu'un cas, un code non nul."""
+    comme un shell : l'appelant n'a qu'un cas, un code non nul. La sortie
+    est lue en UTF-8, un octet invalide remplacé par U+FFFD : un outil du
+    téléphone qui écrit un octet hors UTF-8 (ss sans netlink, par exemple)
+    ne fait plus lever UnicodeDecodeError à l'appelant."""
     run = run or subprocess.run
     try:
         res = run(
             [adb] + list(args),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
