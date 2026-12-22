@@ -239,14 +239,18 @@ def connect(account, secret: str) -> SmtplibTransport:
     """`secret` est un mot de passe ou un jeton, selon `account.auth`."""
     import smtplib
 
+    from script.todo.mail.tls import verified_context
+
     conf = account.smtp
     try:
         if conf.security == "ssl":
-            client = smtplib.SMTP_SSL(conf.host, conf.port, timeout=30)
+            client = smtplib.SMTP_SSL(
+                conf.host, conf.port, timeout=30, context=verified_context()
+            )
         else:
             client = smtplib.SMTP(conf.host, conf.port, timeout=30)
             if conf.security == "starttls":
-                client.starttls()
+                client.starttls(context=verified_context())
         if getattr(account, "auth", "login") == "oauth":
             import base64
 

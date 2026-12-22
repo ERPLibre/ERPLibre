@@ -3,10 +3,11 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 import email
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from script.todo.mail.accounts import account_from_preset
 from script.todo.mail.smtp_send import (
@@ -466,8 +467,28 @@ class TestConnect(unittest.TestCase):
         client = MagicMock()
         with patch("smtplib.SMTP_SSL", return_value=client) as ctor:
             connect(self._account("ssl"), "hunter2")
-        ctor.assert_called_once_with("smtp.x.ca", 465, timeout=30)
+        ctor.assert_called_once_with("smtp.x.ca", 465, timeout=30, context=ANY)
         client.login.assert_called_once_with("moi@x.ca", "hunter2")
+
+    def _assert_verified(self, context):
+        self.assertIsInstance(context, ssl.SSLContext)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_ssl_branch_verifies_the_certificate(self):
+        """Sans `context`, `SMTP_SSL` prend le contexte non vérifié de la
+        stdlib. `autospec` refuse un nom d'argument que la vraie classe
+        n'accepte pas : le contexte arrive bien là où `smtplib` le lit."""
+        with patch("smtplib.SMTP_SSL", autospec=True) as ctor:
+            connect(self._account("ssl"), "hunter2")
+        self._assert_verified(ctor.call_args.kwargs["context"])
+
+    def test_starttls_branch_verifies_the_certificate(self):
+        with patch("smtplib.SMTP", autospec=True) as ctor:
+            connect(self._account("starttls"), "hunter2")
+        starttls = ctor.return_value.starttls
+        starttls.assert_called_once()
+        self._assert_verified(starttls.call_args.kwargs["context"])
 
     def test_starttls_branch_upgrades(self):
         client = MagicMock()
