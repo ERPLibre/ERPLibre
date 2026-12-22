@@ -25696,6 +25696,14 @@ TRANSLATIONS = {
         "fr": "VM Tryton (dév. et prod.) : le lancer",
         "en": "Tryton VMs (dev and prod): run it",
     },
+    "ERPNext VMs (dev and prod): plan only (dry-run)": {
+        "fr": "VM ERPNext (dév. et prod.) : le plan seulement (à blanc)",
+        "en": "ERPNext VMs (dev and prod): plan only (dry-run)",
+    },
+    "ERPNext VMs (dev and prod): run it": {
+        "fr": "VM ERPNext (dév. et prod.) : le lancer",
+        "en": "ERPNext VMs (dev and prod): run it",
+    },
     # Dolibarr (script/todo/dolibarr_menu.py, script/dolibarr/)
     "Dolibarr pin unreadable: %s": {
         "fr": "Épinglage de Dolibarr illisible : %s",

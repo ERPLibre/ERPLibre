@@ -526,6 +526,78 @@ and an ssh key. A failed VM stays up for inspection, and the run says how
 to `--detruire` it; a successful run removes its VMs unless `--garder`.
 Each VM has its log in the run's directory.
 
+## install_erpnext.py — does an ERPNext VM install, and hold, in development and in production?
+
+Three VMs, amd64, ERPNext 16 profile: Debian 13 in development without an
+optional app, Ubuntu 24.04 in development with hrms, crm and payments
+ticked, and Ubuntu 24.04 in production with the "HTTPS self-signed" web
+access. Each VM gets the descriptor's `min_ram_mb` (4096 MB), so
+`raise_app_ram` has nothing to raise, and the menu adds ERPLibre's margin
+and the descriptor's 15 GB to its 20 GB disk. They run in parallel when the
+host holds them all (RAM, disk, one core per vCPU), one after the other
+otherwise. The systems ERPNext refuses — Fedora, Arch, NixOS, Debian 12,
+Ubuntu 22.04, Debian 13 on arm64 — are tested by their refusals only,
+through `_qemu_run_spec`, without creating anything; Debian 13 and Ubuntu
+24.04 must be accepted.
+
+Each VM takes the menu's path, the same as `install_tryton.py`, whose spec
+helpers and VM machinery this test reuses: the creation line of
+`_qemu_deploy_parts_for` with `--app erpnext`, the install command of
+`_qemu_erplibre_remote_cmd` (in production `--mode prod --web proxy` then
+nginx), the ticked apps carried by the descriptor's command
+(`--apps hrms,crm,payments`). The probes are the monitor's: the guest
+probe, the page `web_target` opens — the tunnel from local port 18800 in
+development, `https://<address>/` in production —, `restart_cmd_for` and
+the descriptor's `credentials_cmd`. What runs in the VM comes from the
+published branch; the plan names its commit and warns when the local HEAD
+or `script/erpnext/` differ from it.
+
+The verdict, per VM: the install exits 0; the descriptor's probe answers;
+the socketio server answers the Engine.IO handshake inside the guest;
+through the monitor's way in, `frappe.ping` answers `pong`, `/assets`
+serves an image of frappe, and `/api/method/login` of `Administrator`
+succeeds with the password read by `credentials_cmd`, never printed nor
+written to a log or the report. Under that session the REST API reads the
+System Settings (Canada, language fr, CAD), the demo company (CAD,
+Canada), a fiscal year that covers today, the sales taxes template of
+`demo_data` — TPS 5 % and TVQ 9.975 %, each on its own tax account
+(`demo-taxes-comptes`) and on two distinct accounts
+(`demo-taxes-comptes-distincts`) — and the apps installed on the site:
+frappe, erpnext and exactly the ticked ones (`apps-installees`).
+
+In development, the systemd user unit is enabled and active, and linger
+is on. In production, the seven system units (gunicorn, socketio, two
+workers, the scheduler, two redis) are enabled and active;
+`http://<address>/` redirects to `https://<address>/` with a 301, neither
+gunicorn (8000) nor socketio (9000) answers on the VM address, the served
+certificate carries the host name as CN and the name and address as
+subjectAltName, its key is 0600 and owned by root; through nginx,
+`/socket.io` accepts the Engine.IO handshake (`socketio-poignee`), then the
+connection to the site's namespace under the Administrator session
+(`socketio-espace`).
+
+The monitor's restart (`run.py restart`) must leave the site answering
+and replace the main process of every unit (`restart-relance-vraiment`,
+and `restart-relance-autres-unites` in production). A guest reboot must
+bring back the probe, the units and the login. The memory and the disk
+used after the install and after the reboot go to the report
+(`ressources`), the first measures of what an ERPNext VM needs.
+
+```
+./long_test/install_erpnext.py                         # three VMs
+./long_test/install_erpnext.py --dry-run               # the plan, nothing created
+./long_test/install_erpnext.py --cibles debian13-dev   # one VM
+./long_test/install_erpnext.py --cibles ubuntu2404-prod  # production only
+./long_test/install_erpnext.py --sequentiel            # one VM after the other
+./long_test/install_erpnext.py --garder                # keep the VMs
+./long_test/install_erpnext.py --detruire              # undo the last run
+```
+
+It needs `sudo` without a password for the whole run, `/dev/kvm`, `virsh`
+and an ssh key; a development VM needs local port 18800 free. A failed VM
+stays up for inspection; a successful run removes its VMs unless
+`--garder`. Each VM has its log in the run's directory.
+
 ## Starting from a host you already have
 
 The three scripts take `--hote`. Creating a head VM to host a hypervisor you

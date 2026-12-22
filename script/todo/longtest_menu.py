@@ -35,6 +35,7 @@ SCRIPTS_DEFAISABLES = (
     "usb_passthrough.py",
     "qemu_web_access.py",
     "install_tryton.py",
+    "install_erpnext.py",
 )
 
 # Le répertoire des tests longs, à la racine du dépôt.
@@ -164,6 +165,12 @@ class LongTestMenuMixin:
                 )
             },
             {"prompt_description": t("Tryton VMs (dev and prod): run it")},
+            {
+                "prompt_description": t(
+                    "ERPNext VMs (dev and prod): plan only (dry-run)"
+                )
+            },
+            {"prompt_description": t("ERPNext VMs (dev and prod): run it")},
         ]
         # Le cache n'est pas une descente : ni profondeur, ni hôte de départ.
         # Ses entrées sont donc traitées à part plutôt que pliées dans la
@@ -197,6 +204,12 @@ class LongTestMenuMixin:
         tryton = {
             "17": "--dry-run",
             "18": "",
+        }
+        # Les VM ERPNext, développement et production : 19 et 20, à la
+        # suite.
+        erpnext = {
+            "19": "--dry-run",
+            "20": "",
         }
         # Chaque choix : le script, et s'il faut demander d'où l'on part.
         scripts = {
@@ -232,6 +245,9 @@ class LongTestMenuMixin:
                 continue
             if status in tryton:
                 self._longtest_run("install_tryton.py", tryton[status])
+                continue
+            if status in erpnext:
+                self._longtest_run("install_erpnext.py", erpnext[status])
                 continue
             if status in scripts:
                 script, demander = scripts[status]

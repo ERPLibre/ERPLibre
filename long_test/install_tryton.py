@@ -673,13 +673,19 @@ class Course:
     Sa forme est le contrat du défaire partagé (descente.py) : « outil »
     filtre les rapports, « pid » empêche de détruire sous une course
     vivante, « etages » nomme une entrée de niveau 1 par VM encore en vie.
-    « vms » et « refus » sont à ce test seul."""
+    « vms » et « refus » sont à ce test seul. OUTIL, NOM_BASE et SERIE
+    nomment le test, le préfixe de ses dossiers et la série éprouvée : une
+    sous-classe les remplace pour un autre ERP."""
+
+    OUTIL = OUTIL
+    NOM_BASE = NOM_BASE
+    SERIE = SERIE
 
     def __init__(self, args, journal, dossier):
         self.args = args
         self.journal = journal
         self.dossier = dossier
-        self.horodatage = os.path.basename(dossier)[len(NOM_BASE) + 1 :]
+        self.horodatage = os.path.basename(dossier)[len(self.NOM_BASE) + 1 :]
         self.chemin = journal[:-4] + (
             "-dryrun.json" if args.dry_run else ".json"
         )
@@ -688,13 +694,13 @@ class Course:
         # port de l'hôte, celui du descripteur.
         self.verrou_tunnel = threading.Lock()
         self.rapport = {
-            "outil": OUTIL,
+            "outil": self.OUTIL,
             "dry_run": args.dry_run,
             "pid": os.getpid(),
             "branche": args.branche,
             "commit_publie": commit_publie(args.branche),
             "head_local": _git("rev-parse", "HEAD"),
-            "serie": SERIE,
+            "serie": self.SERIE,
             "etages": [],
             "vms": {},
             "refus": {},
@@ -745,10 +751,20 @@ class VmEprouvee:
     Chaque contrôle s'inscrit dans `controles` sous un nom unique, avec un
     détail qui va au journal de la VM : le premier faux nomme le verdict.
     Le mot de passe admin reste dans `_mot_de_passe`, hors de `etat` : le
-    rapport et les journaux ne le portent jamais."""
+    rapport et les journaux ne le portent jamais.
+
+    app() rend le descripteur de l'ERP ; DELAI_INSTALL, DELAI_SONDE et
+    DELAI_RELANCE bornent l'installation, l'attente de la sonde et la
+    commande de relance ; RELANCE_AUTRES nomme le contrôle de relance des
+    unités autres que le serveur. Une sous-classe les remplace pour un
+    autre ERP."""
 
     # Les contrôles de chaque mode, après une installation réussie.
     CONTROLES = {MODE_DEV: "controler_dev", MODE_PROD: "controler_prod"}
+    DELAI_INSTALL = DELAI_INSTALL
+    DELAI_SONDE = DELAI_TRYTON
+    DELAI_RELANCE = DELAI_RELANCE
+    RELANCE_AUTRES = "restart-relance-cron-worker"
 
     def __init__(self, course, cible):
         self.course = course
@@ -780,6 +796,11 @@ class VmEprouvee:
             "controles": {},
             "notes": [],
         }
+
+    @staticmethod
+    def app():
+        """Le descripteur de l'ERP de la VM, pris au registre."""
+        return _app()
 
     @property
     def cible(self):
@@ -908,7 +929,7 @@ class VmEprouvee:
         code = lancer(
             ssh_base(self.cible, self.identite) + [commande],
             self.log,
-            DELAI_INSTALL,
+            self.DELAI_INSTALL,
         )
         self.etat["secondes_installation"] = int(time.time() - debut)
         return self.noter("installation", code == 0, f"code {code}")
@@ -928,8 +949,10 @@ class VmEprouvee:
             return False
         return fini.returncode == 0
 
-    def attendre_sonde(self, nom, delai=DELAI_TRYTON):
-        """Attend que la sonde du descripteur réponde, au plus `delai`."""
+    def attendre_sonde(self, nom, delai=None):
+        """Attend que la sonde du descripteur réponde, au plus `delai`
+        secondes, DELAI_SONDE par défaut."""
+        delai = delai or self.DELAI_SONDE
         debut = time.time()
         while time.time() - debut < delai:
             if self.sonde_repond():
@@ -962,12 +985,13 @@ class VmEprouvee:
 
     def controler_unite(self, suffixe=""):
         """L'unité --user active, et sans `suffixe` activée et linger
-        posé."""
-        _c, actif = self.systemctl("is-active", unite_instance())
+        posé. L'unité est la première de unites()."""
+        unite = self.unites()[0]
+        _c, actif = self.systemctl("is-active", unite)
         self.noter("unite-active" + suffixe, actif == "active", actif)
         if suffixe:
             return
-        _c, active = self.systemctl("is-enabled", unite_instance())
+        _c, active = self.systemctl("is-enabled", unite)
         self.noter("unite-activee", active == "enabled", active)
         _c, linger = self.invite(
             'loginctl show-user "$(id -un)" -p Linger --value'
@@ -989,7 +1013,7 @@ class VmEprouvee:
     def lire_identifiants(self):
         """Lit le mot de passe admin par la credentials_cmd du descripteur.
         La sortie ne va ni au journal ni au rapport."""
-        code, sortie = self.invite(_app().credentials_cmd(), muet=True)
+        code, sortie = self.invite(self.app().credentials_cmd(), muet=True)
         self._mot_de_passe = mot_de_passe_de(sortie, _erp().t("Password:"))
         return self.noter(
             "identifiants-lus",
@@ -1012,7 +1036,7 @@ class VmEprouvee:
         tunnel n'est rendu ouvert que lorsque ce port accepte une
         connexion."""
         moniteur = _moniteur()
-        port = _app().tunnel_port
+        port = self.app().tunnel_port
         with self.course.verrou_tunnel:
             if not port_libre(port):
                 yield f"port local {port} déjà pris"
@@ -1245,7 +1269,7 @@ class VmEprouvee:
         unites = self.unites()
         avant = {u: self.pid_principal(u) for u in unites}
         code, _s = self.invite(
-            _moniteur().restart_cmd_for(self.entree), DELAI_RELANCE
+            _moniteur().restart_cmd_for(self.entree), self.DELAI_RELANCE
         )
         self.noter("relance-commande", code == 0, f"code {code}")
         self.attendre_sonde("relance-sonde")
@@ -1268,7 +1292,7 @@ class VmEprouvee:
             )
         if autres:
             self.noter(
-                "restart-relance-cron-worker",
+                self.RELANCE_AUTRES,
                 all(change(u) for u in autres),
                 ", ".join(detail(u) for u in autres),
             )
@@ -1337,11 +1361,12 @@ class VmEprouvee:
             statut == 301 and lieu.startswith(f"https://{self.ip}/"),
             f"HTTP {statut} → {lieu or '—'}",
         )
-        statut, _t, _c = requete(self.ip, _app().port, "/")
+        port = self.app().port
+        statut, _t, _c = requete(self.ip, port, "/")
         self.noter(
             "gunicorn-non-expose",
             statut == 0,
-            f"{self.ip}:{_app().port} : "
+            f"{self.ip}:{port} : "
             + ("sans réponse" if statut == 0 else f"HTTP {statut}"),
         )
         _c, hote = self.invite("cat /proc/sys/kernel/hostname")
