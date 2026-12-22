@@ -685,7 +685,8 @@ def run_deploy_form(ctx, run_app: bool = True):
                     row["vm"].get("install_cmd") or self._profile_cmd() or ""
                 )
                 if installe and cmd_vm.strip() not in no_erplibre:
-                    row["disk_gb"] += extra_disk
+                    # L'ERP de la VM ajoute son propre disque à la marge.
+                    row["disk_gb"] += extra_disk + erp.extra_disk_gb(cmd_vm)
                 # Le bureau et les outils ne pèsent que sur les VM qui
                 # les reçoivent RÉELLEMENT : Android Studio n'existe qu'en
                 # x86_64, les extensions GNOME n'ont de sens que sous GNOME.
@@ -1194,6 +1195,11 @@ def run_deploy_form(ctx, run_app: bool = True):
 
         def on_checkbox_changed(self, event) -> None:
             if self.credentials_on_checkbox(event):
+                return
+            if self.erp_on_checkbox(event):
+                # Les options d'un ERP changent sa commande, donc le
+                # libellé et le disque des VM qui le reçoivent.
+                self._recompute()
                 return
             if event.checkbox.id == "f_install":
                 self._sync_install_deps()

@@ -339,15 +339,18 @@ GNOME Remote Desktop 47 and later read the password on their standard input.
 ### ERP and version
 
 The QEMU/KVM and Proxmox VE deployment forms ask what to install in two
-lists: **ERP** — Odoo, Dolibarr, Tryton or None — then **Version**. Odoo's versions
-are read from `conf/supported_version_erplibre.json`, newest first, the
-deprecated ones marked, the `default` one (18.0) preselected, followed by
-*All versions*. Dolibarr offers its single pinned version, from
-`conf/supported_version_dolibarr.json`, and Tryton one version per series
-of `conf/supported_version_tryton.json` (8.0 LTS). *None* replaces the version list
-with the profiles that install no ERP: ERPLibre only, ERPLibre mobile,
-ERPLibre Home, ERPLibre Deployment and the Proxmox VE hypervisor. A system
-that imposes its profile, such as Proxmox VE, still does.
+lists: **ERP** — Odoo, Dolibarr, ERPNext, Tryton or None — then
+**Version**. Odoo's versions are read from
+`conf/supported_version_erplibre.json`, newest first, the deprecated ones
+marked, the `default` one (18.0) preselected, followed by *All versions*.
+Dolibarr offers its single pinned version, from
+`conf/supported_version_dolibarr.json`, ERPNext one version per series of
+`conf/supported_version_erpnext.json` (16), and Tryton one version per
+series of `conf/supported_version_tryton.json` (8.0 LTS). *None* replaces
+the version list with the profiles that install no ERP: ERPLibre only,
+ERPLibre mobile, ERPLibre Home, ERPLibre Deployment and the Proxmox VE
+hypervisor. A system that imposes its profile, such as Proxmox VE, still
+does.
 
 The common choice is every VM's default, and each row of the plan can take
 its own ERP and version. The text prompts ask the same two questions, and a
@@ -360,6 +363,15 @@ and `options` in the `install` block, `app`, `app_version` and
 system's). The command is derived from the ERP and its version, and stays
 in `cmd` and `install_cmd`, which the deployment runs. A spec without these
 keys is judged on its command, so it replays as before.
+
+An ERP may declare optional applications. ERPNext declares three — HRMS,
+CRM and Payments —, shown under the version as boxes, all unticked, while
+the common choice or a row installs ERPNext. A box holds for every ERPNext
+VM of the plan, common choice and rows alike; the command passes the ticked
+ones to the installer, and `options` carries them as `{"hrms": false,
+"crm": true, …}`. The text prompt asks one question per application,
+*no* by default. The command alone still tells the ERP, its version and its
+applications, which is how a spec and the form history replay them.
 
 ### Dolibarr profile
 
@@ -439,6 +451,55 @@ so the mobile build and Android emulator tools, which need it, are refused
 for it before any VM is created, with the reason. The offline pre-flight
 does not name unmirrored Odoo addon repositories for a fleet that installs
 no Odoo, and judges the Tryton archives of the series each VM installs.
+
+### ERPNext profile
+
+The ERP **ERPNext**, profile **ERPNext 16 (MariaDB)**, puts a Frappe
+development bench in the VM instead of Odoo. The VM clones ERPLibre into
+`~/git/erplibre` and runs `script/erpnext/install_native.py` with the
+system's `python3`, without `make install_os`: the installer brings
+MariaDB and redis, uv and Python 3.14, nvm and Node 24, yarn and
+frappe-bench, then frappe, erpnext and the ticked optional applications,
+each pinned by tag and commit in `conf/supported_version_erpnext.json`
+(see `script/erpnext/README.md`). It creates the site, completes the setup
+wizard and loads the demonstration data. `bench start` runs in a systemd
+`--user` unit that linger restarts at boot: no Odoo, no
+`erplibre.service`, no reboot. The development server listens on every
+interface of the VM, on port 8000, with Werkzeug's interactive debugger,
+protected by a PIN; socketio listens on every interface too, on 9000. Such
+a VM therefore belongs on a private or NATed network. The password of
+`Administrator` is generated in the VM and stays there, in
+`~/.local/share/ERPLibre/erpnext/erpnext/secrets.env`.
+
+Only Debian 13 and Ubuntu 24.04 and later, on amd64, are accepted; every
+other system, Debian 12, Ubuntu 22.04 and arm64 included, is refused
+before anything is created, with its name. The profile installs
+development only for now: the Production box is greyed with the reason.
+An offline deployment is accepted: every download is an HTTPS GET that
+the download cache keeps, every clone goes through its git mirror. The
+offline pre-flight names the pinned archives (uv, `nvm.sh`, the
+frappe-bench wheel, yarn, the yarn dependencies fetched from
+codeload.github.com) that the cache has never served, and the repositories
+of frappe, erpnext, the ticked applications and their git dependencies that
+have no mirror yet: a first ERPNext VM deployed online fills both.
+
+The install monitor checks such a VM over SSH, on the VM's loopback. `w`
+opens the site through an SSH tunnel from local port 18800 to the VM's
+8000; a text browser needs nothing else. Under `bench start`, Frappe's page
+reaches its socketio server on port 9000 of the page's host, which this
+tunnel does not carry: before opening the page, the monitor says the desk
+gets no real-time updates there. A browser gets them at
+`http://<VM address>:8000`, which the login guide gives, or through the
+guide's tunnel, which carries both ports. The VM actions show the `Administrator`
+password, read in the VM, and restart the instance with `run.py restart`;
+the Odoo database restore, the update of Odoo's Python dependencies and the
+git update are refused with a message.
+
+An ERPNext VM gets at least 4096 MB of RAM, the floor that frappe_docker
+asks for its development environment; the installer still warns under
+6144 MB. Its disk gets 10 GB on top of ERPLibre's 5 GB margin, an estimate
+to measure. It has no ERPLibre virtualenv, so the mobile build and Android
+emulator tools are refused for it.
 
 ### Production web access
 
@@ -530,8 +591,9 @@ instead of 8069. The login guide gives the same URL.
   section to the login guide; omitted, that section is left out.
 - `--erplibre-make` — the make target that installed the VM
   (e.g. `install_odoo_18`), shown in the guide as the way to update it.
-- `--app` — `odoo` (default), `dolibarr` or `tryton`: the application installed in
-  the VM, whose block replaces the ERPLibre one in the login guide.
+- `--app` — `odoo` (default), `dolibarr`, `erpnext` or `tryton`: the
+  application installed in the VM, whose block replaces the ERPLibre one in
+  the login guide.
 - `--web-access`, `--web-domain` — the production web access of the VM
   (`direct` by default, `selfsigned`, `http`, `letsencrypt`) and its Let's
   Encrypt domain: the login guide gives the nginx URL instead of :8069.
@@ -558,7 +620,10 @@ kind, with `run.py status`, `start` and `logs`, the command that reads its
 `secrets.env`, and its address on port 8000. In production
 (`--erplibre-dir /opt/erplibre`), the block gives `run.py status` and
 `restart`, the journal and the status of the three units, the command that
-reads `trytond.conf`, and the URL of the web access.
+reads `trytond.conf`, and the URL of the web access. A VM of the ERPNext
+profile (`--app erpnext`) gets `run.py status`, `restart` and `logs`, the
+command that reads its `secrets.env`, its address on port 8000, and the
+`ssh -L` tunnel of ports 8000 and 9000 for a graphical browser.
 
 `--dry-run` prints the generated guide along with the rest of the user-data.
 The guide is not shown to `ssh host 'command'`, so it never pollutes an

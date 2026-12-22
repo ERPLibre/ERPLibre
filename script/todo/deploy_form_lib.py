@@ -691,8 +691,17 @@ def motifs_hors_ligne(vms, install=None):
         else []
     )
     archives = _archives_absentes(vms, install)
+    # Les dépôts qu'un ERP clone lui-même (ErpApp.offline_repos), jugés pour
+    # les seules VM qui le reçoivent.
+    depots_erp = _miroirs_erp_absents(vms, install)
     if not (
-        absentes or composants or manques or paquets or depots or archives
+        absentes
+        or composants
+        or manques
+        or paquets
+        or depots
+        or archives
+        or depots_erp
     ):
         return []
 
@@ -735,6 +744,16 @@ def motifs_hors_ligne(vms, install=None):
             + t("an offline VM cannot clone them")
         )
         motifs.append(t("fill them from Cache › Git mirrors"))
+    for nom, urls in depots_erp:
+        exemples = ", ".join(urls[:3])
+        if len(urls) > 3:
+            exemples += f" (+{len(urls) - 3})"
+        motifs.append(
+            t("these git repositories are not mirrored:")
+            + f" {exemples} — "
+            + t("an offline VM will not install %s: deploy one online first")
+            % nom
+        )
     for nom, fichiers in archives:
         motifs.append(
             t("the cache has never served")
@@ -835,6 +854,42 @@ def _archives_absentes(vms, install):
         if absents:
             sortie.append((app.name, absents))
     return sortie
+
+
+def _miroirs_erp_absents(vms, install):
+    """[(nom de l'ERP, URL sans miroir)] des ERP que reçoivent les `vms`
+    sous le bloc `install`, dans l'ordre de première apparition.
+
+    Les URL sont celles d'ErpApp.offline_repos pour la version et les
+    applications optionnelles de chaque VM (qemu_erp.vm_version,
+    vm_options), sans doublon, jugées par cache_offline.miroirs_absents.
+    Un dépôt sans miroir fait échouer le clone une fois le réseau coupé ;
+    un déploiement en ligne le remplit au passage. Muet sans
+    installation."""
+    if not install:
+        return []
+    from script.qemu import cache_offline
+    from script.todo import qemu_erp as erp
+
+    vus, par_erp = set(), {}
+    for vm in vms or ():
+        app = erp.vm_app(vm, install)
+        cle = (
+            app.key,
+            erp.vm_version(vm, install),
+            erp.vm_options(vm, install),
+        )
+        if cle in vus:
+            continue
+        vus.add(cle)
+        depots = tuple(app.offline_repos(cle[1], cle[2]))
+        if not depots:
+            continue
+        liste = par_erp.setdefault(app.name, [])
+        for url in cache_offline.miroirs_absents(depots):
+            if url not in liste:
+                liste.append(url)
+    return [(nom, urls) for nom, urls in par_erp.items() if urls]
 
 
 def plan_totals(rows):

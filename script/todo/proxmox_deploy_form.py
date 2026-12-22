@@ -681,7 +681,10 @@ def run_proxmox_form(ctx, run_app: bool = True):
             for row in self.rows:
                 cmd_vm = row["vm"].get("install_cmd") or commun
                 if installe and cmd_vm.strip() not in no_erplibre:
-                    row["disk_gb"] += ctx.get("extra_disk_gb", 0)
+                    # L'ERP de la VM ajoute son propre disque à la marge.
+                    row["disk_gb"] += ctx.get(
+                        "extra_disk_gb", 0
+                    ) + erp.extra_disk_gb(cmd_vm)
                 # Le bureau et les outils ne pèsent que sur les VM qui les
                 # reçoivent RÉELLEMENT : Android Studio n'existe qu'en
                 # x86_64, les extensions GNOME n'ont de sens que sous GNOME.
@@ -995,6 +998,11 @@ def run_proxmox_form(ctx, run_app: bool = True):
 
         def on_checkbox_changed(self, event) -> None:
             if self.credentials_on_checkbox(event):
+                return
+            if self.erp_on_checkbox(event):
+                # Les options d'un ERP changent sa commande, donc le
+                # libellé et le disque des VM qui le reçoivent.
+                self._refresh_after()
                 return
             if event.checkbox.id == "f_install":
                 # Le disque d'ERPLibre entre — ou sort — du total.

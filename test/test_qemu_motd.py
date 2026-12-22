@@ -1016,6 +1016,74 @@ class TestMotdTrytonSection(unittest.TestCase):
         self.assertNotIn("Tryton", self._motd(el_dir=""))
 
 
+class TestErpnextGuide(unittest.TestCase):
+    """Le bloc ERPNext du guide : run.py, le fichier du mot de passe de
+    l'administrateur, l'adresse directe du serveur, qui écoute sur toutes
+    les interfaces de la VM, et le tunnel d'un navigateur graphique qui
+    porte aussi le port socketio."""
+
+    def _motd(self, lang="fr", el_dir="~/git/erplibre"):
+        return dq.build_motd(
+            "debian", "13", "amd64", lang, el_dir, app=dq.APP_ERPNEXT
+        )
+
+    def test_the_block_names_run_py_and_the_password_file(self):
+        motd = self._motd()
+        self.assertIn("\n  ERPNext\n", motd)
+        self.assertIn("python3 script/erpnext/run.py status", motd)
+        self.assertIn("run.py restart --instance erpnext", motd)
+        self.assertIn("/ERPLibre/erpnext/erpnext/secrets.env", motd)
+        self.assertNotIn("systemctl restart erplibre", motd)
+        self.assertNotIn("make todo", motd)
+
+    def test_the_tunnel_carries_the_socketio_port(self):
+        self.assertIn(
+            "ssh -L 8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000", self._motd()
+        )
+
+    def test_the_direct_address_says_every_interface(self):
+        """bench serve écoute sur 0.0.0.0, débogueur Werkzeug compris : le
+        guide donne l'adresse de la VM et ne prétend pas à la boucle
+        locale."""
+        for lang, glose in (
+            ("fr", "toutes les interfaces, débogueur Werkzeug compris"),
+            ("en", "every interface, Werkzeug debugger included"),
+        ):
+            motd = self._motd(lang=lang)
+            self.assertIn("http://<ip>:8000", motd)
+            self.assertIn(glose, motd)
+            self.assertNotIn("http://127.0.0.1:8000", motd)
+
+    def test_the_values_match_the_deploy_side(self):
+        from script.erpnext import lib_erpnext
+        from script.todo.qemu_erp import erpnext as en
+
+        self.assertEqual(
+            (en.INSTANCE, en.PORT, en.TUNNEL_PORT),
+            (
+                dq.ERPNEXT_INSTANCE,
+                dq.ERP_GUIDE[dq.APP_ERPNEXT].port,
+                dq.ERP_GUIDE[dq.APP_ERPNEXT].tunnel_port,
+            ),
+        )
+        self.assertEqual(
+            lib_erpnext.BASE_PORTS["socketio_port"], dq.ERPNEXT_SOCKETIO_PORT
+        )
+        self.assertTrue(
+            en.SECRETS_FILE.endswith(
+                f"/ERPLibre/erpnext/{dq.ERPNEXT_INSTANCE}/secrets.env"
+            )
+        )
+
+    def test_never_wider_than_a_standard_terminal(self):
+        for lang in ("fr", "en"):
+            for line in self._motd(lang=lang).splitlines():
+                self.assertLessEqual(len(line), TERM_WIDTH, line)
+
+    def test_no_install_dir_no_section(self):
+        self.assertNotIn("ERPNext", self._motd(el_dir=""))
+
+
 class TestLoadsByPathOutsideSysModules(unittest.TestCase):
     """todo.py et network_qemu.py chargent deploy_qemu.py par son chemin,
     sans l'inscrire dans sys.modules. Une dataclass y lit
@@ -1070,6 +1138,7 @@ class TestErpGuideMatchesTheRegistry(unittest.TestCase):
         self.assertEqual(self.erp.DEFAULT.key, dq.APP_DEFAULT)
         self.assertEqual(self.erp.APP_DOLIBARR, dq.APP_DOLIBARR)
         self.assertEqual(self.erp.APP_TRYTON, dq.APP_TRYTON)
+        self.assertEqual(self.erp.APP_ERPNEXT, dq.APP_ERPNEXT)
 
     def test_the_same_name_and_ports(self):
         for app in self.erp.REGISTRY:

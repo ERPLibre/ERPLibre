@@ -21,6 +21,7 @@ from script.todo import qemu_erp as erp  # noqa: E402
 from script.todo import qemu_install_monitor as mon  # noqa: E402
 from script.todo import todo_i18n  # noqa: E402
 from script.todo.qemu_erp import dolibarr as qd  # noqa: E402
+from script.todo.qemu_erp import erpnext as en  # noqa: E402
 from script.todo.qemu_erp import odoo  # noqa: E402
 from script.todo.qemu_erp import tryton as tq  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
@@ -66,14 +67,15 @@ def refus_avant_registre(s):
 
 
 class TestLeRegistre(unittest.TestCase):
-    def test_odoo_first_then_dolibarr_then_tryton(self):
+    def test_odoo_first_then_dolibarr_erpnext_tryton(self):
         self.assertEqual(
-            [erp.APP_ODOO, erp.APP_DOLIBARR, erp.APP_TRYTON],
+            [erp.APP_ODOO, erp.APP_DOLIBARR, erp.APP_ERPNEXT, erp.APP_TRYTON],
             [a.key for a in erp.REGISTRY],
         )
         self.assertIs(odoo.APP, erp.DEFAULT)
         self.assertIs(qd.APP, erp.REGISTRY[1])
-        self.assertIs(tq.APP, erp.REGISTRY[2])
+        self.assertIs(en.APP, erp.REGISTRY[2])
+        self.assertIs(tq.APP, erp.REGISTRY[3])
 
     def test_keys_are_unique(self):
         cles = [a.key for a in erp.REGISTRY]
@@ -113,6 +115,7 @@ class TestLeRegistre(unittest.TestCase):
         for module in (
             "script.todo.qemu_erp.dolibarr",
             "script.todo.qemu_erp.odoo",
+            "script.todo.qemu_erp.erpnext",
             "script.todo.qemu_erp.tryton",
             "script.todo.qemu_erp",
         ):
@@ -127,7 +130,7 @@ class TestLeRegistre(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(0, r.returncode, r.stderr)
-            self.assertEqual("odoo,dolibarr,tryton", r.stdout.strip())
+            self.assertEqual("odoo,dolibarr,erpnext,tryton", r.stdout.strip())
 
 
 class TestLaReconnaissance(unittest.TestCase):
@@ -135,13 +138,18 @@ class TestLaReconnaissance(unittest.TestCase):
         profils = TODO.__new__(TODO)._qemu_install_profiles()
         self.assertTrue(profils)
         tryton = {v.cmd for v in tq.APP.versions()}
+        erpnext = {v.cmd for v in en.APP.versions()}
         self.assertTrue(tryton)
+        self.assertTrue(erpnext)
         for _label, cmd in profils:
-            attendu = (
-                erp.APP_DOLIBARR
-                if cmd == qd.INSTALL_CMD
-                else erp.APP_TRYTON if cmd in tryton else erp.APP_ODOO
-            )
+            if cmd == qd.INSTALL_CMD:
+                attendu = erp.APP_DOLIBARR
+            elif cmd in tryton:
+                attendu = erp.APP_TRYTON
+            elif cmd in erpnext:
+                attendu = erp.APP_ERPNEXT
+            else:
+                attendu = erp.APP_ODOO
             self.assertEqual(attendu, erp.profile_app(cmd), cmd)
             self.assertEqual(attendu, erp.app_for_cmd(cmd).key, cmd)
 
@@ -303,8 +311,8 @@ class TestPlusDeComparaisonHorsDuRegistre(unittest.TestCase):
 
     def test_no_dolibarr_or_tryton_key_outside_the_registry(self):
         motif = re.compile(
-            r"APP_DOLIBARR|APP_TRYTON|qemu_dolibarr"
-            r"|[=!]=\s*[\"'](dolibarr|tryton)[\"']"
+            r"APP_DOLIBARR|APP_TRYTON|APP_ERPNEXT|qemu_dolibarr"
+            r"|[=!]=\s*[\"'](dolibarr|tryton|erpnext)[\"']"
         )
         trouves = []
         for chemin in sorted((RACINE / "script" / "todo").glob("*.py")):

@@ -1937,7 +1937,7 @@ class ProxmoxMenuMixin:
         cmd = vm.get("install_cmd") or install.get("cmd") or ""
         marge = 0
         if self._qemu_installs_erplibre(install.get("branch"), cmd):
-            marge += self.ERPLIBRE_EXTRA_DISK_GB
+            marge += self.ERPLIBRE_EXTRA_DISK_GB + erp.extra_disk_gb(cmd)
         # Le bureau et les outils pèsent aussi, et sur la VM QUI LES REÇOIT :
         # une VM ARM n'aura pas Android Studio, un serveur aucun des IDE. Le
         # plan les additionne déjà à l'écran ; sans eux ici, la VM naissait

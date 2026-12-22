@@ -1189,12 +1189,10 @@ class QemuDeployMixin:
         for vm in spec["vms"]:
             # Le disque annoncé est celui qui sera réellement créé : ERPLibre
             # ajoute ERPLIBRE_EXTRA_DISK_GB à la demande initiale.
+            cmd_vm = vm.get("install_cmd") or (install or {}).get("cmd") or ""
             gigs = self._parse_disk_gb(vm["disk"]) + (
-                self.ERPLIBRE_EXTRA_DISK_GB
-                if self._qemu_installs_erplibre(
-                    branch,
-                    vm.get("install_cmd") or (install or {}).get("cmd") or "",
-                )
+                self.ERPLIBRE_EXTRA_DISK_GB + erp.extra_disk_gb(cmd_vm)
+                if self._qemu_installs_erplibre(branch, cmd_vm)
                 else 0
             )
             # Ce qui S'ECARTE du choix commun se dit sur la ligne de la VM.
@@ -1559,8 +1557,11 @@ class QemuDeployMixin:
                     parts += ["--web-domain", web_domain]
         extra = 0
         if pose_erplibre:
-            # ERPLibre dépasse le minimum : +5 Go de disque.
-            extra += self.ERPLIBRE_EXTRA_DISK_GB
+            # ERPLibre dépasse le minimum : +5 Go de disque, plus ce que
+            # l'ERP de la commande y ajoute (ErpApp.extra_disk_gb).
+            extra += self.ERPLIBRE_EXTRA_DISK_GB + erp.extra_disk_gb(
+                install_cmd
+            )
         if desktop:
             # GNOME et ses dépendances pèsent autant qu'ERPLibre : sans cette
             # marge, le disque se remplit en pleine installation du bureau.

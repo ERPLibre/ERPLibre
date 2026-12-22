@@ -38,6 +38,7 @@ from test_todo_deploy_form_parity import (  # noqa: E402
 from script.todo import qemu_erp as erp  # noqa: E402
 from script.todo.deploy_form_lib import build_spec  # noqa: E402
 from script.todo.qemu_erp import dolibarr as qd  # noqa: E402
+from script.todo.qemu_erp import erpnext as en  # noqa: E402
 from script.todo.qemu_erp import odoo  # noqa: E402
 from script.todo.qemu_erp import tryton as tq  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
@@ -114,6 +115,7 @@ class TestLesVersions(unittest.TestCase):
             TOUTES,
             "make install_os && ./script/install/install_erplibre.sh",
             qd.INSTALL_CMD,
+            en.install_cmd("16"),
             tq.install_cmd("8.0"),
             "make install_os && ./mobile/install_and_run.sh",
             todo._QEMU_ERPLIBRE_VENV_CMD
@@ -133,7 +135,13 @@ class TestLeSelecteur(unittest.TestCase):
 
     def test_the_erp_list_is_the_registry_then_none(self):
         self.assertEqual(
-            [erp.APP_ODOO, erp.APP_DOLIBARR, erp.APP_TRYTON, erp.APP_NONE],
+            [
+                erp.APP_ODOO,
+                erp.APP_DOLIBARR,
+                erp.APP_ERPNEXT,
+                erp.APP_TRYTON,
+                erp.APP_NONE,
+            ],
             [k for _n, k in self.choix.apps],
         )
         self.assertEqual(t("No ERP"), self.choix.apps[-1][0])

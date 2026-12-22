@@ -305,8 +305,14 @@ class ExtrasMixin:
         """Le choix commun d'installation : l'ERP (« Aucun » compris), puis
         sa version, ou le profil sans ERP pour « Aucun ». Chaque rangée
         offre les deux mêmes listes (install_row_widgets) ; sans profil, les
-        deux restent vides."""
-        from textual.widgets import Select, Static
+        deux restent vides.
+
+        Suivent les applications optionnelles de chaque ERP qui en déclare
+        (ErpApp.app_options) : une case chacune, #f_appopt_<erp>_<clé>,
+        décochée, sous un titre #t_appopt_<erp>. Elles valent pour toutes
+        les VM de cet ERP, choix commun comme rangées ; _sync_app_options
+        les montre quand l'un ou l'autre est cet ERP."""
+        from textual.widgets import Checkbox, Select, Static
 
         null = getattr(Select, "NULL", Select.BLANK)
         choix = self._extras["choices"]
@@ -325,6 +331,23 @@ class ExtrasMixin:
             allow_blank=not choix.apps,
             id="f_version",
         )
+        for desc in erp.REGISTRY:
+            if not desc.app_options:
+                continue
+            titre = Static(
+                f"  {t('%s optional apps:') % desc.name}",
+                id=f"t_appopt_{desc.key}",
+            )
+            titre.display = desc.key == app
+            yield titre
+            for option in desc.app_options:
+                case = Checkbox(
+                    f"{option.name} — {t(option.hint)}",
+                    value=False,
+                    id=f"f_appopt_{desc.key}_{option.key}",
+                )
+                case.display = desc.key == app
+                yield case
 
     def compose_install_extras(self):
         """Ce qui pend à la case « installer » : production et son accès
@@ -859,9 +882,76 @@ class ExtrasMixin:
         return choix.first()
 
     def _profile_cmd(self) -> str:
-        """Commande du choix d'en haut, déduite de l'ERP et de sa version :
-        le défaut de chaque VM."""
-        return self._extras["choices"].cmd(*self._erp_choice())
+        """Commande du choix d'en haut, déduite de l'ERP, de sa version et
+        de ses applications optionnelles cochées : le défaut de chaque
+        VM."""
+        app, valeur = self._erp_choice()
+        return self._extras["choices"].cmd(app, valeur, self._app_options(app))
+
+    def _app_options(self, app) -> tuple:
+        """Les clés des applications optionnelles de l'ERP `app` que leurs
+        cases cochent, dans leur ordre déclaré ; () pour un ERP sans option
+        ou sans cases."""
+        desc = erp.get(app)
+        if desc.key != app:
+            return ()
+        cochees = []
+        for option in desc.app_options:
+            case = self._widget(f"#f_appopt_{desc.key}_{option.key}")
+            if case is not None and case.value:
+                cochees.append(option.key)
+        return tuple(cochees)
+
+    def _sync_app_options(self) -> None:
+        """Montre les cases des applications optionnelles d'un ERP quand le
+        choix commun ou une rangée l'installe, et les grise sans
+        installation. Une case cachée garde sa coche : elle revient telle
+        quelle avec son ERP."""
+        installe = self._install_state()[0]
+        vus = {self._erp_choice()[0]}
+        for i in range(len(getattr(self, "rows", ()))):
+            vus.add(erp.choice_for_cmd(self._row_cmd(i))[0])
+        for desc in erp.REGISTRY:
+            if not desc.app_options:
+                continue
+            vu = desc.key in vus
+            titre = self._widget(f"#t_appopt_{desc.key}")
+            if titre is not None:
+                titre.display = vu
+                titre.set_class(not installe, "off")
+            for option in desc.app_options:
+                case = self._widget(f"#f_appopt_{desc.key}_{option.key}")
+                if case is not None:
+                    case.display = vu
+                    case.disabled = not installe
+
+    def erp_on_checkbox(self, event) -> bool:
+        """Traite une case d'application optionnelle #f_appopt_<erp>_<clé>.
+        True quand c'est fait ; l'appelant recalcule ensuite son plan.
+
+        Le choix commun suit les cases à la lecture (_profile_cmd). Chaque
+        rangée non figée dont la propre commande installe cet ERP reçoit
+        les mêmes options sur sa version : une case vaut pour toutes les VM
+        de son ERP."""
+        ident = getattr(event.checkbox, "id", "") or ""
+        trouve = re.match(r"f_appopt_([a-z0-9]+)_", ident)
+        if not trouve:
+            return False
+        app = trouve.group(1)
+        options = self._app_options(app)
+        choix = self._extras["choices"]
+        for i in range(len(getattr(self, "rows", ()))):
+            if self._row_key(i) in getattr(self, "locked", ()):
+                continue
+            propre = self.rows[i]["vm"].get("install_cmd") or ""
+            cle, version = erp.choice_for_cmd(propre)
+            if not propre or cle != app:
+                continue
+            cmd = choix.cmd(cle, version, options)
+            if cmd and cmd != propre:
+                self._set_row_install(i, cmd)
+        self._sync_app_options()
+        return True
 
     def install_choice(self) -> dict:
         """Le fragment du bloc « install » que donne le choix commun :
@@ -1379,7 +1469,7 @@ class ExtrasMixin:
                 self._shown_ids = ()
             else:
                 valeur = event.value
-            cmd = choix.cmd(app, valeur)
+            cmd = choix.cmd(app, valeur, self._app_options(app))
             if not cmd or cmd == self._row_cmd(index):
                 return True
             self._set_row_install(index, cmd)
@@ -1507,11 +1597,14 @@ class ExtrasMixin:
             )
 
     def render_extras(self) -> None:
-        """Les quatre, dans l'ordre. Appelée à la fin de chaque recalcul."""
+        """Les quatre, dans l'ordre, puis les cases des applications
+        optionnelles, qui suivent l'ERP des rangées. Appelée à la fin de
+        chaque recalcul."""
         self._render_mise()
         self._render_store()
         self._render_tools()
         self._sync_usb_deck()
+        self._sync_app_options()
 
     def _usb_offered(self) -> bool:
         """Vrai quand au moins une VM retenue est graphique et a un bus
@@ -1590,6 +1683,7 @@ class ExtrasMixin:
                 note.update(t(app.prod_note))
             note.display = dev_seul
         self._sync_access()
+        self._sync_app_options()
         # Le magasin, les outils et l'interpréteur Python ont leur PROPRE
         # raison de se griser (architecture, bureau, distribution) : ils
         # composent les deux dans « _render_* », qui a le dernier mot.

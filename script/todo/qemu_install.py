@@ -279,7 +279,9 @@ class QemuInstallMixin:
 
         Deux questions : l'ERP (« Aucun » compris), puis sa version, ou le
         profil sans ERP quand c'est « Aucun ». Une question à un seul choix
-        n'est pas posée. La réponse vide vaut le défaut marqué « * » : Odoo
+        n'est pas posée. Un ERP accepté qui déclare des applications
+        optionnelles les demande ensuite (_qemu_ask_app_options), et la
+        commande les porte. La réponse vide vaut le défaut marqué « * » : Odoo
         et sa version « default », ou le profil qu'un système impose. Un
         ERP qui refuse un des `systems` (son distro_refusal) affiche la
         raison par système et repose les deux questions. Un système est un
@@ -303,7 +305,6 @@ class QemuInstallMixin:
             )
             valeur = self._qemu_ask_pick(titre, options, valeur_defaut)
             cmd = choix.cmd(app, valeur)
-            label = choix.label_of_cmd(cmd)
             juge = erp.app_for_cmd(cmd).distro_refusal
             refus = []
             for s in systems:
@@ -312,9 +313,28 @@ class QemuInstallMixin:
                 if raison:
                     refus.append((" ".join(p for p in parts[:2] if p), raison))
             if not refus:
-                return label, cmd
+                # Les options se demandent une fois l'ERP accepté : un refus
+                # de système ne les fait pas reposer.
+                cmd = choix.cmd(app, valeur, self._qemu_ask_app_options(app))
+                return choix.label_of_cmd(cmd), cmd
             for s, raison in refus:
                 print(f"  ✗ {s}: {raison}")
+
+    def _qemu_ask_app_options(self, app):
+        """Les clés des applications optionnelles de l'ERP `app` retenues,
+        dans leur ordre déclaré : une question par option, « non » par
+        défaut ; () sans rien demander pour un ERP qui n'en déclare
+        aucune."""
+        desc = erp.get(app)
+        if desc.key != app or not desc.app_options:
+            return ()
+        print(f"\n{t('%s optional apps:') % desc.name}")
+        retenues = []
+        for option in desc.app_options:
+            question = f"  {option.name} — {t(option.hint)} "
+            if self._is_yes(input(question + t("(y/N): "))):
+                retenues.append(option.key)
+        return tuple(retenues)
 
     @staticmethod
     def _qemu_ask_pick(titre, options, defaut):

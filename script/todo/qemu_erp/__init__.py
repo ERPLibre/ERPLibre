@@ -4,10 +4,10 @@
 """Registre des ERP que les formulaires QEMU et Proxmox installent en VM.
 
 Chaque ERP est un descripteur ErpApp, déclaré dans son propre module
-(odoo.py, dolibarr.py, tryton.py) ; REGISTRY les range dans l'ordre
-d'affichage, Odoo en tête. Les appelants lisent le descripteur au lieu de
-comparer une clé : un ERP de plus est un module de plus, pas une branche de
-plus chez eux.
+(odoo.py, dolibarr.py, erpnext.py, tryton.py) ; REGISTRY les range dans
+l'ordre d'affichage, Odoo en tête. Les appelants lisent le descripteur au
+lieu de comparer une clé : un ERP de plus est un module de plus, pas une
+branche de plus chez eux.
 
 Une VM est identifiée par la commande d'installation EXACTE de son profil,
 et une entrée de manifeste par sa clé « app ». Une commande qu'aucun
@@ -16,7 +16,11 @@ Odoo : c'est ce qu'étaient les VM écrites avant le registre.
 
 Les formulaires choisissent un ERP puis une de ses versions (ErpVersion) ;
 la commande s'en déduit par ErpApp.install_cmd_for, et la spec porte le
-couple dans « app » et « version » à côté de la commande. Le choix APP_NONE
+couple dans « app » et « version » à côté de la commande. Un ERP qui
+déclare des applications optionnelles (app_options) les ajoute à la
+commande par options_cmd ; la spec en porte le choix dans « options »,
+{clé: vrai ou faux}, déduit de la commande comme la version : une commande
+seule suffit à rejouer une VM. Le choix APP_NONE
 désigne les profils qui n'installent aucun ERP du registre (ERPLibre seul,
 Home, hyperviseur…) : ses valeurs sont les commandes elles-mêmes.
 
@@ -35,9 +39,12 @@ plus : min_ram_mb, la RAM sous laquelle son installation manque de mémoire
 pose pas .venv.erplibre, ce qui refuse les outils qui en dépendent
 (VENV_TOOLS) et la mise à jour « git » du suivi ; clones_addons, faux quand
 aucun dépôt d'addons Odoo n'est cloné, ce qui tait l'avertissement hors
-ligne sur les miroirs git.
+ligne sur les miroirs git des addons ; offline_repos, les dépôts git que
+l'ERP clone lui-même, dont le pré-vol hors ligne nomme les miroirs absents ;
+extra_disk_gb, le disque que son installation ajoute à la marge d'ERPLibre.
 """
 
+import itertools
 import shlex
 from dataclasses import dataclass
 from typing import Callable, Optional
@@ -55,6 +62,7 @@ except Exception:  # pragma: no cover - i18n absent hors du TUI
 APP_ODOO = "odoo"
 APP_DOLIBARR = "dolibarr"
 APP_TRYTON = "tryton"
+APP_ERPNEXT = "erpnext"
 # Clé du choix « aucun ERP » : un profil hors registre. get() la ramène au
 # défaut, comme toute clé inconnue, ce que valait déjà une telle commande
 # pour app_for_cmd.
@@ -71,6 +79,11 @@ def no_hint(_ssh, _el_dir):
     return []
 
 
+def no_note(_ip):
+    """Aucune ligne avant l'ouverture de la page par le tunnel du suivi."""
+    return []
+
+
 def no_versions():
     """Aucune version installable : l'ERP n'est pas offert au sélecteur."""
     return ()
@@ -79,6 +92,11 @@ def no_versions():
 def no_files(_version=""):
     """Aucun fichier que le cache doive détenir pour un déploiement hors
     ligne."""
+    return ()
+
+
+def no_repos(_version="", _options=()):
+    """Aucun dépôt git que l'ERP clone lui-même."""
     return ()
 
 
@@ -110,6 +128,32 @@ class ErpVersion:
     profile_label: str
     deprecated: bool = False
     default: bool = False
+
+
+@dataclass(frozen=True)
+class AppOption:
+    """Une application optionnelle qu'un ERP ajoute à son installation.
+
+    `key` est la clé écrite dans « options » de la spec et passée à
+    l'installateur ; `name` le nom affiché tel quel, en libellé de la case et
+    à la suite du libellé du profil ; `hint` la clé i18n de ce qu'elle
+    apporte, que l'appelant traduit par t().
+    """
+
+    key: str
+    name: str
+    hint: str
+
+
+def option_subsets(keys):
+    """Les sous-ensembles non vides de `keys`, chacun un tuple dans l'ordre
+    de `keys` : 2**n - 1 tuples, du plus court au plus long."""
+    keys = tuple(keys)
+    return [
+        combi
+        for taille in range(1, len(keys) + 1)
+        for combi in itertools.combinations(keys, taille)
+    ]
 
 
 @dataclass(frozen=True)
@@ -156,11 +200,12 @@ class ErpApp:
     # l'architecture générique (amd64, arm64, s390x) ; version et arch
     # peuvent manquer, vides, à un appelant qui ne les connaît pas.
     distro_refusal: Callable[..., str] = no_refusal
-    # Vrai quand l'instance n'écoute que sur la boucle locale de l'invité :
-    # le suivi la sonde par ssh + curl DANS la VM, et l'ouvre toujours par
-    # un tunnel ssh de tunnel_port vers port. Faux : la sonde est celle
-    # d'Odoo, une connexion TCP directe sur 8069 ; la page web se joint sur
-    # port, ou de tunnel_port vers port par le rebond d'un hôte Proxmox.
+    # Vrai quand le suivi sonde l'instance par ssh + curl DANS la VM, sur
+    # sa boucle locale, et l'ouvre toujours par un tunnel ssh de
+    # tunnel_port vers port, que l'instance écoute ou non au-delà. Faux :
+    # la sonde est celle d'Odoo, une connexion TCP directe sur 8069 ; la
+    # page web se joint sur port, ou de tunnel_port vers port par le rebond
+    # d'un hôte Proxmox.
     guest_probe: bool = False
     # el_dir -> commande de relance dans l'invité ; None laisse le suivi
     # relancer le service ERPLibre.
@@ -175,6 +220,9 @@ class ErpApp:
     # (préfixe ssh de la VM, clone de l'invité) -> lignes affichées quand
     # le navigateur sort en erreur.
     web_hint: Callable[[str, str], list] = no_hint
+    # (adresse de la VM) -> lignes affichées avant d'ouvrir la page par le
+    # tunnel d'une VM guest_probe sans accès nginx : ce que la page y perd.
+    web_note: Callable[[str], list] = no_note
     # () -> les ErpVersion offertes, dans l'ordre d'affichage ; vide, l'ERP
     # n'apparaît pas au sélecteur ERP / Version.
     versions: Callable[[], tuple] = no_versions
@@ -204,6 +252,21 @@ class ErpApp:
     # manifestes ; faux, le pré-vol hors ligne ne nomme pas leurs miroirs
     # absents.
     clones_addons: bool = True
+    # Applications optionnelles (AppOption) que les formulaires offrent en
+    # cases et l'invite texte en questions, toutes décochées par défaut ;
+    # vide, aucune n'est offerte.
+    app_options: tuple = ()
+    # (version, options) -> la commande de `version` qui installe aussi
+    # `options`, un tuple non vide de clés d'app_options dans leur ordre
+    # déclaré ; None, les options ne changent pas la commande.
+    options_cmd: Optional[Callable[[str, tuple], str]] = None
+    # (version, options) -> URL des dépôts git que l'installation de
+    # `version` avec `options` clone elle-même ; le pré-vol hors ligne nomme
+    # ceux qui n'ont pas de miroir dans le cache.
+    offline_repos: Callable[..., tuple] = no_repos
+    # Disque, en Go, que l'installation ajoute à la marge d'ERPLibre
+    # (ERPLIBRE_EXTRA_DISK_GB de todo.py) ; 0 n'ajoute rien.
+    extra_disk_gb: int = 0
 
     def matches(self, cmd):
         """Vrai si `cmd`, comparée après strip(), est install_cmd ou la
@@ -227,17 +290,62 @@ class ErpApp:
         """L'ErpVersion de clé `key`, ou None."""
         return next((v for v in self.versions() if v.key == key), None)
 
-    def install_cmd_for(self, version=""):
-        """La commande qui installe `version` ; une version vide vaut la
-        version par défaut, une version inconnue rend ""."""
+    def option_keys(self):
+        """Les clés d'app_options, dans leur ordre déclaré."""
+        return tuple(o.key for o in self.app_options)
+
+    def chosen_options(self, options):
+        """Le tuple des clés d'app_options que `options` choisit, dans leur
+        ordre déclaré. `options` est un dict {clé: booléen} ou une suite de
+        clés ; une clé que l'ERP ne déclare pas est ignorée."""
+        if isinstance(options, dict):
+            voulues = {k for k, v in options.items() if v}
+        else:
+            voulues = set(options or ())
+        return tuple(k for k in self.option_keys() if k in voulues)
+
+    def options_dict(self, chosen=()):
+        """{clé: vrai si choisie} de chaque option déclarée ; {} pour un ERP
+        sans option."""
+        choisies = self.chosen_options(chosen)
+        return {k: k in choisies for k in self.option_keys()}
+
+    def install_cmd_for(self, version="", options=()):
+        """La commande qui installe `version` avec `options` (chosen_options) ;
+        une version vide vaut la version par défaut, une version inconnue
+        rend ""."""
         trouvee = self.find_version(version or self.default_version())
-        return trouvee.cmd if trouvee else ""
+        if not trouvee:
+            return ""
+        choisies = self.chosen_options(options)
+        if choisies and self.options_cmd is not None:
+            return self.options_cmd(trouvee.key, choisies)
+        return trouvee.cmd
+
+    def parse_cmd(self, cmd):
+        """(clé de version, options choisies) dont `cmd`, comparée après
+        strip(), est la commande, ou None.
+
+        Chaque version est essayée sans option, puis avec chaque
+        sous-ensemble d'app_options par options_cmd (option_subsets) : la
+        reconnaissance reste une égalité, jamais une sous-chaîne."""
+        cmd = (cmd or "").strip()
+        if not cmd:
+            return None
+        combis = option_subsets(self.option_keys()) if self.options_cmd else ()
+        for v in self.versions():
+            if v.cmd == cmd:
+                return v.key, ()
+            for combi in combis:
+                if self.options_cmd(v.key, combi) == cmd:
+                    return v.key, combi
+        return None
 
     def version_for_cmd(self, cmd):
-        """La clé de la version dont `cmd` est la commande, comparée après
-        strip(), ou None."""
-        cmd = (cmd or "").strip()
-        return next((v.key for v in self.versions() if v.cmd == cmd), None)
+        """La clé de la version dont `cmd` est la commande, options
+        comprises (parse_cmd), ou None."""
+        trouve = self.parse_cmd(cmd)
+        return trouve[0] if trouve else None
 
 
 def odoo_actions_refusal(name):
@@ -317,6 +425,27 @@ def vm_version(vm, install=None):
     return vm_app(vm, install).version_for_cmd(cmd) or ""
 
 
+def vm_options(vm, install=None):
+    """Le tuple des applications optionnelles que reçoit la VM `vm` d'une
+    spec, dans l'ordre déclaré par son ERP ; () quand sa commande n'en
+    ajoute aucune ou n'est celle d'aucune version.
+
+    Lu sur la commande que la VM exécute, comme vm_version."""
+    vm, install = vm or {}, install or {}
+    cmd = vm.get("install_cmd") or install.get("cmd")
+    trouve = vm_app(vm, install).parse_cmd(cmd)
+    return trouve[1] if trouve else ()
+
+
+def extra_disk_gb(cmd):
+    """Le disque, en Go, que l'ERP de la commande `cmd` ajoute à la marge
+    d'ERPLibre (ErpApp.extra_disk_gb) ; 0 pour une commande qu'aucun ERP
+    du registre ne reconnaît."""
+    if choice_for_cmd(cmd)[0] == APP_NONE:
+        return 0
+    return app_for_cmd(cmd).extra_disk_gb
+
+
 def raise_app_ram(spec):
     """Relève EN PLACE la RAM de chaque VM de `spec` sous le min_ram_mb de
     son ERP ; rend [(nom, avant, après, ERP)] des VM relevées, pour que
@@ -391,10 +520,19 @@ def choice_for_cmd(cmd):
 
 def choice_fields(cmd):
     """{"app", "version", "options"} déduits de `cmd`, tels que la spec
-    les porte à côté de la commande. « options » est vide : aucun ERP n'en
-    déclare encore."""
-    app, version = choice_for_cmd(cmd)
-    return {"app": app, "version": version, "options": {}}
+    les porte à côté de la commande. « options » est l'options_dict de
+    l'ERP : {clé: vrai ou faux} de chacune de ses applications optionnelles,
+    {} pour un ERP qui n'en déclare aucune et pour APP_NONE."""
+    for app in REGISTRY:
+        trouve = app.parse_cmd(cmd)
+        if trouve is not None:
+            version, choisies = trouve
+            return {
+                "app": app.key,
+                "version": version,
+                "options": app.options_dict(choisies),
+            }
+    return {"app": APP_NONE, "version": "", "options": {}}
 
 
 def vm_choice_fields(vm):
@@ -489,17 +627,34 @@ class Choices:
         app = self.apps[0][1]
         return app, self.default(app)
 
-    def cmd(self, app, value):
-        """La commande du choix (`app`, `value`), "" s'il n'est pas offert."""
+    def cmd(self, app, value, options=()):
+        """La commande du choix (`app`, `value`) avec les applications
+        optionnelles `options` (ErpApp.chosen_options), "" s'il n'est pas
+        offert."""
         if value not in [v for _l, v in self.options(app)]:
             return ""
         if app == APP_NONE:
             return value
-        return get(app).install_cmd_for(value)
+        return get(app).install_cmd_for(value, options)
 
     def label_of_cmd(self, cmd):
-        """Le libellé du profil de commande `cmd`, "" hors de la liste."""
-        return next((lbl for lbl, c in self.profiles if c == cmd), "")
+        """Le libellé du profil de commande `cmd`, "" hors de la liste.
+
+        Une commande qui ajoute des applications optionnelles prend le
+        libellé du profil de sa version, suivi de « + » et de leurs noms."""
+        libelle = next((lbl for lbl, c in self.profiles if c == cmd), "")
+        if libelle:
+            return libelle
+        for app in REGISTRY:
+            trouve = app.parse_cmd(cmd)
+            if trouve is None or not trouve[1]:
+                continue
+            base = self.label_of_cmd(app.install_cmd_for(trouve[0]))
+            if not base:
+                return ""
+            noms = [o.name for o in app.app_options if o.key in trouve[1]]
+            return f"{base} + {', '.join(noms)}"
+        return ""
 
     def of_cmd(self, cmd):
         """(ERP, valeur) qui désigne `cmd` dans ce sélecteur ; first() pour
@@ -694,7 +849,7 @@ def install_refusals(spec):
 # Les descripteurs importent ErpApp, les clés et les aides ci-dessus, qui ne
 # lisent REGISTRY qu'à l'appel : le registre se bâtit en dernier, quel que
 # soit le module importé en premier.
-from script.todo.qemu_erp import dolibarr, odoo, tryton  # noqa: E402
+from script.todo.qemu_erp import dolibarr, erpnext, odoo, tryton  # noqa: E402
 
-REGISTRY = (odoo.APP, dolibarr.APP, tryton.APP)
+REGISTRY = (odoo.APP, dolibarr.APP, erpnext.APP, tryton.APP)
 DEFAULT = REGISTRY[0]

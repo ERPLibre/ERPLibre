@@ -28196,6 +28196,76 @@ TRANSLATIONS = {
         "fr": "ERPNext s'installe sous un compte ordinaire qui a sudo : bench refuse de tourner en root.",
         "en": "ERPNext installs under a regular account with sudo: bench refuses to run as root.",
     },
+    "%s unreadable (%s): ERPNext is not offered.": {
+        "fr": "%s illisible (%s) : ERPNext n'est pas offert.",
+        "en": "%s unreadable (%s): ERPNext is not offered.",
+    },
+    "ERPNext series not offered: %s": {
+        "fr": "Série ERPNext non offerte : %s",
+        "en": "ERPNext series not offered: %s",
+    },
+    "ERPNext %s (MariaDB)": {
+        "fr": "ERPNext %s (MariaDB)",
+        "en": "ERPNext %s (MariaDB)",
+    },
+    "ERPNext installs in development only for now: production does not apply.": {
+        "fr": "ERPNext ne s'installe encore qu'en développement : la production ne s'applique pas.",
+        "en": "ERPNext installs in development only for now: production does not apply.",
+    },
+    "human resources and payroll": {
+        "fr": "ressources humaines et paie",
+        "en": "human resources and payroll",
+    },
+    "Frappe CRM, leads and deals": {
+        "fr": "Frappe CRM, pistes et affaires",
+        "en": "Frappe CRM, leads and deals",
+    },
+    "online payment gateways": {
+        "fr": "passerelles de paiement en ligne",
+        "en": "online payment gateways",
+    },
+    "Restart ERPNext": {
+        "fr": "Redémarrer ERPNext",
+        "en": "Restart ERPNext",
+    },
+    "Restarting ERPNext": {
+        "fr": "Redémarrage d'ERPNext",
+        "en": "Restarting ERPNext",
+    },
+    "Show the ERPNext login and password": {
+        "fr": "Afficher l'identifiant et le mot de passe ERPNext",
+        "en": "Show the ERPNext login and password",
+    },
+    "ERPNext login": {
+        "fr": "Identifiant ERPNext",
+        "en": "ERPNext login",
+    },
+    "ERPNext does not answer in the VM. Check it there:": {
+        "fr": "ERPNext ne répond pas dans la VM. Vérifiez-le là :",
+        "en": "ERPNext does not answer in the VM. Check it there:",
+    },
+    "Through this tunnel the ERPNext desk has no real-time updates:"
+    " socketio listens on port %d of the VM.": {
+        "fr": "Par ce tunnel, le bureau d'ERPNext n'a pas de mises à jour en"
+        " temps réel : socketio écoute sur le port %d de la VM.",
+        "en": "Through this tunnel the ERPNext desk has no real-time updates:"
+        " socketio listens on port %d of the VM.",
+    },
+    "With them: http://%s:%d on a private network, or the tunnel"
+    " ssh -L %d -L %d of the login guide.": {
+        "fr": "Avec elles : http://%s:%d sur un réseau privé, ou le tunnel"
+        " ssh -L %d -L %d du guide de connexion.",
+        "en": "With them: http://%s:%d on a private network, or the tunnel"
+        " ssh -L %d -L %d of the login guide.",
+    },
+    "%s optional apps:": {
+        "fr": "Applications optionnelles de %s :",
+        "en": "%s optional apps:",
+    },
+    "(y/N): ": {
+        "fr": "(o/N) : ",
+        "en": "(y/N): ",
+    },
 }
 
 

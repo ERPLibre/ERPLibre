@@ -4202,6 +4202,73 @@ def tryton_prod_guide(
     )
 
 
+# Instance ERPNext que pose le profil « ERPNext » de todo.py ; la même
+# valeur que script/todo/qemu_erp/erpnext.py. Le port socketio est celui que
+# frappe-bench donne au premier bench d'une machine.
+ERPNEXT_INSTANCE = "erpnext"
+ERPNEXT_SOCKETIO_PORT = 9000
+
+
+def erpnext_guide(
+    el_dir: str, *_options: str
+) -> tuple[tuple[str, str, str], ...]:
+    """Commandes de l'instance ERPNext de développement de la VM.
+
+    `el_dir` : clone ERPLibre de la VM, d'où l'installateur a posé le
+    bench. Les autres arguments de la signature commune d'ErpGuide.rows
+    (cible make, éditeur, accès web, domaine) ne la concernent pas : elle
+    s'installe en développement, sans nginx. « bench start » tourne dans
+    une unité systemd --user que linger relance au démarrage ; run.py la
+    pilote. Le mot de passe de l'administrateur n'est jamais écrit dans le
+    guide : il donne la commande qui le lit. « bench serve » écoute sur
+    toutes les interfaces de la VM, au port d'ERP_GUIDE, débogueur Werkzeug
+    compris (frappe.app.serve : run_simple("0.0.0.0")), et le serveur
+    socketio aussi : la ligne de l'adresse directe le dit. Sous « bench
+    start », le client de frappe demande socketio sur l'hôte de la page ;
+    l'adresse directe le joint, et le tunnel d'un navigateur graphique de
+    l'hôte porte les deux ports.
+    """
+    port = ERP_GUIDE[APP_ERPNEXT].port
+    socketio = ERPNEXT_SOCKETIO_PORT
+    return (
+        (f"cd {el_dir}", "aller au dépôt", "go to the checkout"),
+        (
+            "python3 script/erpnext/run.py status",
+            "état de l'instance ERPNext",
+            "ERPNext instance state",
+        ),
+        (
+            "python3 script/erpnext/run.py restart --instance "
+            + ERPNEXT_INSTANCE,
+            "la relancer (relancée seule au démarrage)",
+            "restart it (restarted at boot by itself)",
+        ),
+        (
+            "python3 script/erpnext/run.py logs --instance "
+            + ERPNEXT_INSTANCE,
+            "la fin du journal de bench start",
+            "the end of the bench start log",
+        ),
+        (
+            "grep ADMIN_PASS ~/.local/share/ERPLibre/erpnext/"
+            f"{ERPNEXT_INSTANCE}/secrets.env",
+            "le mot de passe d'Administrator",
+            "the password of Administrator",
+        ),
+        (
+            f"http://<ip>:{port}",
+            "toutes les interfaces, débogueur Werkzeug compris : réseau privé",
+            "every interface, Werkzeug debugger included: private network",
+        ),
+        (
+            f"ssh -L {port}:127.0.0.1:{port}"
+            f" -L {socketio}:127.0.0.1:{socketio} <vm>",
+            "depuis l'hôte : navigateur graphique, temps réel compris",
+            "from the host: graphical browser, real time included",
+        ),
+    )
+
+
 class ErpGuide(NamedTuple):
     """Ce que le guide sait d'un ERP installé dans la VM.
 
@@ -4232,11 +4299,13 @@ class ErpGuide(NamedTuple):
 APP_DEFAULT = "odoo"
 APP_DOLIBARR = "dolibarr"
 APP_TRYTON = "tryton"
+APP_ERPNEXT = "erpnext"
 ERP_GUIDE: dict[str, ErpGuide] = {
     APP_DEFAULT: ErpGuide("ERPLibre", "Odoo", 8069, 18069, erplibre_guide),
     APP_DOLIBARR: ErpGuide(
         "Dolibarr", "Dolibarr", 8080, 18080, dolibarr_guide
     ),
+    APP_ERPNEXT: ErpGuide("ERPNext", "ERPNext", 8000, 18800, erpnext_guide),
     APP_TRYTON: ErpGuide("Tryton", "Tryton", 8000, 18000, tryton_guide),
 }
 

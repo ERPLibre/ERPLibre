@@ -2257,7 +2257,8 @@ def browse_web(vm, browser, system=None, tunnel=None) -> tuple:
     `tunnel` (open_tunnel), se referme quand le navigateur sort. Écrit sur
     la sortie standard la commande du tunnel puis celle du navigateur, que
     lance `system` (os.system) : un navigateur texte a besoin du VRAI
-    terminal. Rend (code de sortie du navigateur, "") ou (None, raison)
+    terminal. Les lignes de web_note_lines s'écrivent avant celle du
+    navigateur. Rend (code de sortie du navigateur, "") ou (None, raison)
     quand le tunnel ne s'établit pas, sans avoir lancé le navigateur.
     """
     argv, url = web_target(vm)
@@ -2267,12 +2268,26 @@ def browse_web(vm, browser, system=None, tunnel=None) -> tuple:
         proc, erreur = (tunnel or open_tunnel)(argv)
         if erreur:
             return None, erreur
+    for ligne in web_note_lines(vm):
+        print(f"   {ligne}")
     print(f"→ {browser} {url}")
     try:
         return (system or os.system)(f"{browser} {shlex.quote(url)}"), ""
     finally:
         if proc:
             proc.terminate()
+
+
+def web_note_lines(vm) -> list:
+    """Les lignes que browse_web écrit avant d'ouvrir `vm` : le web_note
+    de son ERP quand web_target passe par le tunnel vers la boucle locale
+    de l'invité (guest_probe, sans accès nginx), sinon aucune."""
+    app = erp.app_for_entry(vm)
+    ip = (vm or {}).get("ip") or ""
+    par_nginx = erp.access.web_target((vm or {}).get("access"), ip)
+    if not app.guest_probe or par_nginx:
+        return []
+    return app.web_note(ip)
 
 
 def web_hint_lines(vm) -> list:
