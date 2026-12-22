@@ -581,12 +581,16 @@ class LaCommandeDuMenu(unittest.TestCase):
         défaut adb manque, et la compilation part sans cible."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
+        todo.execute.exec_command_live.return_value = 0
         sortie = io.StringIO()
         with (
             mock.patch.object(todo_module.dotenv, "find_dotenv"),
             mock.patch.object(todo_module.dotenv, "get_key", return_value=""),
             mock.patch.object(todo_module.dotenv, "set_key"),
             mock.patch.object(todo_module, "STRINGS_FILE", "/nulle/part"),
+            mock.patch.object(
+                TODO, "_mobile_rename_preflight", return_value=True
+            ),
             mock.patch.object(mobile_adb, "adb_path", return_value=adb),
             mock.patch.object(
                 mobile_adb, "devices", return_value=list(appareils)
@@ -858,9 +862,13 @@ class LeFichierDeLApplication(unittest.TestCase):
         """La commande finale de la compilation, adb absent."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
+        todo.execute.exec_command_live.return_value = 0
         with (
             mock.patch.object(todo_module, "MOBILE_HOME_PATH", self.app),
             mock.patch.object(todo_module, "STRINGS_FILE", "/nulle/part"),
+            mock.patch.object(
+                TODO, "_mobile_rename_preflight", return_value=True
+            ),
             mock.patch.object(mobile_adb, "adb_path", return_value=None),
             mock.patch("builtins.input", side_effect=reponses),
             contextlib.redirect_stdout(io.StringIO()),

@@ -163,6 +163,7 @@ from script.todo import (
     healthcheck,
     install_non_interactif,
     mobile_build,
+    mobile_icon,
     ssh_config,
     todo_etat,
     todo_install,
@@ -8146,7 +8147,15 @@ class TODO(
         do_skip_whisper = default_skip_whisper
         do_all_abis = default_all_abis
         do_livereload = default_livereload
-        do_change_picture_menu = False
+        # None garde l'image ; sinon (MOBILE_PICTURE_FILE, chemin) ou
+        # (MOBILE_PICTURE_STUDIO, None), demandé avec le reste pour que
+        # rien ne s'interrompe une fois le renommage lancé.
+        picture = None
+
+        # Le renommage tourne avec ou sans personnalisation : ses outils se
+        # vérifient avant la première question, quand rien n'a encore tourné.
+        if not self._mobile_rename_preflight():
+            return
 
         do_personalize = self._is_yes(
             input("Do you want to personalize the mobile application (Y) : ")
@@ -8206,15 +8215,19 @@ class TODO(
                     )
                 )
             )
-            do_change_picture_menu = self._is_yes(
-                input(
-                    "Want to change picture from menu, you need android-studio (Y) : "
-                )
-            )
+            if self._is_yes(
+                input(t("Change the app picture, default No (Y) : "))
+            ):
+                picture = self._ask_mobile_picture()
 
         # Rename with script bash
         cmd_client = f'cd {MOBILE_HOME_PATH} && npx cap init "{project_name}" "{package_name}" && ./rename_android.sh "{project_name}" "{package_name}" && npx cap sync android'
-        self.execute.exec_command_live(cmd_client, source_erplibre=False)
+        status = self.execute.exec_command_live(
+            cmd_client, source_erplibre=False
+        )
+        if status:
+            self._print_mobile_rename_failed(status)
+            return
 
         # src/.env.production est suivi par le git de l'application. Le
         # nom, le site et le sujet de la personnalisation y restent, comme
@@ -8236,7 +8249,10 @@ class TODO(
                         dotenv_file, cle, valeur, quote_mode="always"
                     )
 
-        if do_change_picture_menu:
+        if picture and picture[0] == self.MOBILE_PICTURE_FILE:
+            if not self._apply_mobile_picture(picture[1]):
+                return
+        elif picture:
             status = self.execute.exec_command_live(
                 f"cd {MOBILE_HOME_PATH} && npx cap open android;bash",
                 source_erplibre=False,
@@ -8312,6 +8328,208 @@ class TODO(
         status = self.execute.exec_command_live(
             f"{env_prefix}{commande}", source_erplibre=False
         )
+
+    # Les binaires qu'appelle rename_android.sh hors de coreutils : perl
+    # réécrit les fichiers, rsync déplace le paquet Java. Le paquet porte le
+    # nom du binaire dans les quatre familles de todo_install.
+    MOBILE_RENAME_TOOLS = ("rsync", "perl")
+
+    def _mobile_rename_preflight(self):
+        """True quand les outils de rename_android.sh sont présents.
+
+        Un outil absent se propose à l'installation, la commande affichée
+        avant la question (todo_install). Refusée, en échec ou sans
+        gestionnaire de paquets, l'installation laisse l'outil absent : False,
+        et l'appelant s'arrête avant d'avoir rien lancé. Sans ce contrôle, le
+        script échoue au milieu, le dépôt de l'application à demi renommé.
+        """
+        manquants = [
+            b for b in self.MOBILE_RENAME_TOOLS if shutil.which(b) is None
+        ]
+        if not manquants:
+            return True
+        print(
+            f"⚠ {t('Renaming the app needs these missing tools: ')}"
+            f"{', '.join(manquants)}"
+        )
+        todo_install.ask_and_install(
+            self.execute,
+            todo_install.install_steps(manquants),
+            t("Install them? (y/N): "),
+            self._is_yes,
+        )
+        encore = [b for b in manquants if shutil.which(b) is None]
+        if not encore:
+            return True
+        print(
+            f"❌ {t('Still missing, the app is left as it is: ')}"
+            f"{', '.join(encore)}"
+        )
+        return False
+
+    MOBILE_PICTURE_FILE = "file"
+    MOBILE_PICTURE_STUDIO = "studio"
+
+    def _ask_mobile_picture(self):
+        """Demander d'où vient l'image de l'application.
+
+        Rend (MOBILE_PICTURE_FILE, chemin absolu) pour un fichier lisible
+        comme image, ImageMagick présent ; (MOBILE_PICTURE_STUDIO, None) pour
+        l'assistant d'Android Studio ; None pour garder l'image, sur « 0 »,
+        sur un chemin vide ou sans ImageMagick. Le parcours dont on sort sans
+        fichier valable se replie sur la saisie du chemin, comme un urwid
+        absent. Un choix inconnu repose la question.
+        """
+        while True:
+            print(t("Where does the app picture come from?"))
+            print("[1] " + t("Type the image path (default)"))
+            print("[2] " + t("Browse the files"))
+            print("[3] " + t("Open Android Studio, Image Asset"))
+            print("[0] " + t("Keep the current picture"))
+            choix = input(t("Choice [1]: ")).strip() or "1"
+            if choix == "0":
+                return None
+            if choix == "3":
+                return (self.MOBILE_PICTURE_STUDIO, None)
+            if choix not in ("1", "2"):
+                print(t("Unknown choice: {choice}").format(choice=choix))
+                continue
+            chemin = self._browse_mobile_picture() if choix == "2" else None
+            chemin = chemin or self._type_mobile_picture()
+            if not chemin:
+                print(t("The app picture stays as it is."))
+                return None
+            if not self._ensure_imagemagick():
+                return None
+            return (self.MOBILE_PICTURE_FILE, chemin)
+
+    @staticmethod
+    def _mobile_picture_ok(chemin):
+        """True pour un fichier PNG, JPEG, SVG ou WebP ; sinon la raison
+        s'affiche."""
+        if not os.path.isfile(chemin):
+            print(f"❌ {t('No such file: ')}{chemin}")
+            return False
+        if mobile_icon.image_kind(chemin) is None:
+            print(f"❌ {t('Not a PNG, JPEG, SVG or WebP image: ')}{chemin}")
+            return False
+        return True
+
+    def _type_mobile_picture(self):
+        """Le chemin absolu tapé, redemandé tant qu'il n'est pas une image ;
+        None sur une réponse vide."""
+        while True:
+            reponse = input(
+                t("Image path (PNG, JPEG, SVG or WebP), empty to cancel: ")
+            ).strip()
+            if not reponse:
+                return None
+            chemin = os.path.abspath(os.path.expanduser(reponse))
+            if self._mobile_picture_ok(chemin):
+                return chemin
+
+    @staticmethod
+    def _mobile_file_browser():
+        """Le module du navigateur de fichiers, None quand urwid manque."""
+        try:
+            from script.todo import todo_file_browser as navigateur
+        except ImportError:
+            return None
+        return navigateur
+
+    def _browse_mobile_picture(self):
+        """Le fichier choisi au parcours, parti du dossier personnel, s'il
+        est une image ; None sinon, pour que l'appelant fasse taper le
+        chemin."""
+        navigateur = self._mobile_file_browser()
+        if navigateur is None:
+            print(t("The file browser needs urwid: type the path instead."))
+            return None
+        choisis = []
+        navigateur.FileBrowser(
+            os.path.expanduser("~"), choisis.append
+        ).run_main_frame()
+        if not choisis:
+            return None
+        chemin = os.path.abspath(choisis[-1])
+        if not self._mobile_picture_ok(chemin):
+            return None
+        print(chemin)
+        return chemin
+
+    def _ensure_imagemagick(self):
+        """True quand ImageMagick est là, après l'avoir proposé à
+        l'installation s'il manquait, la commande affichée avant la
+        question."""
+        if mobile_icon.imagemagick():
+            return True
+        print(f"⚠ {t('ImageMagick makes the icons from the picture, and it is missing.')}")
+        todo_install.ask_and_install(
+            self.execute,
+            todo_install.install_steps(mobile_icon.IMAGEMAGICK_PACKAGES),
+            t("Install ImageMagick? (y/N): "),
+            self._is_yes,
+        )
+        if mobile_icon.imagemagick():
+            return True
+        print(f"❌ {t('ImageMagick is still missing: the app picture stays as it is.')}")
+        return False
+
+    def _apply_mobile_picture(self, source):
+        """Produire les icônes et les logos depuis `source`, puis les poser
+        dans l'application (mobile_icon). Les commandes écrivent dans un
+        dossier temporaire : une commande en échec arrête tout et laisse
+        l'application intacte. Rend True quand tout est posé."""
+        app = MOBILE_HOME_PATH
+        icones = mobile_icon.plan(app)
+        with tempfile.TemporaryDirectory(prefix="erplibre_icon_") as staging:
+            mobile_icon.prepare(staging, icones)
+            for etape in mobile_icon.commands(
+                source,
+                mobile_icon.image_kind(source),
+                staging,
+                icones,
+                mobile_icon.imagemagick(),
+                shutil.which("inkscape"),
+            ):
+                status = self.execute.exec_command_live(
+                    shlex.join(etape), source_erplibre=False
+                )
+                if status:
+                    message = t(
+                        "Making the icons failed (exit code {code}): the app"
+                        " is left as it is, nothing is built."
+                    )
+                    print(f"❌ {message.format(code=status)}")
+                    return False
+            ecrits = mobile_icon.install(staging, app, icones)
+        message = t("App picture set from {path}: {count} files written.")
+        print(f"✅ {message.format(path=source, count=len(ecrits))}")
+        return True
+
+    @staticmethod
+    def _print_mobile_rename_failed(status):
+        """Dire l'échec du renommage, et comment remettre le dépôt.
+
+        rename_android.sh réécrit les fichiers un à un puis déplace le paquet
+        Java : interrompu, il laisse le dépôt de l'application à demi
+        renommé. La commande de remise en état s'AFFICHE, jamais ne s'exécute :
+        elle efface aussi ce que l'opérateur aurait modifié à la main dans ce
+        dépôt. Les fichiers que le renommage a créés ne sont pas suivis, et
+        `git restore` les laisse : `git status` les nomme.
+        """
+        depot = os.path.normpath(MOBILE_HOME_PATH)
+        print(
+            f"❌ {t('Renaming the app failed (exit code {code}): no picture, no build.').format(code=status)}"
+        )
+        print(
+            f"   {t('The app repository may be half-renamed. To put it back, run:')}"
+        )
+        print(f"     git -C {depot} restore .")
+        print(
+            f"   {t('Files the rename created are untracked; git status lists them:')}"
+        )
+        print(f"     git -C {depot} status --short")
 
     def _ask_mobile_sources(self, workspace="."):
         """Demande les sources du code que l'APK embarque, et rend
