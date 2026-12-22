@@ -129,7 +129,7 @@ def exposed(dest, name, stamp, member):
     return [p for p in (final, final + ".part", work) if committable(p)]
 
 
-def write(dest, name, stamp, plan, manifest, system, digest=False):
+def write(dest, name, stamp, plan, manifest, system, digest=False, check=None):
     """Écrit l'archive <name>-<stamp>.tar.gz dans `dest` ; rend son chemin,
     ou None quand un membre échoue.
 
@@ -137,8 +137,10 @@ def write(dest, name, stamp, plan, manifest, system, digest=False):
     rend [(membre, argv, env)] : argv est une commande dont la sortie
     devient le membre, ou un chemin (str) copié tel quel. `manifest` est
     écrit en manifest.json ; `digest` y ajoute « sha256 », {membre:
-    empreinte} de chaque membre, que verify_digests relit. Les membres se
-    préparent dans un dossier
+    empreinte} de chaque membre, que verify_digests relit. `check`, quand
+    il est donné, reçoit le dossier de travail une fois les membres écrits
+    et lève ArchiveError pour refuser l'archive : son message s'affiche et
+    rien n'est écrit. Les membres se préparent dans un dossier
     .partial-* de `dest`, l'archive dans un .part en 0600, renommé par
     os.replace : aucun chemin final ne désigne une archive incomplète. Le
     dossier de travail et le .part partent dans tous les cas.
@@ -162,6 +164,12 @@ def write(dest, name, stamp, plan, manifest, system, digest=False):
             if code:
                 print(t("Cannot save %s:") % member)
                 print(err.strip()[-2000:])
+                return None
+        if check:
+            try:
+                check(work)
+            except ArchiveError as e:
+                print(e)
                 return None
         if digest:
             manifest = dict(
