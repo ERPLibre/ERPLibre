@@ -8219,7 +8219,12 @@ class TODO(
 
         # Rename with script bash
         cmd_client = f'cd {MOBILE_HOME_PATH} && npx cap init "{project_name}" "{package_name}" && ./rename_android.sh "{project_name}" "{package_name}" && npx cap sync android'
-        self.execute.exec_command_live(cmd_client, source_erplibre=False)
+        status = self.execute.exec_command_live(
+            cmd_client, source_erplibre=False
+        )
+        if status:
+            self._print_mobile_rename_failed(status)
+            return
 
         # src/.env.production est suivi par le git de l'application. Le
         # nom, le site et le sujet de la personnalisation y restent, comme
@@ -8355,6 +8360,30 @@ class TODO(
             f"{', '.join(encore)}"
         )
         return False
+
+    @staticmethod
+    def _print_mobile_rename_failed(status):
+        """Dire l'échec du renommage, et comment remettre le dépôt.
+
+        rename_android.sh réécrit les fichiers un à un puis déplace le paquet
+        Java : interrompu, il laisse le dépôt de l'application à demi
+        renommé. La commande de remise en état s'AFFICHE, jamais ne s'exécute :
+        elle efface aussi ce que l'opérateur aurait modifié à la main dans ce
+        dépôt. Les fichiers que le renommage a créés ne sont pas suivis, et
+        `git restore` les laisse : `git status` les nomme.
+        """
+        depot = os.path.normpath(MOBILE_HOME_PATH)
+        print(
+            f"❌ {t('Renaming the app failed (exit code {code}): no picture, no build.').format(code=status)}"
+        )
+        print(
+            f"   {t('The app repository may be half-renamed. To put it back, run:')}"
+        )
+        print(f"     git -C {depot} restore .")
+        print(
+            f"   {t('Files the rename created are untracked; git status lists them:')}"
+        )
+        print(f"     git -C {depot} status --short")
 
     def _ask_mobile_sources(self, workspace="."):
         """Demande les sources du code que l'APK embarque, et rend

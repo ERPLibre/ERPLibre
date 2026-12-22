@@ -34122,6 +34122,18 @@ TRANSLATIONS = {
         "fr": "Toujours absents, l'application reste telle quelle : ",
         "en": "Still missing, the app is left as it is: ",
     },
+    "Renaming the app failed (exit code {code}): no picture, no build.": {
+        "fr": "Le renommage de l'application a échoué (code de sortie {code}) : ni image, ni compilation.",
+        "en": "Renaming the app failed (exit code {code}): no picture, no build.",
+    },
+    "The app repository may be half-renamed. To put it back, run:": {
+        "fr": "Le dépôt de l'application est peut-être à demi renommé. Pour le remettre, lancer :",
+        "en": "The app repository may be half-renamed. To put it back, run:",
+    },
+    "Files the rename created are untracked; git status lists them:": {
+        "fr": "Les fichiers que le renommage a créés ne sont pas suivis ; git status les liste :",
+        "en": "Files the rename created are untracked; git status lists them:",
+    },
     "Use Capacitor livereload — the script starts a Vite dev server on this machine and the phone WebView loads src/ from it, hot-reload on every TS/SCSS save; Ctrl+C stops it. Over USB through adb reverse by default, Wi-Fi only with LIVERELOAD_HOST (same network). Native (Java/Gradle/migrations) changes still need a regular rebuild. default No (Y) : ": {
         "fr": (
             "Utiliser le livereload de Capacitor — le script démarre un"

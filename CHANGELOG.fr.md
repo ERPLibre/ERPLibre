@@ -798,6 +798,7 @@ au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Le modèle qu'un serveur SERT est employé, et non celui que la configuration annonce : une requête nommant un modèle que le serveur ne porte pas est refusée en entier, et un serveur peut annoncer cent vingt et un modèles pour le seul qu'il sert vraiment. `/model` liste ce que le serveur répond et le filtre, si bien que le nom qui part est un nom qui est revenu
 - `Exécution › Déployer` s'intitule « Déployer ERPLibre et ses services : cette machine, un hôte distant ou une VM ! » au lieu de « Déployer ERPLibre dans un répertoire local ! », que ses entrées SSH, VM, services et VPN dépassaient
 - La télémétrie de navigation de TODO s'écrit dans un fichier temporaire puis renommé : un TODO qui la lit pendant qu'un autre l'écrit ne voit plus un fichier vide et ne remet plus tous les compteurs à zéro. Le lanceur des tests unitaires envoie les compteurs des menus qu'affichent ses tests dans son répertoire de travail plutôt que dans `~/.erplibre/todo_telemetry.json`
+- TODO › Exécution › Run › Mobile - Compiler et exécuter le logiciel s'arrête quand le renommage (`npx cap init`, `rename_android.sh`, `npx cap sync android`) échoue : ni étape de l'image, ni écriture de `src/.env.production`, ni compilation. Il dit que le dépôt de l'application est peut-être à demi renommé et affiche, sans les lancer, `git -C mobile/erplibre_home_mobile restore .` pour le remettre et `git status --short` pour lister les fichiers non suivis que le renommage a créés
 
 ## Retiré
 

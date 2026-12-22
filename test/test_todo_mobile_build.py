@@ -581,6 +581,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         défaut adb manque, et la compilation part sans cible."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
+        todo.execute.exec_command_live.return_value = 0
         sortie = io.StringIO()
         with (
             mock.patch.object(todo_module.dotenv, "find_dotenv"),
@@ -861,6 +862,7 @@ class LeFichierDeLApplication(unittest.TestCase):
         """La commande finale de la compilation, adb absent."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
+        todo.execute.exec_command_live.return_value = 0
         with (
             mock.patch.object(todo_module, "MOBILE_HOME_PATH", self.app),
             mock.patch.object(todo_module, "STRINGS_FILE", "/nulle/part"),
