@@ -612,6 +612,14 @@ ni gunicorn (8000) ni socketio (9000) ne répondent sur l'adresse de la VM,
 le certificat servi porte le nom d'hôte en CN et le nom et l'adresse en
 subjectAltName, sa clé est en 0600 et à root.
 
+Les outils d'exploitation tournent ensuite dans l'invité, depuis son
+clone : `backup.py create` écrit une archive (`sauvegarde`), `backup.py
+restore --force` la remet sur l'instance (`restauration` : sauvegarde de
+sûreté, `bench restore`, `bench migrate`, mot de passe d'Administrator
+reposé), puis la sonde, la page et la connexion doivent répondre comme
+avant, et `doctor.py` rendre 0 (`bilan-doctor`). Ils viennent du commit
+publié comme le reste : le plan avertit quand il ne les porte pas.
+
 La relance du suivi (`run.py restart`) doit laisser le site répondre et
 remplacer le processus principal de chaque unité
 (`restart-relance-vraiment`, et `restart-relance-autres-unites` en

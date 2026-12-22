@@ -28582,6 +28582,256 @@ TRANSLATIONS = {
         "fr": "La sauvegarde nomme la base %r : pas un nom simple.",
         "en": "The backup names the database %r: not a plain name.",
     },
+    # Exploitation ERPNext (script/erpnext/ : backup, restore, upgrade,
+    # pin, doctor, integrity, fleet, detect).
+    "Not an ERPNext backup: %s": {
+        "fr": "Pas une sauvegarde ERPNext : %s",
+        "en": "Not an ERPNext backup: %s",
+    },
+    "--with-encryption-key needs a backup made with --with-secrets.": {
+        "fr": "--with-encryption-key demande une sauvegarde faite avec --with-secrets.",
+        "en": "--with-encryption-key needs a backup made with --with-secrets.",
+    },
+    "The site_config.json of the backup holds no valid encryption_key.": {
+        "fr": "Le site_config.json de la sauvegarde ne porte pas d'encryption_key valide.",
+        "en": "The site_config.json of the backup holds no valid encryption_key.",
+    },
+    "The backup comes from instance %s: on %s, the passwords Frappe keeps encrypted (email accounts, API keys) only decrypt with its encryption_key, which --with-encryption-key sets from a backup made with --with-secrets.": {
+        "fr": "La sauvegarde vient de l'instance %s : sur %s, les mots de passe que Frappe garde chiffrés (comptes de courriel, clés d'API) ne se déchiffrent qu'avec son encryption_key, que --with-encryption-key pose depuis une sauvegarde faite avec --with-secrets.",
+        "en": "The backup comes from instance %s: on %s, the passwords Frappe keeps encrypted (email accounts, API keys) only decrypt with its encryption_key, which --with-encryption-key sets from a backup made with --with-secrets.",
+    },
+    "Encryption key restored": {
+        "fr": "Clé de chiffrement restaurée",
+        "en": "Encryption key restored",
+    },
+    "secrets.env holds no DB_ROOT_PASSWORD.": {
+        "fr": "secrets.env ne porte pas de DB_ROOT_PASSWORD.",
+        "en": "secrets.env holds no DB_ROOT_PASSWORD.",
+    },
+    "MariaDB does not answer: %s": {
+        "fr": "MariaDB ne répond pas : %s",
+        "en": "MariaDB does not answer: %s",
+    },
+    "The services do not serve the site.": {
+        "fr": "Les services ne servent pas le site.",
+        "en": "The services do not serve the site.",
+    },
+    "The backup names no apps.": {
+        "fr": "La sauvegarde ne nomme aucune application.",
+        "en": "The backup names no apps.",
+    },
+    "The backup comes from %s %s, newer than the instance (%s).": {
+        "fr": "La sauvegarde vient de %s %s, plus récent que l'instance (%s).",
+        "en": "The backup comes from %s %s, newer than the instance (%s).",
+    },
+    "The backup comes from ERPNext %s, the instance runs %s: a series change is not a restore.": {
+        "fr": "La sauvegarde vient d'ERPNext %s, l'instance tourne en %s : un changement de série n'est pas une restauration.",
+        "en": "The backup comes from ERPNext %s, the instance runs %s: a series change is not a restore.",
+    },
+    "The backup holds %s, which the instance does not have.": {
+        "fr": "La sauvegarde porte %s, que l'instance n'a pas.",
+        "en": "The backup holds %s, which the instance does not have.",
+    },
+    "bench restore needs the file command: install it (sudo apt install file).": {
+        "fr": "bench restore a besoin de la commande file : installez-la (sudo apt install file).",
+        "en": "bench restore needs the file command: install it (sudo apt install file).",
+    },
+    "Checkout of %s": {
+        "fr": "Extraction de %s",
+        "en": "Checkout of %s",
+    },
+    "bench setup requirements failed.": {
+        "fr": "bench setup requirements a échoué.",
+        "en": "bench setup requirements failed.",
+    },
+    "bench migrate failed.": {
+        "fr": "bench migrate a échoué.",
+        "en": "bench migrate failed.",
+    },
+    "ERPNext %s upgraded to %s.": {
+        "fr": "ERPNext %s monté en %s.",
+        "en": "ERPNext %s upgraded to %s.",
+    },
+    "ERPNext %s to %s is a series change: frappe migrates the schema with patches no rollback undoes, it is not done in place. Install an instance of series %s and restore a backup there once it is supported.": {
+        "fr": "ERPNext %s vers %s est un changement de série : frappe migre le schéma par des correctifs qu'aucun retour arrière ne défait, il ne se fait pas sur place. Installez une instance de la série %s et restaurez-y une sauvegarde quand elle sera prise en charge.",
+        "en": "ERPNext %s to %s is a series change: frappe migrates the schema with patches no rollback undoes, it is not done in place. Install an instance of series %s and restore a backup there once it is supported.",
+    },
+    "Already at frappe %s, erpnext %s.": {
+        "fr": "Déjà à frappe %s, erpnext %s.",
+        "en": "Already at frappe %s, erpnext %s.",
+    },
+    "Upgrading %s from erpnext %s to %s.": {
+        "fr": "Montée de %s d'erpnext %s à %s.",
+        "en": "Upgrading %s from erpnext %s to %s.",
+    },
+    "%s has no readable clone in the bench.": {
+        "fr": "%s n'a pas de clone lisible dans le bench.",
+        "en": "%s has no readable clone in the bench.",
+    },
+    "frappe-bench %s is missing: run install_native.py again first.": {
+        "fr": "frappe-bench %s manque : relancez d'abord install_native.py.",
+        "en": "frappe-bench %s is missing: run install_native.py again first.",
+    },
+    "The pin of series %s has no %s.": {
+        "fr": "L'épinglage de la série %s n'a pas %s.",
+        "en": "The pin of series %s has no %s.",
+    },
+    "The services stay stopped and the database is not restored: put the clones back by hand (%s), then restore %s before starting them.": {
+        "fr": "Les services restent arrêtés et la base n'est pas restaurée : remettez les clones à la main (%s), puis restaurez %s avant de les démarrer.",
+        "en": "The services stay stopped and the database is not restored: put the clones back by hand (%s), then restore %s before starting them.",
+    },
+    "%s is not a tar archive: frappe encrypts its backups when Encrypt Backups is on in System Settings, and these tools take no encrypted backup. Turn the setting off.": {
+        "fr": "%s n'est pas une archive tar : frappe chiffre ses sauvegardes quand « Chiffrer les sauvegardes » est coché dans les Paramètres système, et ces outils ne prennent aucune sauvegarde chiffrée. Décochez ce réglage.",
+        "en": "%s is not a tar archive: frappe encrypts its backups when Encrypt Backups is on in System Settings, and these tools take no encrypted backup. Turn the setting off.",
+    },
+    "The rollback restore failed: the services stay stopped and the database may still be migrated by the new code. Restore %s by hand before starting them.": {
+        "fr": "La restauration du retour arrière a échoué : les services restent arrêtés et la base porte peut-être encore la migration du nouveau code. Restaurez %s à la main avant de les démarrer.",
+        "en": "The rollback restore failed: the services stay stopped and the database may still be migrated by the new code. Restore %s by hand before starting them.",
+    },
+    "Code not put back": {
+        "fr": "Code non remis",
+        "en": "Code not put back",
+    },
+    "No %s release of series %s fits %s.": {
+        "fr": "Aucune version de %s de la série %s ne s'accorde à %s.",
+        "en": "No %s release of series %s fits %s.",
+    },
+    "Pinned: ERPNext %s, frappe %s, erpnext %s, bench %s, Python %s, Node %s": {
+        "fr": "Épinglé : ERPNext %s, frappe %s, erpnext %s, bench %s, Python %s, Node %s",
+        "en": "Pinned: ERPNext %s, frappe %s, erpnext %s, bench %s, Python %s, Node %s",
+    },
+    "Cannot read the %s tags of series %s.": {
+        "fr": "Impossible de lire les étiquettes de %s de la série %s.",
+        "en": "Cannot read the %s tags of series %s.",
+    },
+    "Latest %s %s upstream: %s (pinned %s)": {
+        "fr": "Dernière version de %s %s en amont : %s (épinglée %s)",
+        "en": "Latest %s %s upstream: %s (pinned %s)",
+    },
+    "Already pinned on frappe %s, erpnext %s.": {
+        "fr": "Déjà épinglé sur frappe %s, erpnext %s.",
+        "en": "Already pinned on frappe %s, erpnext %s.",
+    },
+    "Constraint %r unreadable.": {
+        "fr": "Contrainte %r illisible.",
+        "en": "Constraint %r unreadable.",
+    },
+    "Pin not updated: %s": {
+        "fr": "Épinglage non relevé : %s",
+        "en": "Pin not updated: %s",
+    },
+    "Cannot read %s: %s": {
+        "fr": "Impossible de lire %s : %s",
+        "en": "Cannot read %s: %s",
+    },
+    "no tracked file modified": {
+        "fr": "aucun fichier suivi modifié",
+        "en": "no tracked file modified",
+    },
+    "not pinned in series %s: %s": {
+        "fr": "non épinglé dans la série %s : %s",
+        "en": "not pinned in series %s: %s",
+    },
+    "not in the registry: %s": {
+        "fr": "hors du registre : %s",
+        "en": "not in the registry: %s",
+    },
+    "%d clones at their pinned commit (frappe %s, erpnext %s)": {
+        "fr": "%d clones à leur commit épinglé (frappe %s, erpnext %s)",
+        "en": "%d clones at their pinned commit (frappe %s, erpnext %s)",
+    },
+    "modified: %s": {
+        "fr": "modifié : %s",
+        "en": "modified: %s",
+    },
+    "git status does not answer for %s": {
+        "fr": "git status ne répond pas pour %s",
+        "en": "git status does not answer for %s",
+    },
+    "enabled": {
+        "fr": "activé",
+        "en": "enabled",
+    },
+    "the mariadb service is not active": {
+        "fr": "le service mariadb n'est pas actif",
+        "en": "the mariadb service is not active",
+    },
+    "no ping answer at %s": {
+        "fr": "aucune réponse au ping à %s",
+        "en": "no ping answer at %s",
+    },
+    "disabled: scheduled jobs never run (bench enable-scheduler)": {
+        "fr": "désactivé : les tâches planifiées ne tournent jamais (bench enable-scheduler)",
+        "en": "disabled: scheduled jobs never run (bench enable-scheduler)",
+    },
+    "nothing listens on %s": {
+        "fr": "rien n'écoute sur %s",
+        "en": "nothing listens on %s",
+    },
+    "no database %s": {
+        "fr": "aucune base %s",
+        "en": "no database %s",
+    },
+    "redis": {
+        "fr": "redis",
+        "en": "redis",
+    },
+    "MariaDB": {
+        "fr": "MariaDB",
+        "en": "MariaDB",
+    },
+    "Bench apps": {
+        "fr": "Applications du bench",
+        "en": "Bench apps",
+    },
+    "App commits": {
+        "fr": "Commits des applications",
+        "en": "App commits",
+    },
+    "Local changes": {
+        "fr": "Modifications locales",
+        "en": "Local changes",
+    },
+    "site_config.json": {
+        "fr": "site_config.json",
+        "en": "site_config.json",
+    },
+    "ERPNext found": {
+        "fr": "ERPNext trouvé",
+        "en": "ERPNext found",
+    },
+    "no ERPNext found": {
+        "fr": "aucun ERPNext trouvé",
+        "en": "no ERPNext found",
+    },
+    "no ERPNext found, some directories are unreadable": {
+        "fr": "aucun ERPNext trouvé, des dossiers sont illisibles",
+        "en": "no ERPNext found, some directories are unreadable",
+    },
+    "Archive staged": {
+        "fr": "Archive posée",
+        "en": "Archive staged",
+    },
+    "Site files emptied": {
+        "fr": "Fichiers du site vidés",
+        "en": "Site files emptied",
+    },
+    "Root account for restore": {
+        "fr": "Compte d'administration pour la restauration",
+        "en": "Root account for restore",
+    },
+    "Database restored": {
+        "fr": "Base restaurée",
+        "en": "Database restored",
+    },
+    "Database migrated": {
+        "fr": "Base migrée",
+        "en": "Database migrated",
+    },
+    "Admin password set": {
+        "fr": "Mot de passe d'administration reposé",
+        "en": "Admin password set",
+    },
 }
 
 

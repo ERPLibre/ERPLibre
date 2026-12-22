@@ -800,6 +800,90 @@ class LeSocketio(unittest.TestCase):
         self.assertTrue(all(vm.vues.values()))
 
 
+class LesOutils(unittest.TestCase):
+    """La sauvegarde, la restauration et le bilan de chaque VM."""
+
+    def test_the_commands_run_from_the_guest_clone(self):
+        from script.todo.qemu_erp import pinned
+
+        cd = pinned.cd_clone(
+            erpnext_long._moniteur().EL_DIR, pinned.PROD_EL_DIR
+        )
+        for commande, attendu in (
+            (
+                erpnext_long.commande_sauvegarde(),
+                "python3 script/erpnext/backup.py create --instance erpnext",
+            ),
+            (
+                erpnext_long.commande_bilan(),
+                "python3 script/erpnext/doctor.py --instance erpnext",
+            ),
+        ):
+            self.assertEqual(cd + attendu, commande)
+
+    def test_the_restore_confirms_forces_and_quotes_the_archive(self):
+        commande = erpnext_long.commande_restauration("/x/a b.tar.gz")
+        self.assertIn("script/erpnext/backup.py restore", commande)
+        self.assertIn("--instance erpnext", commande)
+        self.assertIn("--archive '/x/a b.tar.gz'", commande)
+        self.assertTrue(
+            commande.endswith("--confirm erpnext --force"), commande
+        )
+
+    def test_the_archive_is_read_whatever_the_language(self):
+        for sortie in (
+            "Backup written: /opt/erplibre/private/erpnext/backups/e/e-1.tar.gz",
+            "Sauvegarde écrite : /home/u/b/e-20261222-081500.tar.gz\n",
+        ):
+            self.assertTrue(
+                erpnext_long.archive_ecrite(sortie).endswith(".tar.gz")
+            )
+
+    def test_the_erpnext_check_replaces_the_tryton_one(self):
+        self.assertIsNot(
+            erpnext_long.VmEprouvee.controler_sauvegarde,
+            tryton_long.VmEprouvee.controler_sauvegarde,
+        )
+        corps = ast.get_source_segment(
+            SRC,
+            next(
+                n
+                for n in ast.walk(ast.parse(SRC))
+                if isinstance(n, ast.FunctionDef)
+                and n.name == "controler_sauvegarde"
+            ),
+        )
+        self.assertIn("DELAI_SAUVEGARDE", corps)
+        self.assertNotIn("tryton", corps)
+
+    def test_both_modes_check_backup_after_the_page_before_restart(self):
+        for methode in ("controler_dev", "controler_prod"):
+            with self.subTest(methode=methode):
+                corps = ast.get_source_segment(
+                    SRC,
+                    next(
+                        n
+                        for n in ast.walk(ast.parse(SRC))
+                        if isinstance(n, ast.FunctionDef) and n.name == methode
+                    ),
+                )
+                page = corps.index("self.par_le_web(complet=True)")
+                sauvegarde = corps.index("self.controler_sauvegarde()")
+                relance = corps.index("self.relancer()")
+                self.assertTrue(page < sauvegarde < relance)
+
+    def test_a_published_commit_without_the_tools_is_said(self):
+        with mock.patch.object(erpnext_long, "_git", return_value=""):
+            self.assertEqual(
+                list(erpnext_long.OUTILS),
+                erpnext_long.outils_publies("0" * 40),
+            )
+
+    def test_the_tools_exist_in_the_checkout(self):
+        for nom in erpnext_long.OUTILS:
+            self.assertTrue((RACINE / "script" / "erpnext" / nom).exists())
+
+
 class LeReadme(unittest.TestCase):
     def test_the_readme_documents_it_in_both_languages(self):
         base = (RACINE / "long_test/README.base.md").read_text(

@@ -20,6 +20,15 @@ plus sous `series`.
 | `install_native.py` | Installe une instance de développement : MariaDB, Python par uv, frappe-bench, Node et yarn par nvm, un bench sur les étiquettes épinglées, le site, les données de démonstration, une unité systemd utilisateur qui lance `bench start` ; avec `--mode prod`, une instance de production |
 | `native_prod.py` | Les étapes de la production : compte système, dossiers sous `/opt`, ressources de production, planificateur, sept unités du système |
 | `run.py` | `start`, `restart`, `stop`, `status`, `logs` d'une instance ; `start` laisse en place un serveur qui répond déjà, `restart` remplace toujours les processus |
+| `pin.py` | `show` l'épinglage, `update` frappe, erpnext et les applications optionnelles à leurs dernières étiquettes compatibles de la série (essai à blanc sans `--apply`) |
+| `backup.py` | `create` une archive d'une instance (`bench backup --with-files` : vidage de la base, fichiers publics et privés, `site_config.json`, manifeste avec commits et sha256), `list` les archives, `restore` l'une d'elles (voir `restore.py`) |
+| `restore.py` | Restaure une archive sur une instance inscrite, la même ou une autre, après une sauvegarde de sûreté, puis `bench migrate` |
+| `upgrade.py` | Monte une instance aux étiquettes épinglées de sa série, sauvegarde d'abord, retour arrière sur échec |
+| `doctor.py` | Bilan de santé : services, redis, MariaDB, ping, site par défaut, applications et commits, secrets, disque, planificateur et nginx en production |
+| `fleet.py` | `list` les instances, `remove` l'une d'elles (unités, base et comptes, fichiers) après confirmation |
+| `detect.py` | Trouve les benchs frappe de cette machine ou par SSH, et ceux qui manquent au registre |
+| `integrity.py` | Applications du bench, commit de chaque clone contre l'épinglage, fichiers suivis modifiés dans les clones |
+| `ops.py` | Commun aux outils ci-dessus : contexte Frappe d'une instance inscrite, commandes bench et git sous le bon compte, requêtes MariaDB, services arrêtés en gardant les redis du bench |
 | `demo_data.py` | Données de démonstration par l'API de Frappe, lancé par le Python du bench |
 | `lib_erpnext.py` | Décisions pures : épinglage, systèmes acceptés, ports, SQL et configuration de MariaDB |
 | `units.py` | Rendu pur de l'unité systemd utilisateur, des unités du système de la production et du module WSGI que sert gunicorn |
@@ -282,3 +291,136 @@ l'en dispensent, et le second change aussi la construction des ressources :
 la requête reste donc. Une installation en ligne la fait entrer au cache,
 qui la resert hors ligne, et le pré-vol hors ligne la nomme parmi les
 fichiers que le cache doit détenir.
+
+## Exploitation
+
+```bash
+python3 script/erpnext/backup.py create --instance erpnext [--keep 7]
+python3 script/erpnext/backup.py create --instance erpnext --with-secrets
+python3 script/erpnext/backup.py list
+python3 script/erpnext/backup.py restore --instance erpnext \
+    --archive private/erpnext/backups/erpnext/erpnext-<date>.tar.gz \
+    --confirm erpnext --force [--with-encryption-key]
+python3 script/erpnext/pin.py update --dry-run
+python3 script/erpnext/upgrade.py --instance erpnext [--refresh-pin]
+python3 script/erpnext/doctor.py --all
+python3 script/erpnext/integrity.py --instance erpnext
+python3 script/erpnext/fleet.py list
+python3 script/erpnext/fleet.py remove --instance erpnext --dry-run
+python3 script/erpnext/detect.py --local
+```
+
+Ces outils suivent `script/dolibarr/` et `script/tryton/` et partagent
+`script/erp_common/` : écriture atomique de l'archive, extraction sûre,
+registre, pilote du retrait, sonde, bilan. Chacun lit l'instance dans
+`private/erpnext/instances.json`, vaut pour les instances de développement
+comme de production, et lance bench et git dans le bench de l'instance sous
+le compte qui le possède (`sudo -u <compte>` en production).
+
+**Sauvegarde.** Celle de Frappe : `bench --site <site> backup --with-files
+--ignore-backup-conf`, chaque fichier écrit dans un dossier de travail par
+`--backup-path-db`, `--backup-path-files`, `--backup-path-private-files` et
+`--backup-path-conf`. Une archive `<instance>-<date>.tar.gz` porte
+`database.sql.gz`, `public-files.tar`, `private-files.tar`,
+`site_config.json` et `manifest.json` (série, étiquettes de frappe et
+d'erpnext, applications, commit de chaque clone, sha256 de chaque membre).
+Sans `--with-secrets`, toute clé de `site_config.json` dont le nom dit mot
+de passe, secret, jeton ou clé (`db_password`, `encryption_key`…) est ôtée
+et `secrets.env` n'y est pas ; `--with-secrets` garde les deux, pour
+reconstruire une instance perdue (`encryption_key` déchiffre les mots de
+passe que Frappe garde chiffrés ; `restore --with-encryption-key` la pose
+sur la cible). Les archives vont sous
+`private/erpnext/backups/<instance>/` (0600 dans un dossier 0700, ignoré
+par git) ; un dossier que git pourrait commiter est refusé. `--keep N`
+garde les N archives ordinaires les plus récentes ; les archives de sûreté
+(`pre-upgrade`, `pre-restore`) restent. Les deux archives de fichiers se
+vérifient avant que l'archive s'écrive, comme la restauration les
+vérifiera : une sauvegarde qu'elle refuserait ne s'écrit pas. Les
+sauvegardes chiffrées ne sont pas prises en charge : avec **Chiffrer les
+sauvegardes** coché dans les Paramètres système, Frappe passe le vidage et
+les deux archives de fichiers par gpg, que la restauration ne peut pas
+vérifier ; la sauvegarde est refusée et le message demande de décocher ce
+réglage.
+
+**Restauration.** `--confirm` doit redire le nom de l'instance, et une
+base existante ne se remplace qu'avec `--force`, après une sauvegarde de
+sûreté. L'archive se vérifie d'abord : ses membres, leur sha256, puis
+chaque archive de fichiers là où Frappe l'extrait, `tar xf … --strip 2`
+dans le dossier du site : chaque membre doit tomber sous `public/files` (ou
+`private/files`), sans lien ni fichier spécial, sinon l'archive est
+refusée (une archive forgée pourrait écraser `site_config.json` ou servir
+la configuration du bench sous `/files` ; les sha256 prouvent l'intégrité,
+pas l'origine) ; une sauvegarde d'une autre série, plus récente que le frappe ou l'erpnext de
+l'instance, ou qui porte une application que le bench n'a pas, est
+refusée, comme un hôte sans la commande `file` que lance `bench restore`.
+Puis : services de Frappe arrêtés, les deux redis du bench gardés en marche
+(`bench migrate` exige le redis de cache), `public/files` et
+`private/files` du site vidés, `bench --site <site> restore <vidage>
+--with-public-files … --with-private-files … --non-interactive` (plus
+`--install-app` pour chaque application du bench absente de la
+sauvegarde), `bench migrate`, le mot de passe d'Administrator de
+`secrets.env` de la cible reposé, services relancés et ping attendu. Le
+compte d'administration MariaDB de l'instance et son mot de passe
+parviennent à `bench restore` par `common_site_config.json` le temps de la
+commande, jamais par une ligne de commande ; ce fichier se lit avant tout
+arrêt, et illisible, il arrête la restauration sans rien toucher. Toute
+erreur, prévue ou non, relance les services arrêtés et nomme la sauvegarde
+de sûreté. La cible garde son propre `site_config.json`, ses secrets et
+son code. Frappe chiffre les champs Password (comptes de courriel, clés
+d'API, intégrations) dans la table `__Auth` par l'`encryption_key` de
+`site_config.json` : sous une autre clé, leur lecture échoue sur
+« Encryption key is invalid ». Une sauvegarde d'une autre instance
+s'annonce donc par un avertissement. `--with-encryption-key` pose sur la
+cible l'`encryption_key` du `site_config.json` de l'archive, ce qui exige
+une sauvegarde faite avec `--with-secrets` et une clé Fernet ; c'est le
+cas d'une instance perdue puis réinstallée, même sous son ancien nom, dont
+la nouvelle clé ne lit pas la base sauvegardée. La sauvegarde de sûreté
+garde alors ses secrets, l'ancienne clé de la cible comprise.
+
+**Montée.** Dans la série seulement : un autre `--series` est refusé, car
+Frappe migre le schéma d'une version majeure à l'autre par des correctifs
+qu'aucun retour arrière ne défait ; descendre est refusé aussi. La cible
+est l'épinglage de la série de l'instance ; `--refresh-pin` lance d'abord
+`pin.py update --apply`. Étapes : sauvegarde, commit de chaque clone
+gardé, services arrêtés, chaque clone qui change récupère son étiquette
+(`git fetch --depth 1 upstream tag <étiquette>`) et passe à son commit, que
+`HEAD` doit ensuite porter, `bench setup requirements`, `bench --site
+<site> migrate`, `bench build --force` (`--production` en production),
+services relancés. Sur tout échec, les clones reviennent à leurs commits
+gardés, `bench setup requirements` et `bench build` repassent, l'ancien
+épinglage revient, et la sauvegarde est restaurée dès que `bench migrate` a
+touché la base. Quand un clone ne revient pas, la base n'est pas restaurée
+et les services restent arrêtés : le message nomme les commits gardés et la
+sauvegarde. Quand la restauration du retour arrière échoue elle-même, les
+services restent arrêtés aussi, car la base peut porter encore le schéma du
+nouveau code, et le message nomme la sauvegarde à restaurer à la main.
+Sur ces deux chemins, les unités de Frappe qu'une relance a démarrées sans
+que le ping réponde s'arrêtent aussi.
+
+**Épinglage.** `pin.py update` lit les étiquettes par `git ls-remote
+--tags` (une étiquette annotée par sa ligne pelée `^{}`, préversions
+écartées) : frappe prend sa dernière étiquette de la série ; erpnext et
+chaque application optionnelle la plus récente, jamais plus ancienne que
+l'épinglage, dont `[tool.bench.frappe-dependencies]` admet le frappe et
+l'erpnext retenus. Les dépôts git et les archives yarn que l'installation
+récupère se relisent dans les manifestes à ces étiquettes. Sans `--apply`,
+il affiche le diff et n'écrit rien (code de sortie 3).
+
+**Bilan, intégrité.** `doctor.py` rend ok, warn ou fail par vérification
+et sort en 1 au moindre fail ; il ne demande jamais de mot de passe
+(`sudo -n` pour le `site_config.json` de production, MariaDB par un fichier
+d'options 0600). `integrity.py` vérifie `sites/apps.txt` contre le
+registre, le `HEAD` de chaque clone contre le commit épinglé (en retard sur
+l'épinglage : warn, tout autre écart : fail) et `git status` de chaque
+clone pour les fichiers suivis modifiés.
+
+**Parc, détection.** `fleet.py remove` défait l'installation : unités,
+base, compte du site et compte d'administration MariaDB de l'instance sur
+chaque hôte, dossier d'état ; en production aussi les dossiers du code et
+le dossier personnel, et le compte système. Les outils partagés, le Python
+d'uv partagé, les sauvegardes et un site nginx qui menait à l'instance
+restent, nommés. `detect.py` sonde par un script `sh` POSIX envoyé sur
+stdin, ne lit de `common_site_config.json` que `default_site` et
+`webserver_port`, n'affiche jamais de mot de passe, et avec `--local`
+signale les benchs que le registre ne connaît pas ; les rapports vont sous
+`private/erpnext/inventory/`.

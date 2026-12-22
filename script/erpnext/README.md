@@ -19,6 +19,15 @@ more entry under `series`.
 | `install_native.py` | Installs a development instance: MariaDB, Python by uv, frappe-bench, Node and yarn by nvm, a bench on the pinned tags, the site, demo data, a systemd user unit running `bench start`; with `--mode prod`, a production instance |
 | `native_prod.py` | The production steps: system account, directories under `/opt`, production assets, scheduler, seven system units |
 | `run.py` | `start`, `restart`, `stop`, `status`, `logs` of an instance; `start` leaves a server that already answers alone, `restart` always replaces the processes |
+| `pin.py` | `show` the pin, `update` frappe, erpnext and the optional apps to their latest compatible tags of the series (dry run unless `--apply`) |
+| `backup.py` | `create` an archive of an instance (`bench backup --with-files`: database dump, public and private files, `site_config.json`, manifest with commits and sha256), `list` them, `restore` one (see `restore.py`) |
+| `restore.py` | Restores an archive on a registered instance, the same or another, after a safety backup, then `bench migrate` |
+| `upgrade.py` | Upgrades an instance to the pinned tags of its series, backup first, rolled back on failure |
+| `doctor.py` | Health check: services, redis, MariaDB, ping, default site, apps and commits, secrets, disk, scheduler and nginx in production |
+| `fleet.py` | `list` the instances, `remove` one (units, database and accounts, files) after confirmation |
+| `detect.py` | Finds frappe benches on this machine or over SSH, and those missing from the registry |
+| `integrity.py` | Bench apps, the commit of each clone against the pin, tracked files modified in the clones |
+| `ops.py` | Shared by the tools above: Frappe context of a registered instance, bench and git commands under the right account, MariaDB queries, services stopped with the bench's redis kept up |
 | `demo_data.py` | Demo data through Frappe's API, run by the bench's own Python |
 | `lib_erpnext.py` | Pure decisions: pin, accepted systems, ports, MariaDB SQL and configuration |
 | `units.py` | Pure rendering of the systemd user unit, of the production system units and of the WSGI module gunicorn serves |
@@ -269,3 +278,129 @@ Only a `dev` build of bench or `FRAPPE_DOCKER_BUILD` skip it, and the latter
 also changes how assets are built, so the request stays: an online install
 fills the cache with it, which serves it again offline, and the offline
 pre-flight names it among the files the cache must hold.
+
+## Operations
+
+```bash
+python3 script/erpnext/backup.py create --instance erpnext [--keep 7]
+python3 script/erpnext/backup.py create --instance erpnext --with-secrets
+python3 script/erpnext/backup.py list
+python3 script/erpnext/backup.py restore --instance erpnext \
+    --archive private/erpnext/backups/erpnext/erpnext-<date>.tar.gz \
+    --confirm erpnext --force [--with-encryption-key]
+python3 script/erpnext/pin.py update --dry-run
+python3 script/erpnext/upgrade.py --instance erpnext [--refresh-pin]
+python3 script/erpnext/doctor.py --all
+python3 script/erpnext/integrity.py --instance erpnext
+python3 script/erpnext/fleet.py list
+python3 script/erpnext/fleet.py remove --instance erpnext --dry-run
+python3 script/erpnext/detect.py --local
+```
+
+These tools mirror `script/dolibarr/` and `script/tryton/` and share
+`script/erp_common/`: atomic archive writing, safe extraction, registry,
+removal driver, probe, report. Each one reads the instance from
+`private/erpnext/instances.json`, works on development and production
+instances alike, and runs bench and git in the instance's bench under the
+account that owns it (`sudo -u <account>` in production).
+
+**Backup.** Frappe's own: `bench --site <site> backup --with-files
+--ignore-backup-conf`, each file written to a work folder by
+`--backup-path-db`, `--backup-path-files`, `--backup-path-private-files`
+and `--backup-path-conf`. An archive `<instance>-<date>.tar.gz` holds
+`database.sql.gz`, `public-files.tar`, `private-files.tar`,
+`site_config.json` and `manifest.json` (series, frappe and erpnext tags,
+apps, the commit of each clone, sha256 of each member). Without
+`--with-secrets`, every key of `site_config.json` whose name says password,
+secret, token or key (`db_password`, `encryption_key`…) is removed and
+`secrets.env` is left out; `--with-secrets` keeps both, to rebuild a lost
+instance (`encryption_key` decrypts the passwords Frappe stores encrypted;
+`restore --with-encryption-key` sets it on the target).
+Archives go to `private/erpnext/backups/<instance>/` (0600 in a 0700
+folder, ignored by git); a folder git could commit is refused. `--keep N`
+keeps the N latest ordinary archives; safety archives (`pre-upgrade`,
+`pre-restore`) stay. The two file archives are checked before the archive
+is written, as the restore will check them: a backup it would refuse is
+not written. Encrypted backups are not supported: with **Encrypt Backups**
+on in System Settings, Frappe passes the dump and both file archives
+through gpg, which the restore cannot check; the backup is refused and the
+message asks to turn the setting off.
+
+**Restore.** `--confirm` must repeat the instance name, and an existing
+database is only replaced with `--force`, after a safety backup. The
+archive is checked first: its members, their sha256, then each file
+archive where Frappe extracts it, `tar xf … --strip 2` in the site folder:
+every member must land under `public/files` (or `private/files`), with no
+link and no special file, otherwise the archive is refused (a crafted
+archive could overwrite `site_config.json` or serve the bench's
+configuration under `/files`; the sha256 prove integrity, not origin); a
+backup of another series, newer than the
+instance's frappe or erpnext, or holding an app the bench does not have, is
+refused, as is a host without the `file` command that `bench restore` runs.
+Then: Frappe services stopped while the bench's two redis keep running
+(`bench migrate` needs redis cache), the site's `public/files` and
+`private/files` emptied, `bench --site <site> restore <dump>
+--with-public-files … --with-private-files … --non-interactive` (plus
+`--install-app` for each bench app the backup lacks), `bench migrate`, the
+Administrator password of the target's `secrets.env` set again, services
+started and ping awaited. The instance's MariaDB admin account and its
+password reach `bench restore` through `common_site_config.json` for the
+duration of the command, never through a command line; that file is read
+before anything stops, and an unreadable one stops the restore untouched.
+Any error, expected or not, restarts the stopped services and names the
+safety backup. The target keeps its own `site_config.json`, secrets and
+code. Frappe encrypts Password fields (email accounts, API keys,
+integrations) in the `__Auth` table with the `encryption_key` of
+`site_config.json`: under another key, reading them fails with
+"Encryption key is invalid". A backup of another instance is therefore
+announced by a warning. `--with-encryption-key` sets on the target the
+`encryption_key` of the archive's `site_config.json`, which requires a
+backup made with `--with-secrets` and a Fernet key; it is the case of a
+lost instance reinstalled, even under its old name, whose new key does not
+read the saved database. The safety backup then keeps its secrets, the
+target's old key included.
+
+**Upgrade.** Within the series only: another `--series` is refused, since
+Frappe migrates the schema between major versions with patches no rollback
+undoes; a downgrade is refused too. The target is the pin of the
+instance's series; `--refresh-pin` runs `pin.py update --apply` first.
+Steps: backup, the commit of each clone kept, services stopped, each clone
+that changes fetches its tag (`git fetch --depth 1 upstream tag <tag>`) and
+checks out its commit, which `HEAD` must then carry, `bench setup
+requirements`, `bench --site <site> migrate`, `bench build --force`
+(`--production` in production), services started. On any failure, the
+clones go back to their kept commits, `bench setup requirements` and
+`bench build` run again, the old pin comes back, and the backup is restored
+once `bench migrate` has touched the database. When a clone cannot go
+back, the database is not restored and the services stay stopped: the
+message names the kept commits and the backup. When the rollback restore
+itself fails, the services stay stopped too, since the database may still
+carry the new code's schema, and the message names the backup to restore
+by hand. On both paths, Frappe units that a restart started without the
+ping answering are stopped as well.
+
+**Pin.** `pin.py update` reads the tags with `git ls-remote --tags`
+(annotated tags through their peeled `^{}` line, pre-releases skipped):
+frappe takes its latest tag of the series; erpnext and each optional app
+the latest tag, never older than the pin, whose
+`[tool.bench.frappe-dependencies]` accepts the chosen frappe and erpnext.
+The git repositories and yarn archives the install fetches are read again
+from the manifests at those tags. Without `--apply` it prints the diff and
+writes nothing (exit code 3).
+
+**Doctor, integrity.** `doctor.py` reports ok, warn or fail per check and
+exits 1 on any fail; it never asks for a password (`sudo -n` for the
+production `site_config.json`, MariaDB through an options file 0600).
+`integrity.py` checks `sites/apps.txt` against the registry, the `HEAD` of
+each clone against the pinned commit (behind the pin: warn, anything else:
+fail) and `git status` of each clone for modified tracked files.
+
+**Fleet, detect.** `fleet.py remove` undoes the install: units, database,
+the site's account and the instance's MariaDB admin account on every host,
+state folder; in production also the code and home folders and the system
+account. Shared tools, the shared uv Python, backups and an nginx site that
+led to the instance are kept and named. `detect.py` probes with a POSIX
+`sh` script sent on stdin, reads only `default_site` and `webserver_port`
+of `common_site_config.json`, never prints a password, and with `--local`
+marks the benches the registry does not know; reports go to
+`private/erpnext/inventory/`.

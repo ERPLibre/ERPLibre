@@ -59,6 +59,14 @@ socketio ne répondent sur l'adresse de la VM, le certificat servi porte le
 nom d'hôte en CN et le nom et l'adresse en subjectAltName, sa clé est
 0600 et à root.
 
+Les outils d'exploitation tournent ensuite dans l'invité, depuis son
+clone : backup.py create écrit une archive, backup.py restore --force la
+remet sur l'instance (sauvegarde de sûreté, bench restore, bench migrate,
+mot de passe d'Administrator reposé), puis la sonde, la page et la
+connexion doivent répondre comme avant, et doctor.py doit rendre 0. Ils
+viennent du commit publié comme le reste : le plan avertit quand il ne les
+porte pas.
+
 La relance du suivi (restart_cmd_for) doit laisser le site répondre, et
 remplacer le processus principal de chaque unité. Le redémarrage de
 l'invité doit ramener la sonde, les unités et la connexion. La mémoire et
@@ -96,7 +104,7 @@ sys.path.insert(0, os.path.join(RACINE, "long_test"))
 import lib_erp_vm  # noqa: E402
 from descente import autre_descente, cle_publique, dire  # noqa: E402
 from install_tryton import Course as CourseTryton  # noqa: E402
-from install_tryton import Origine  # noqa: E402
+from install_tryton import Origine, archive_ecrite  # noqa: E402
 from install_tryton import VmEprouvee as VmTryton  # noqa: E402
 from lib_erp_vm import (  # noqa: E402,F401 - repris par les tests
     argv_creation,
@@ -200,6 +208,14 @@ DELAI_RELANCE = (
 # un paquet écarté par un filtre IP ne rend aucun refus, seul le délai.
 DELAI_TCP = 10
 DELAI_HTTP = 120
+# bench restore recharge la base de démonstration, puis bench migrate
+# rejoue la synchronisation des doctypes de chaque application et la
+# reconstruction de l'index de recherche ; le délai couvre un disque lent,
+# comme la sauvegarde de sûreté qui précède.
+DELAI_SAUVEGARDE = 1800
+# Les outils que backup.py, restore.py et doctor.py chargent : le plan
+# avertit quand le commit publié n'en porte pas un.
+OUTILS = ("backup.py", "restore.py", "ops.py", "doctor.py", "integrity.py")
 
 # Une image que frappe livre dans frappe/public, que « bench build » lie
 # sous sites/assets/frappe (frappe.bundler.generate_assets_map).
@@ -294,6 +310,51 @@ def spec_de(vms_def, install, cle_pub=""):
 
 
 # ── Règles pures, éprouvées par test/test_longtest_install_erpnext.py ────
+
+
+def commande_outil(script, *args):
+    """La commande qui lance script/erpnext/`script` avec `args` depuis le
+    clone de l'invité (pinned.cd_clone : celui du développement, sinon
+    celui de la production), comme la relance du suivi."""
+    from script.todo.qemu_erp import pinned
+
+    cd = pinned.cd_clone(_moniteur().EL_DIR, pinned.PROD_EL_DIR)
+    return cd + " ".join(
+        [profil.PYTHON, f"script/erpnext/{script}"]
+        + [shlex.quote(a) for a in args]
+    )
+
+
+def commande_sauvegarde():
+    return commande_outil("backup.py", "create", "--instance", profil.INSTANCE)
+
+
+def commande_restauration(archive):
+    return commande_outil(
+        "backup.py",
+        "restore",
+        "--instance",
+        profil.INSTANCE,
+        "--archive",
+        archive,
+        "--confirm",
+        profil.INSTANCE,
+        "--force",
+    )
+
+
+def commande_bilan():
+    return commande_outil("doctor.py", "--instance", profil.INSTANCE)
+
+
+def outils_publies(publie):
+    """Les outils d'exploitation d'OUTILS que le commit `publie` ne porte
+    pas."""
+    return [
+        f
+        for f in OUTILS
+        if not _git("ls-tree", "--name-only", publie, f"script/erpnext/{f}")
+    ]
 
 
 def nom_vm(cle, horodatage):
@@ -947,6 +1008,32 @@ class VmEprouvee(VmTryton):
             + ("connexion acceptée" if ouvert else "sans réponse"),
         )
 
+    def controler_sauvegarde(self):
+        """backup.py create, puis backup.py restore --force de l'archive
+        écrite sur la même instance : la sonde, la page et la connexion
+        d'Administrator doivent répondre ensuite (le mot de passe de
+        secrets.env, que la restauration repose), et doctor.py rendre 0."""
+        code, sortie = self.invite(commande_sauvegarde(), DELAI_SAUVEGARDE)
+        archive = archive_ecrite(sortie)
+        if not self.noter(
+            "sauvegarde",
+            code == 0 and bool(archive),
+            archive or f"code {code}",
+        ):
+            return
+        code, _s = self.invite(
+            commande_restauration(archive), DELAI_SAUVEGARDE
+        )
+        self.noter("restauration", code == 0, f"code {code}")
+        self.attendre_sonde("sonde-apres-restauration")
+        self.par_le_web("-apres-restauration")
+        code, sortie = self.invite(commande_bilan())
+        self.noter(
+            "bilan-doctor",
+            code == 0,
+            " | ".join(sortie.splitlines()[-3:]) or f"code {code}",
+        )
+
     def redemarrer(self):
         """Celui d'install_tryton, puis les ressources occupées une fois
         l'instance revenue."""
@@ -961,6 +1048,7 @@ class VmEprouvee(VmTryton):
         self.controler_unite()
         self.controler_socketio_invite()
         self.par_le_web(complet=True)
+        self.controler_sauvegarde()
         self.relancer()
         self.redemarrer()
 
@@ -972,6 +1060,7 @@ class VmEprouvee(VmTryton):
         self.controler_socketio_invite()
         self.controler_https()
         self.par_le_web(complet=True)
+        self.controler_sauvegarde()
         self.relancer()
         self.redemarrer()
 
@@ -1022,6 +1111,18 @@ def annoncer(course, cibles, journal, mode_course):
                 f" {', '.join(ecarts.splitlines())}",
                 journal,
             )
+    dire(
+        "  par VM, après la page : backup.py create → backup.py restore"
+        " --force → doctor.py, depuis le clone de l'invité",
+        journal,
+    )
+    manquants = outils_publies(publie) if publie else []
+    if manquants:
+        dire(
+            "  ⚠ le commit publié ne porte pas script/erpnext/"
+            f"{', '.join(manquants)} : la sauvegarde échouera dans l'invité",
+            journal,
+        )
     if any(not PRODUCTION[c.mode] for c in cibles):
         dire(
             f"  tunnel du suivi : 127.0.0.1:{app.tunnel_port} de l'hôte vers"
