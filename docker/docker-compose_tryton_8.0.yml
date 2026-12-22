@@ -1,0 +1,167 @@
+# Tryton 8.0 en conteneurs : image officielle tryton/tryton (trytond, ses
+# modules et sao servi par trytond) et PostgreSQL, épinglées par empreinte.
+# Les empreintes se relèvent par script/docker/compose_digest.py.
+#
+#   python3 script/docker/compose_env.py docker/tryton.env.example
+#   docker compose --env-file docker/tryton.env \
+#       -f docker/docker-compose_tryton_8.0.yml up -d
+#
+# Les mots de passe viennent de docker/tryton.env, que git ignore. Compose
+# les copie en fichiers sous /run/secrets : aucun n'est dans la configuration
+# d'un conteneur, donc aucun ne sort par « docker inspect » ni par le « ps »
+# de l'hôte. Les entrées des images les exportent ensuite dans
+# l'environnement de leur processus, que lit qui a « docker exec ».
+# Le port n'écoute que sur 127.0.0.1, sauf TRYTON_BIND.
+
+name: erplibre_tryton_80
+
+x-tryton-image: &tryton_image
+  image: docker.io/tryton/tryton:8.0@sha256:42b4c9dd01aee2458074a2656419c36ee99a7f3afbda564a9056385051d27e4a
+
+# L'entrée de l'image bâtit TRYTOND_DATABASE_URI depuis DB_PASSWORD, qu'elle
+# ne sait pas lire en fichier : cette enveloppe le lit dans le secret, puis
+# passe la commande à /entrypoint.sh. Un secret vide arrête le conteneur.
+x-tryton-entrypoint: &tryton_entrypoint
+  entrypoint:
+    - /bin/bash
+    - -ec
+    - |
+      test -s /run/secrets/tryton_db_password || {
+        echo "TRYTON_DB_PASSWORD is empty: see docker/tryton.env" >&2
+        exit 1
+      }
+      DB_PASSWORD="$$(cat /run/secrets/tryton_db_password)"
+      export DB_PASSWORD
+      exec /entrypoint.sh "$$@"
+    - tryton
+
+x-tryton-env: &tryton_env
+  DB_USER: tryton
+  DB_HOSTNAME: postgres
+  DB_PORT: "5432"
+
+services:
+  postgres:
+    image: docker.io/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_USER: tryton
+      POSTGRES_DB: ${TRYTON_DB_NAME:-tryton}
+      POSTGRES_PASSWORD_FILE: /run/secrets/tryton_db_password
+    secrets:
+      - tryton_db_password
+    volumes:
+      # PostgreSQL 18 et suivants : PGDATA est /var/lib/postgresql/18/docker,
+      # le volume se monte sur son parent.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h 127.0.0.1 : le serveur temporaire de l'initialisation n'écoute que
+      # sur le socket, la sonde ne passe qu'une fois le vrai serveur levé.
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # Initialise la base à son premier lancement, la met à jour aux suivants :
+  # active les modules de la série et leurs dépendances, met à jour tous les
+  # modules activés. À chaque lancement, -p repose le mot de passe d'admin
+  # lu dans son secret, et --email l'adresse d'admin quand
+  # TRYTON_ADMIN_EMAIL en donne une : un changement fait dans Tryton ne
+  # survit pas au « up » suivant.
+  # L'image valide --email avec email_validator, joignabilité comprise : une
+  # adresse d'un domaine sans serveur de courrier (example.com publie un MX
+  # nul) fait sortir trytond-admin en 2 avant tout travail. Sans --email,
+  # une base neuve demande l'adresse par input() ; la ligne vide de
+  # l'entrée standard y répond « aucune ».
+  init:
+    <<: [*tryton_image, *tryton_entrypoint]
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        test -s /run/secrets/tryton_admin_password || {
+          echo "TRYTON_ADMIN_PASSWORD is empty: see docker/tryton.env" >&2
+          exit 1
+        }
+        set --
+        if [ -n "$$TRYTON_ADMIN_EMAIL" ]; then
+          set -- --email "$$TRYTON_ADMIN_EMAIL"
+        fi
+        exec trytond-admin -d "$$TRYTON_DB_NAME" \
+          -u $$TRYTON_MODULES --all --activate-dependencies \
+          -l "$$TRYTON_LANG" "$$@" -p <<< ""
+    environment:
+      <<: *tryton_env
+      TRYTON_DB_NAME: ${TRYTON_DB_NAME:-tryton}
+      TRYTON_MODULES: ${TRYTON_MODULES:-party company country currency product account account_invoice account_product sale purchase stock account_invoice_stock}
+      TRYTON_LANG: ${TRYTON_LANG:-en}
+      TRYTON_ADMIN_EMAIL: ${TRYTON_ADMIN_EMAIL:-}
+      TRYTONPASSFILE: /run/secrets/tryton_admin_password
+    secrets:
+      - tryton_db_password
+      - tryton_admin_password
+    volumes:
+      - tryton-data:/var/lib/trytond/db
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  server:
+    <<: [*tryton_image, *tryton_entrypoint]
+    command:
+      - gunicorn
+      - --config=/etc/gunicorn.conf.py
+    environment: *tryton_env
+    secrets:
+      - tryton_db_password
+    ports:
+      - "${TRYTON_BIND:-127.0.0.1}:${TRYTON_PORT:-8000}:8000"
+    volumes:
+      - tryton-data:/var/lib/trytond/db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      # La racine sert la page d'accueil de sao.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  cron:
+    <<: [*tryton_image, *tryton_entrypoint]
+    command:
+      - trytond-cron
+      - -d
+      - ${TRYTON_DB_NAME:-tryton}
+    environment: *tryton_env
+    secrets:
+      - tryton_db_password
+    volumes:
+      - tryton-data:/var/lib/trytond/db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+# Chaque secret est copié dans le conteneur à sa création, en mode 0444,
+# depuis la variable du même nom de docker/tryton.env.
+secrets:
+  tryton_db_password:
+    environment: TRYTON_DB_PASSWORD
+  tryton_admin_password:
+    environment: TRYTON_ADMIN_PASSWORD
+
+volumes:
+  postgres-data:
+  tryton-data:

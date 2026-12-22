@@ -168,6 +168,96 @@ d'un projet git-repo est un lien relatif vers `.repo/projects`, qui mène au
 `.repo` du conteneur lui-même. Odoo charge les modules montés, mais un
 instantané lit ce dépôt depuis l'image.
 
+### Tryton 8.0 et ERPNext v16 avec Docker Compose
+
+Deux fichiers compose lancent les images officielles, chacune épinglée par
+empreinte (`dépôt:étiquette@sha256:…`) : une image reconstruite sous la même
+étiquette ne change pas ce qui tourne.
+
+- `docker-compose_tryton_8.0.yml` : `tryton/tryton:8.0` (trytond, tous les
+  modules de la série et sao, servi par trytond) et `postgres:18`. Un service
+  `init` d'un coup lance `trytond-admin -u <modules> --all
+  --activate-dependencies -p` à chaque démarrage : il initialise la base la
+  première fois et la met à jour ensuite ; puis `server` (gunicorn) et `cron`
+  démarrent. Les modules sont ceux de `conf/supported_version_tryton.json`,
+  sauf si `TRYTON_MODULES` en dit d'autres. À chaque démarrage, `init` repose
+  aussi le mot de passe d'`admin` depuis le `.env`, et son adresse depuis
+  `TRYTON_ADMIN_EMAIL` quand elle n'est pas vide : un changement fait dans
+  Tryton est défait au `up` suivant. L'image vérifie que le domaine de
+  l'adresse reçoit du courrier : une adresse de `example.com`, `.test` ou
+  `localhost` fait échouer `init` et empêche `server` et `cron` de démarrer ;
+  vide, par défaut, la base est créée sans adresse. L'image n'est publiée que
+  pour amd64 ;
+- `docker-compose_erpnext_16.yml` : `frappe/erpnext` à l'étiquette d'ERPNext
+  de `conf/supported_version_erpnext.json`, MariaDB de la même série et deux
+  redis. Les services sont ceux du `compose.yaml` de frappe_docker (étiquette
+  `v5.0.0+f16`) avec ses surcharges `mariadb`, `mariadb-secrets`, `redis` et
+  `noproxy` : configurator, backend, frontend, websocket, queue-short,
+  queue-long et scheduler, plus le service `create-site` de son `pwd.yml`,
+  qui crée le site une fois, au premier démarrage. L'image ne porte que
+  frappe et erpnext : les applications optionnelles (hrms, crm, payments)
+  demandent une image construite avec frappe_docker.
+
+Aucun mot de passe n'est écrit dans ces fichiers. Chacun vient d'un fichier
+`.env` que git ignore, généré depuis son modèle :
+
+```bash
+python3 script/docker/compose_env.py docker/tryton.env.example
+docker compose --env-file docker/tryton.env \
+    -f docker/docker-compose_tryton_8.0.yml up -d
+
+python3 script/docker/compose_env.py docker/erpnext.env.example
+docker compose --env-file docker/erpnext.env \
+    -f docker/docker-compose_erpnext_16.yml up -d
+```
+
+`compose_env.py` écrit `docker/tryton.env` ou `docker/erpnext.env` en mode
+0600, donne à chaque `*_PASSWORD=` vide du modèle un secret aléatoire de 32
+caractères hexadécimaux, affiche les noms qu'il a générés et jamais leurs
+valeurs. Il ne réécrit jamais un fichier présent : une base déjà initialisée
+dans un volume garde les mots de passe de sa création, donc ne supprimez le
+`.env` qu'avec les volumes (`docker compose … down -v`). Compose copie chaque
+mot de passe dans les conteneurs en fichier sous `/run/secrets` ; PostgreSQL
+et MariaDB le lisent par leurs variables `*_FILE`, trytond-admin par
+`TRYTONPASSFILE`, et `bench new-site` dans `common_site_config.json`, qui ne
+le porte que le temps de la commande : `create-site` l'en retire à la fin, sur
+échec et sur `docker stop` aussi, et un `create-site` tué par SIGKILL l'y
+laisse jusqu'à son démarrage suivant, qui l'ôte d'abord. Aucun mot de passe n'est dans la
+configuration d'un conteneur, que montre `docker inspect`, ni sur une ligne
+de commande que le `ps` de l'hôte montre. À l'intérieur, les entrées des
+images les exportent dans l'environnement de leurs processus, que lit
+quiconque a `docker exec`.
+
+Tryton répond sur `http://127.0.0.1:8000/` (utilisateur `admin`), ERPNext sur
+`http://127.0.0.1:8080/` (utilisateur `Administrator`) : les ports n'écoutent
+que sur la boucle locale. `TRYTON_BIND` / `ERPNEXT_BIND` et `TRYTON_PORT` /
+`ERPNEXT_PORT` dans le `.env` le changent ; placez un proxy inverse TLS
+devant avant de les ouvrir à un réseau. Le site que sert nginx est
+`ERPNEXT_SITE`, quel que soit le nom d'hôte demandé.
+
+Vérifier un fichier sans rien démarrer :
+
+```bash
+docker compose --env-file docker/tryton.env \
+    -f docker/docker-compose_tryton_8.0.yml config --quiet
+```
+
+`script/docker/compose_digest.py` lit au Docker Hub l'empreinte de
+l'étiquette de chaque image épinglée, l'index multi-architecture quand
+l'image en publie un, et montre ce qui changerait ; `--apply` l'écrit, et
+seules les lignes `image:` bougent. `--tag frappe/erpnext=v16.65.0` change
+aussi l'étiquette, une fois que `script/erpnext/pin.py update --apply` a
+changé l'épinglage natif ; une étiquette que le Hub ne publie pas encore garde
+l'image telle quelle, et le dit. Quand le Hub ne rend pas d'empreinte pour
+l'étiquette que porte déjà une image, Hub injoignable compris, rien n'est
+écrit et le script sort en 2. Les images sans empreinte, comme celles
+d'Odoo, ne sont pas touchées.
+
+```bash
+python3 script/docker/compose_digest.py
+python3 script/docker/compose_digest.py --apply
+```
+
 ### Diagnostic Docker-Compose
 
 Afficher les informations docker-compose

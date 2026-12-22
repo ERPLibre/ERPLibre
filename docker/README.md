@@ -167,6 +167,94 @@ git-repo project is a relative link into `.repo/projects`, which resolves to
 the container's own `.repo`. Odoo loads the mounted modules, but a snapshot
 reads that repository from the image.
 
+### Tryton 8.0 and ERPNext v16 with Docker Compose
+
+Two compose files run the official images, each pinned by digest
+(`repository:tag@sha256:…`), so that an image rebuilt under the same tag does
+not change what runs:
+
+- `docker-compose_tryton_8.0.yml`: `tryton/tryton:8.0` (trytond, every module
+  of the series and sao, served by trytond) and `postgres:18`. A one-shot
+  `init` service runs `trytond-admin -u <modules> --all
+  --activate-dependencies -p` at each start: it initialises the database the
+  first time and updates it afterwards; then `server` (gunicorn) and `cron`
+  start. The modules are those of `conf/supported_version_tryton.json` unless
+  `TRYTON_MODULES` says otherwise. At each start, `init` also sets the
+  `admin` password again from the `.env`, and its email from
+  `TRYTON_ADMIN_EMAIL` when that is not empty: a change made in Tryton is
+  undone by the next `up`. The image checks that the email's domain accepts
+  mail, so an address at `example.com`, `.test` or `localhost` makes `init`
+  fail and keeps `server` and `cron` from starting; left empty, the default,
+  the database is created without an email. The image is published for
+  amd64 only;
+- `docker-compose_erpnext_16.yml`: `frappe/erpnext` at the ERPNext tag of
+  `conf/supported_version_erpnext.json`, MariaDB of the same series and two
+  redis. The services are those of frappe_docker's `compose.yaml` (tag
+  `v5.0.0+f16`) with its `mariadb`, `mariadb-secrets`, `redis` and `noproxy`
+  overrides: configurator, backend, frontend, websocket, queue-short,
+  queue-long and scheduler, plus the `create-site` service of its `pwd.yml`,
+  which creates the site once, on the first start. The image holds frappe and
+  erpnext only: the optional apps (hrms, crm, payments) need an image built
+  with frappe_docker.
+
+Passwords are never written in these files. Each one comes from a `.env` file
+that git ignores, generated from its template:
+
+```bash
+python3 script/docker/compose_env.py docker/tryton.env.example
+docker compose --env-file docker/tryton.env \
+    -f docker/docker-compose_tryton_8.0.yml up -d
+
+python3 script/docker/compose_env.py docker/erpnext.env.example
+docker compose --env-file docker/erpnext.env \
+    -f docker/docker-compose_erpnext_16.yml up -d
+```
+
+`compose_env.py` writes `docker/tryton.env` or `docker/erpnext.env` in mode
+0600, gives every empty `*_PASSWORD=` of the template a random secret of 32
+hexadecimal characters, prints the names it generated and never their values.
+It never rewrites an existing file: a database already initialised in a volume
+keeps the passwords it was created with, so delete the `.env` only together
+with the volumes (`docker compose … down -v`). Compose copies each password
+into the containers as a file under `/run/secrets`; PostgreSQL and MariaDB
+read it through their `*_FILE` variables, trytond-admin through
+`TRYTONPASSFILE`, and `bench new-site` from `common_site_config.json`, which
+holds it for the command only: `create-site` removes it at the end, on failure
+and on `docker stop` too, and a `create-site` killed by SIGKILL leaves it
+there until its next start, which removes it first. No password is in a container's
+configuration, which `docker inspect` shows, nor on a command line that the
+host's `ps` shows. Inside, the images' entrypoints export them into their
+processes' environment, which anyone with `docker exec` can read.
+
+Tryton answers on `http://127.0.0.1:8000/` (user `admin`), ERPNext on
+`http://127.0.0.1:8080/` (user `Administrator`): the ports listen on the
+loopback only. `TRYTON_BIND` / `ERPNEXT_BIND` and `TRYTON_PORT` /
+`ERPNEXT_PORT` in the `.env` change that; put a TLS reverse proxy in front
+before opening them to a network. The site that nginx serves is
+`ERPNEXT_SITE`, whatever host name is asked for.
+
+Check a file without starting anything:
+
+```bash
+docker compose --env-file docker/tryton.env \
+    -f docker/docker-compose_tryton_8.0.yml config --quiet
+```
+
+`script/docker/compose_digest.py` reads the digest of each pinned image's tag
+on Docker Hub, the multi-architecture index when the image publishes one, and
+shows what would change; `--apply` writes it, and only the `image:` lines
+move. `--tag frappe/erpnext=v16.65.0` also moves the tag, after
+`script/erpnext/pin.py update --apply` has moved the native pin; a tag the Hub
+does not publish yet keeps the image as it is, and says so. When the Hub
+gives no digest for the tag an image already carries, unreachable Hub
+included, nothing is written and the script exits 2. Images without a
+digest, such as Odoo's, are left alone.
+
+```bash
+python3 script/docker/compose_digest.py
+python3 script/docker/compose_digest.py --apply
+```
+
 ### Diagnostic Docker-Compose
 
 Show docker-compose information

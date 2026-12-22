@@ -1,0 +1,291 @@
+# ERPNext v16 en conteneurs : image officielle frappe/erpnext (frappe et
+# erpnext seuls), MariaDB et deux redis, épinglées par empreinte. Les
+# services reprennent compose.yaml de frappe_docker v5.0.0+f16 avec ses
+# surcharges compose.mariadb, compose.mariadb-secrets, compose.redis et
+# compose.noproxy, et le service create-site de son pwd.yml. Les empreintes
+# se relèvent par script/docker/compose_digest.py.
+#
+#   python3 script/docker/compose_env.py docker/erpnext.env.example
+#   docker compose --env-file docker/erpnext.env \
+#       -f docker/docker-compose_erpnext_16.yml up -d
+#
+# Les mots de passe viennent de docker/erpnext.env, que git ignore. Compose
+# les copie en fichiers sous /run/secrets : aucun n'est dans la configuration
+# d'un conteneur, donc aucun ne sort par « docker inspect » ni par le « ps »
+# de l'hôte. L'entrée de MariaDB exporte ensuite le sien dans
+# l'environnement de son processus, que lit qui a « docker exec ». Le port
+# n'écoute que sur 127.0.0.1, sauf ERPNEXT_BIND.
+
+name: erplibre_erpnext_16
+
+# L'empreinte nomme l'index multi-architecture ; platform reprend celle que
+# frappe_docker impose à ses services.
+x-erpnext-image: &erpnext_image
+  image: docker.io/frappe/erpnext:v16.64.0@sha256:84fe6a72aad9f0c43dd3244c6e8c49365cee34c8f193b5d42ab2121a757b0a00
+  platform: linux/amd64
+  restart: unless-stopped
+
+x-depends-on-configurator: &depends_on_configurator
+  depends_on:
+    configurator:
+      condition: service_completed_successfully
+
+x-backend-defaults: &backend_defaults
+  <<: [*depends_on_configurator, *erpnext_image]
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+
+services:
+  # Écrit common_site_config.json (base, redis, socketio, backend) dans le
+  # volume des sites, puis s'arrête.
+  configurator:
+    <<: *backend_defaults
+    entrypoint:
+      - bash
+      - -ec
+    command:
+      - >
+        node /usr/local/lib/check-backend.js;
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host "$$DB_HOST";
+        bench set-config -gp db_port "$$DB_PORT";
+        bench set-config -g redis_cache "redis://$$REDIS_CACHE";
+        bench set-config -g redis_queue "redis://$$REDIS_QUEUE";
+        bench set-config -g redis_socketio "redis://$$REDIS_QUEUE";
+        bench set-config -gp socketio_port $$SOCKETIO_PORT;
+        bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell;
+        bench set-config -g webserver_host "$${BACKEND%:*}";
+        bench set-config -gp webserver_port "$${BACKEND##*:}";
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_CACHE: redis-cache:6379
+      REDIS_QUEUE: redis-queue:6379
+      SOCKETIO_PORT: "9000"
+      BACKEND: backend:8000
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redis-queue:
+        condition: service_healthy
+    restart: on-failure:5
+
+  # Crée le site au premier lancement, et seulement alors : un site présent
+  # dans le volume est laissé tel quel. Les mots de passe ne passent jamais
+  # par argv, que le « ps » de l'hôte montre : bench new-site lit root_login,
+  # root_password et admin_password dans common_site_config.json, qui ne les
+  # porte que le temps de la commande, en 0600. Ils en sortent à la fin,
+  # échec compris, et sur SIGTERM ou SIGINT : bash, PID 1 du conteneur,
+  # attend bench par « wait », que le signal interrompt, alors qu'un PID 1
+  # sans gestionnaire l'ignore jusqu'au SIGKILL. Des clés qu'un SIGKILL a
+  # laissées sont ôtées au lancement suivant, avant tout.
+  create-site:
+    <<: *backend_defaults
+    entrypoint:
+      - bash
+      - -ec
+    command:
+      - |
+        wait-for-it -t 120 db:3306
+        wait-for-it -t 120 redis-cache:6379
+        wait-for-it -t 120 redis-queue:6379
+        conf=sites/common_site_config.json
+        mode="$$(stat -c %a "$$conf")"
+        clean() {
+          jq 'del(.root_login, .root_password, .admin_password)' \
+            "$$conf" > "$$conf.tmp"
+          mv "$$conf.tmp" "$$conf"
+          chmod "$$mode" "$$conf"
+        }
+        if jq -e 'has("root_login") or has("root_password")
+                  or has("admin_password")' "$$conf" > /dev/null; then
+          echo "Removing passwords left in $$conf"
+          clean
+        fi
+        if [ -d "sites/$$SITE_NAME" ]; then
+          echo "Site $$SITE_NAME already exists, skipping creation"
+          exit 0
+        fi
+        for secret in erpnext_admin_password erpnext_db_root_password; do
+          test -s "/run/secrets/$$secret" || {
+            echo "$$secret is empty: see docker/erpnext.env" >&2
+            exit 1
+          }
+        done
+        pid=
+        stop() {
+          if [ -n "$$pid" ]; then
+            kill -TERM "$$pid" 2> /dev/null || true
+            wait "$$pid" || true
+          fi
+          exit 143
+        }
+        trap clean EXIT
+        trap stop TERM INT
+        umask 077
+        jq --rawfile root /run/secrets/erpnext_db_root_password \
+          --rawfile admin /run/secrets/erpnext_admin_password \
+          '. + {root_login: "root", root_password: $$root,
+                admin_password: $$admin}' "$$conf" > "$$conf.tmp"
+        mv "$$conf.tmp" "$$conf"
+        bench new-site \
+          --mariadb-user-host-login-scope='%' \
+          --install-app erpnext \
+          --set-default "$$SITE_NAME" &
+        pid=$$!
+        wait "$$pid"
+    environment:
+      SITE_NAME: ${ERPNEXT_SITE:-frontend}
+    secrets:
+      - erpnext_admin_password
+      - erpnext_db_root_password
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    <<: *backend_defaults
+    environment:
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1}
+    healthcheck:
+      test: ["CMD", "wait-for-it", "-q", "-t", "2", "127.0.0.1:8000"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # nginx : sert les ressources et relaie vers backend et websocket. Le site
+  # se choisit par FRAPPE_SITE_NAME_HEADER, pas par le nom d'hôte demandé.
+  frontend:
+    <<: *erpnext_image
+    command:
+      - nginx-entrypoint.sh
+    # SIGQUIT arrête nginx sans couper les requêtes en cours ; le délai
+    # dépasse NGINX_WORKER_SHUTDOWN_TIMEOUT.
+    stop_signal: SIGQUIT
+    stop_grace_period: 10s
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      NGINX_LISTEN_PORT: "8080"
+      TRUST_UPSTREAM_FORWARDED_PROTO: ${TRUST_UPSTREAM_FORWARDED_PROTO:-off}
+      FRAPPE_SITE_NAME_HEADER: ${ERPNEXT_SITE:-frontend}
+      UPSTREAM_REAL_IP_ADDRESS: ${UPSTREAM_REAL_IP_ADDRESS:-127.0.0.1}
+      UPSTREAM_REAL_IP_HEADER: ${UPSTREAM_REAL_IP_HEADER:-X-Forwarded-For}
+      UPSTREAM_REAL_IP_RECURSIVE: ${UPSTREAM_REAL_IP_RECURSIVE:-off}
+      PROXY_READ_TIMEOUT: ${PROXY_READ_TIMEOUT:-120}
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-50m}
+      NGINX_WORKER_SHUTDOWN_TIMEOUT: ${NGINX_WORKER_SHUTDOWN_TIMEOUT:-8s}
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    ports:
+      - "${ERPNEXT_BIND:-127.0.0.1}:${ERPNEXT_PORT:-8080}:8080"
+    depends_on:
+      - backend
+      - websocket
+    healthcheck:
+      # Le ping ne répond qu'une fois le site créé.
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - -o
+        - /dev/null
+        - http://127.0.0.1:8080/api/method/ping
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  websocket:
+    <<: [*depends_on_configurator, *erpnext_image]
+    command:
+      - node
+      - /home/frappe/frappe-bench/apps/frappe/socketio.js
+    # Frappe garde en cache les réglages partagés : un changement de BACKEND
+    # demande de recréer ce service.
+    environment:
+      BACKEND: backend:8000
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    healthcheck:
+      test: ["CMD", "wait-for-it", "-q", "-t", "2", "127.0.0.1:9000"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  queue-short:
+    <<: *backend_defaults
+    command: bench worker --queue short,default
+
+  queue-long:
+    <<: *backend_defaults
+    command: bench worker --queue long,default,short
+
+  scheduler:
+    <<: *backend_defaults
+    command: bench schedule
+
+  db:
+    image: docker.io/library/mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 5s
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/erpnext_db_root_password
+      MARIADB_AUTO_UPGRADE: "1"
+    secrets:
+      - erpnext_db_root_password
+    volumes:
+      - db-data:/var/lib/mysql
+
+  redis-cache:
+    image: docker.io/library/redis:8.6-alpine@sha256:5624857f9a20b7d187dcf8d14b2aa7a5e4bf853ffb8658ceb83b6dfa74d6ab22
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis-queue:
+    image: docker.io/library/redis:8.6-alpine@sha256:5624857f9a20b7d187dcf8d14b2aa7a5e4bf853ffb8658ceb83b6dfa74d6ab22
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    volumes:
+      - redis-queue-data:/data
+
+# Chaque secret est copié dans le conteneur à sa création, en mode 0444,
+# depuis la variable du même nom de docker/erpnext.env.
+secrets:
+  erpnext_db_root_password:
+    environment: ERPNEXT_DB_ROOT_PASSWORD
+  erpnext_admin_password:
+    environment: ERPNEXT_ADMIN_PASSWORD
+
+volumes:
+  db-data:
+  redis-queue-data:
+  sites:

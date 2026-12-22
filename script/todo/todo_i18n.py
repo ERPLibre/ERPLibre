@@ -26220,6 +26220,66 @@ TRANSLATIONS = {
         "fr": "Épinglage écrit. Synchronisez le checkout avec :",
         "en": "Pin written. Sync the checkout with:",
     },
+    # script/docker/compose_digest.py et compose_env.py
+    "--tag expects REPO=TAG, not %s.": {
+        "fr": "--tag attend DÉPÔT=ÉTIQUETTE, pas %s.",
+        "en": "--tag expects REPO=TAG, not %s.",
+    },
+    "No pinned image of %s in these files.": {
+        "fr": "Aucune image épinglée de %s dans ces fichiers.",
+        "en": "No pinned image of %s in these files.",
+    },
+    "No pinned image in %s: left alone.": {
+        "fr": "Aucune image épinglée dans %s : laissé tel quel.",
+        "en": "No pinned image in %s: left alone.",
+    },
+    "Digests up to date in %s.": {
+        "fr": "Empreintes à jour dans %s.",
+        "en": "Digests up to date in %s.",
+    },
+    "Cannot read the digest of %s on Docker Hub.": {
+        "fr": "Impossible de lire l'empreinte de %s sur Docker Hub.",
+        "en": "Cannot read the digest of %s on Docker Hub.",
+    },
+    "Docker Hub unreadable: nothing written.": {
+        "fr": "Docker Hub illisible : rien n'est écrit.",
+        "en": "Docker Hub unreadable: nothing written.",
+    },
+    "Written %s.": {
+        "fr": "%s écrit.",
+        "en": "Written %s.",
+    },
+    "%s does not end with .example.": {
+        "fr": "%s ne finit pas par .example.",
+        "en": "%s does not end with .example.",
+    },
+    "The output cannot be the template itself.": {
+        "fr": "La sortie ne peut pas être le modèle lui-même.",
+        "en": "The output cannot be the template itself.",
+    },
+    "%s exists: nothing written.": {
+        "fr": "%s existe : rien n'est écrit.",
+        "en": "%s exists: nothing written.",
+    },
+    "Its passwords are those the volumes were created with;"
+    " delete it only together with the volumes.": {
+        "fr": "Ses mots de passe sont ceux de la création des volumes ;"
+        " ne le supprimez qu'avec les volumes.",
+        "en": "Its passwords are those the volumes were created with;"
+        " delete it only together with the volumes.",
+    },
+    "Cannot write %s: %s": {
+        "fr": "Impossible d'écrire %s : %s",
+        "en": "Cannot write %s: %s",
+    },
+    "Written %s (mode 0600).": {
+        "fr": "%s écrit (mode 0600).",
+        "en": "Written %s (mode 0600).",
+    },
+    "Generated: %s": {
+        "fr": "Générés : %s",
+        "en": "Generated: %s",
+    },
     "Pinned: Dolibarr %s, branch %s, commit %s": {
         "fr": "Épinglé : Dolibarr %s, branche %s, commit %s",
         "en": "Pinned: Dolibarr %s, branch %s, commit %s",
