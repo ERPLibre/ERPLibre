@@ -165,6 +165,34 @@ class TestRefus(Monter):
                     )
 
 
+class TestLigneDeCommande(Monter):
+    """Les refus de main, avant toute commande."""
+
+    def lancer(self, *argv):
+        return self.sortie_de(
+            upgrade.main,
+            list(argv),
+            root=str(self.racine),
+            system=self.sys,
+            runner=self.runner,
+            now=lambda: DATE,
+        )
+
+    def test_an_unknown_instance_is_refused(self):
+        code, sortie = self.lancer("--instance", "inconnue")
+        self.assertEqual(code, 2)
+        self.assertIn("inconnue", sortie)
+        self.assertEqual(self.sys.appels, [])
+
+    def test_an_unreadable_registry_is_refused(self):
+        registre = self.racine / "private" / "tryton" / "instances.json"
+        registre.write_text("{pas du json")
+        code, sortie = self.lancer("--instance", "demo")
+        self.assertEqual(code, 2)
+        self.assertIn("instances.json", sortie)
+        self.assertEqual(self.sys.appels, [])
+
+
 class TestDejaLa(Monter):
     trytond = "8.0.15"
 
@@ -268,6 +296,58 @@ class TestMontee(Monter):
         self.assertIsNone(self.indice(lambda a: "start" in a))
         self.assertFalse(self.sys.actif)
         self.assertEqual(self.registre()["demo"]["version"], "8.0.14")
+
+    def test_a_sync_that_leaves_the_new_trytond_restores_nothing(self):
+        # « uv pip sync » rend 0 sans remettre trytond : trytond-admin --all
+        # de la restauration migrerait la base au nouveau code.
+        self.sys.echecs = {"--all": (1, "trytond-admin: invented error")}
+        run = self.sys.run
+
+        def sync_tetu(argv, env=None, stdin_path=None):
+            code, out = run(argv, env=env, stdin_path=stdin_path)
+            if argv[1:3] == ["pip", "sync"]:
+                self.sys.versions["trytond"] = self.pin["trytond"]
+            return code, out
+
+        self.sys.run = sync_tetu
+        code, sortie = self.monter()
+        self.assertEqual(code, 1)
+        self.assertIsNotNone(self.indice(self.uv_pip("sync")))
+        self.assertIn(f"{self.pin['trytond']}, ", sortie)
+        self.assertIn("8.0.14", sortie)
+        self.assertIn(str(self.gel()), sortie)
+        self.assertIsNone(self.indice(lambda a: "pg_restore" in a))
+        self.assertIsNone(self.indice(lambda a: "start" in a))
+        self.assertFalse(self.sys.actif)
+
+    def test_a_failed_rollback_restore_says_so_and_names_the_backup(self):
+        # trytond-admin --all échoue aussi sur l'ancien code : la
+        # restauration de retour arrière échoue à son tour.
+        self.sys.echecs_uniques = False
+        self.sys.echecs = {"--all": (1, "trytond-admin: invented error")}
+        code, sortie = self.monter()
+        self.assertEqual(code, 1)
+        self.assertIsNotNone(self.indice(lambda a: "pg_restore" in a))
+        sauvegarde = self.sauvegardes() / f"demo-pre-upgrade-{DATE}.tar.gz"
+        attendu = upgrade.t(
+            "The rollback restore failed: the services stay stopped and the"
+            " database may still be migrated by the new code. Restore %s by"
+            " hand before starting them."
+        ) % (sauvegarde,)
+        self.assertIn(attendu, sortie)
+        self.assertTrue(sortie.rstrip().endswith(attendu), sortie)
+        self.assertFalse(self.sys.actif)
+        dernier = [a for a in self.sys.argvs() if "systemctl" in a][-1]
+        self.assertIn("stop", dernier)
+        self.assertEqual(self.registre()["demo"]["version"], "8.0.14")
+
+    def test_frozen_version_reads_the_normalized_name(self):
+        gel = self.tmp / "gel.freeze"
+        gel.write_text("Proteus==8.0.3\ntrytond == 8.0.14\n")
+        self.assertEqual(upgrade.frozen_version(gel, "trytond"), "8.0.14")
+        self.assertEqual(upgrade.frozen_version(gel, "proteus"), "8.0.3")
+        self.assertIsNone(upgrade.frozen_version(gel, "gunicorn"))
+        self.assertIsNone(upgrade.frozen_version(self.tmp / "absent", "x"))
 
     def test_a_missing_uv_stops_before_anything(self):
         os.remove(self.uv)

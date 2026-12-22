@@ -155,6 +155,47 @@ class TestEcriture(Banc):
         self.assertEqual(vu, [True])
 
 
+class TestControle(Banc):
+    """`check` reçoit le dossier de travail une fois les membres écrits ;
+    une ArchiveError qu'il lève ne laisse rien derrière elle."""
+
+    def ecrire_avec(self, dest, check):
+        affiche = []
+        with mock.patch("builtins.print", side_effect=affiche.append):
+            chemin = archive.write(
+                str(dest),
+                "erp",
+                STAMP,
+                self.plan,
+                {"instance": "erp"},
+                self.sys,
+                check=check,
+            )
+        return chemin, affiche
+
+    def test_a_refusing_check_leaves_nothing_and_says_why(self):
+        vu = []
+
+        def refuse(work):
+            vu.append(sorted(os.listdir(work)))
+            raise archive.ArchiveError("refus inventé")
+
+        dest = self.racine / "sauvegardes"
+        chemin, affiche = self.ecrire_avec(dest, refuse)
+        self.assertIsNone(chemin)
+        self.assertEqual(vu, [["db.sql", "site.cfg"]])
+        self.assertIn("refus inventé", [str(a) for a in affiche])
+        self.assertEqual(list(dest.iterdir()), [])
+
+    def test_an_accepting_check_writes_the_archive(self):
+        dest = self.racine / "sauvegardes"
+        chemin, _affiche = self.ecrire_avec(dest, lambda work: None)
+        self.assertEqual(chemin, str(dest / f"erp-{STAMP}.tar.gz"))
+        self.assertEqual(
+            [p.name for p in dest.iterdir()], [f"erp-{STAMP}.tar.gz"]
+        )
+
+
 class TestGit(Banc):
     """Une archive porte la base et ses secrets : jamais là où git la
     commiterait."""
@@ -426,6 +467,18 @@ class TestEmpreintes(Banc):
             archive.verify_digests(
                 str(work), {"sha256": {"../db.sql": "0" * 64}}
             )
+
+    def test_complete_refuses_a_member_without_checksum(self):
+        work, manifeste = self.extraire(self.ecrire_avec(self.racine / "d"))
+        partiel = dict(
+            manifeste, sha256={"site.cfg": manifeste["sha256"]["site.cfg"]}
+        )
+        # Sans complete, un manifeste qui omet db.sql le laisse passer.
+        archive.verify_digests(str(work), partiel)
+        with self.assertRaises(archive.ArchiveError) as ctx:
+            archive.verify_digests(str(work), partiel, complete=True)
+        self.assertIn("db.sql", str(ctx.exception))
+        archive.verify_digests(str(work), manifeste, complete=True)
 
     def test_without_digest_the_manifest_is_unchanged(self):
         _work, manifeste = self.extraire(self.ecrire(self.racine / "d"))

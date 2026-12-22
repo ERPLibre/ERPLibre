@@ -17,9 +17,11 @@ nginx et le ping de frappe. Ce qui se garde :
 """
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
@@ -48,7 +50,58 @@ class Bilan(Banc):
         )
 
 
+class LigneDeCommande(Bilan):
+    """Les refus de main, avant toute commande."""
+
+    def lancer_avec(self, *argv):
+        return self.sortie_de(
+            doctor.main, list(argv), root=str(self.racine), system=self.sys
+        )
+
+    def casser_registre(self):
+        registre = self.racine / "private" / "erpnext" / "instances.json"
+        registre.write_text("{pas du json")
+
+    def test_instance_inconnue(self):
+        code, sortie = self.lancer_avec("--instance", "inconnue")
+        self.assertEqual(code, 2)
+        self.assertIn("inconnue", sortie)
+        self.assertEqual(self.sys.appels, [])
+
+    def test_registre_illisible(self):
+        self.casser_registre()
+        for argv in (["--instance", "demo"], ["--all"]):
+            with self.subTest(argv=argv):
+                code, sortie = self.lancer_avec(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("instances.json", sortie)
+        self.assertEqual(self.sys.appels, [])
+
+
 class EnDeveloppement(Bilan):
+    def test_proprietaire_nomme(self):
+        # Un fichier 0600 d'un autre compte : le message nomme le
+        # propriétaire, pas un « mode 600, 600 attendu ».
+        uid = os.getuid()
+        with mock.patch.object(
+            doctor.report.os, "getuid", return_value=uid + 1
+        ):
+            resultats = {
+                r.key: r
+                for r in doctor.check_instance(
+                    "demo", self.entree, self.pin, self.sys
+                )
+            }
+        for cle in ("secrets", "site_config"):
+            with self.subTest(cle=cle):
+                self.assertEqual(resultats[cle].level, "fail")
+                self.assertIn(f"{uid}, {uid + 1}", resultats[cle].detail)
+                self.assertNotIn("600", resultats[cle].detail)
+
+    def test_base_sous_un_avertissement(self):
+        self.sys.bruit = "sudo: unable to resolve host hote-invente\n"
+        self.assertEqual(self.niveaux()["mariadb"], "ok")
+
     def test_tout_va(self):
         niveaux = self.niveaux()
         self.assertEqual(set(niveaux.values()), {"ok"}, niveaux)

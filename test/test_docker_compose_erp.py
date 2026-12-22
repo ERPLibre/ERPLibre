@@ -47,6 +47,9 @@ PINNED = re.compile(
 )
 ONE_SHOT = {"init", "configurator", "create-site"}
 
+# Le marqueur que create-site pose dans le dossier d'un site fini.
+MARQUE = ".erplibre-site-created"
+
 # Valeurs inventées, pour « docker compose config » seulement.
 FAUX_ENV = (
     "TRYTON_DB_PASSWORD=motdepasse-invente-1\n"
@@ -390,7 +393,8 @@ class TestErpnext(Commun, unittest.TestCase):
         secrets sous `tmp` et `config` comme common_site_config.json. La
         doublure de bench copie la configuration qu'elle voit dans
         `vu.json`, crée le dossier du site, puis, si `bench_attend`, touche
-        `lance` et dort."""
+        `lance` et dort ; à « --site <site> list-apps », elle rend le
+        contenu de `apps.lst`, ou échoue sans lui."""
         (tmp / "sites").mkdir()
         conf_site = tmp / "sites" / "common_site_config.json"
         conf_site.write_text(json.dumps(config))
@@ -425,6 +429,7 @@ class TestErpnext(Commun, unittest.TestCase):
             ),
             "bench": (
                 "#!/bin/bash\n"
+                'if [ "$3" = list-apps ]; then exec cat apps.lst; fi\n'
                 "cp sites/common_site_config.json vu.json\n"
                 'mkdir "sites/${@: -1}"\n'
                 + ("touch lance\nexec sleep 30\n" if bench_attend else "")
@@ -463,8 +468,79 @@ class TestErpnext(Commun, unittest.TestCase):
             self.assertEqual(vu["root_password"], "racine-inventee")
             self.assertEqual(vu["admin_password"], "admin-invente")
             config, mode = self.config_apres(tmp)
+            fini = (tmp / "sites" / "site-invente" / MARQUE).exists()
         self.assertEqual(config, {"db_host": "db"})
         self.assertEqual(mode, 0o644)
+        self.assertTrue(fini)
+
+    def lancer_site(self, tmp, config, site=None, apps=None):
+        """create-site joué dans `tmp`, avec un dossier du site déjà là
+        quand `site` donne ses fichiers ({nom: texte}), et `apps` comme
+        réponse de bench list-apps."""
+        script, env = self.preparer_site(tmp, config)
+        if site is not None:
+            dossier = tmp / "sites" / "site-invente"
+            dossier.mkdir()
+            for nom, texte in site.items():
+                (dossier / nom).write_text(texte)
+        if apps is not None:
+            (tmp / "apps.lst").write_text(apps)
+        return subprocess.run(
+            ["bash", "-ec", script],
+            cwd=tmp,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
+    @unittest.skipUnless(shutil.which("bash"), "bash absent")
+    def test_create_site_refuse_un_site_a_moitie_cree(self):
+        # Un dossier sans marqueur ni site_config.json : la création a été
+        # interrompue, rien ne doit démarrer dessus.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            r = self.lancer_site(tmp, {"db_host": "db"}, site={})
+            cree = (tmp / "vu.json").exists()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("half-made site", r.stderr)
+        self.assertIn("sites/site-invente", r.stderr)
+        self.assertNotIn("already exists", r.stdout)
+        self.assertFalse(cree)
+
+    @unittest.skipUnless(shutil.which("bash"), "bash absent")
+    def test_create_site_refuse_un_site_sans_erpnext(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            r = self.lancer_site(
+                tmp,
+                {"db_host": "db"},
+                site={"site_config.json": "{}"},
+                apps="frappe 16.0.0 version-16\n",
+            )
+            marque = (tmp / "sites" / "site-invente" / MARQUE).exists()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("half-made site", r.stderr)
+        self.assertFalse(marque)
+
+    @unittest.skipUnless(shutil.which("bash"), "bash absent")
+    def test_create_site_garde_un_site_fini_sans_marqueur(self):
+        # Un site d'avant le marqueur : site_config.json, et erpnext que
+        # list-apps nomme. Il compte pour fini et reçoit le marqueur.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            r = self.lancer_site(
+                tmp,
+                {"db_host": "db"},
+                site={"site_config.json": "{}"},
+                apps="frappe 16.0.0 version-16\nerpnext 16.1.0 version-16\n",
+            )
+            marque = (tmp / "sites" / "site-invente" / MARQUE).exists()
+            cree = (tmp / "vu.json").exists()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already exists", r.stdout)
+        self.assertTrue(marque)
+        self.assertFalse(cree)
 
     @unittest.skipUnless(shutil.which("bash"), "bash absent")
     def test_create_site_retire_les_restes_d_un_site_present(self):
@@ -474,16 +550,7 @@ class TestErpnext(Commun, unittest.TestCase):
         restes["admin_password"] = "admin-invente"
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            script, env = self.preparer_site(tmp, restes)
-            (tmp / "sites" / "site-invente").mkdir()
-            r = subprocess.run(
-                ["bash", "-ec", script],
-                cwd=tmp,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
+            r = self.lancer_site(tmp, restes, site={MARQUE: ""})
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("already exists", r.stdout)
             self.assertFalse((tmp / "vu.json").exists())
@@ -517,9 +584,11 @@ class TestErpnext(Commun, unittest.TestCase):
                     p.kill()
                     p.wait()
             config, mode = self.config_apres(tmp)
+            marque = (tmp / "sites" / "site-invente" / MARQUE).exists()
         self.assertEqual(code, 143)
         self.assertEqual(config, {"db_host": "db"})
         self.assertEqual(mode, 0o644)
+        self.assertFalse(marque)
 
     def test_site_du_frontend(self):
         env = self.services["frontend"]["environment"]

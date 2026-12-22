@@ -72,6 +72,9 @@ class Systeme:
     def __init__(self):
         self.appels = []
         self.base_existe = True
+        # Ce que la sortie d'erreur ajoute à la réponse de psql, que
+        # System.run joint à la sortie standard (avertissement de sudo).
+        self.bruit = ""
         self.actif = True
         self.echecs = {}
         # Vrai : chaque échec de `echecs` ne sert qu'une fois.
@@ -129,7 +132,8 @@ class Systeme:
         if "start" in argv or "restart" in argv:
             self.actif = True
         if any("pg_database" in a for a in argv):
-            return 0, "1\n" if self.base_existe else ""
+            reponse = f"erplibre-exists:{int(self.base_existe)}\n"
+            return 0, reponse + self.bruit
         for mot, reponse in self.reponses.items():
             if any(mot in a for a in argv):
                 return reponse

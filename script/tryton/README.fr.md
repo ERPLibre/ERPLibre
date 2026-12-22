@@ -283,8 +283,13 @@ remplacé (le sous-dossier du magasin prend le nom de la base cible quand
 l'archive vient d'une autre instance), `trytond-admin -d <base> --all -p`
 avec le mot de passe d'administrateur de `secrets.env` de la cible,
 services relancés, page de sao attendue. Toute erreur, prévue ou non,
-relance les services arrêtés et nomme la sauvegarde de sûreté. La cible
-garde son propre `trytond.conf`, ses secrets et son code.
+relance les services arrêtés et nomme la sauvegarde de sûreté. Une réponse
+de PostgreSQL qui ne dit pas si la base existe arrête la restauration :
+elle ne passe jamais pour une base absente, qui sauterait `--force` et la
+sauvegarde de sûreté. Seule la base est protégée ainsi : quand la base cible
+est absente, le dossier de données est vidé sans copie, avec ce qu'une base
+supprimée y aurait laissé. La cible garde son propre `trytond.conf`, ses
+secrets et son code.
 
 **Montée.** Dans la série seulement : un autre `--series` est refusé, car
 Tryton migre le schéma d'une série à l'autre et peut demander des actions
@@ -299,13 +304,18 @@ documentée, exigée à chaque correctif), services relancés. Sur tout échec,
 reviennent, et la sauvegarde est restaurée dès que `trytond-admin` a
 touché la base. Quand `uv pip sync` échoue lui-même, la base n'est pas
 restaurée et les services restent arrêtés : le message nomme l'état gardé
-du venv et la sauvegarde à restaurer à la main. La cible est trytond et
+du venv et la sauvegarde à restaurer à la main ; un sync qui sort en 0 sans
+remettre trytond à sa version gardée compte aussi comme un échec. Une
+restauration de retour arrière qui échoue laisse aussi les services arrêtés
+et nomme la sauvegarde à restaurer à la main. La cible est trytond et
 sao : les modules et proteus, épinglés à la série seule, reçoivent leurs
 correctifs avec le prochain correctif de trytond ou de sao.
 
 **Bilan, intégrité.** `doctor.py` rend ok, warn ou fail par vérification
 et sort en 1 au moindre fail ; il ne demande jamais de mot de passe
-(`sudo -n` pour le `trytond.conf` de production). `integrity.py --files`
+(`sudo -n` pour le `trytond.conf` de production, `--no-password` pour psql,
+comme la sauvegarde). Un `secrets.env` sans `DB_PASSWORD` fait échouer la
+vérification de la base, et refuse une sauvegarde avant toute commande. `integrity.py --files`
 vérifie chaque fichier de trytond, de proteus et des modules contre le
 sha256 du `RECORD` de sa distribution.
 

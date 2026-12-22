@@ -194,9 +194,12 @@ empreinte (`dépôt:étiquette@sha256:…`) : une image reconstruite sous la mê
   `v5.0.0+f16`) avec ses surcharges `mariadb`, `mariadb-secrets`, `redis` et
   `noproxy` : configurator, backend, frontend, websocket, queue-short,
   queue-long et scheduler, plus le service `create-site` de son `pwd.yml`,
-  qui crée le site une fois, au premier démarrage. L'image ne porte que
-  frappe et erpnext : les applications optionnelles (hrms, crm, payments)
-  demandent une image construite avec frappe_docker.
+  qui crée le site une fois, au premier démarrage. Un site dont la création
+  a été interrompue (`docker stop` ou `down` pendant le premier `up`) ne
+  passe pas pour un site fini : `create-site` échoue et le nomme, à retirer
+  avant de relancer. L'image ne porte que frappe et erpnext : les
+  applications optionnelles (hrms, crm, payments) demandent une image
+  construite avec frappe_docker.
 
 Aucun mot de passe n'est écrit dans ces fichiers. Chacun vient d'un fichier
 `.env` que git ignore, généré depuis son modèle :
@@ -222,9 +225,9 @@ et MariaDB le lisent par leurs variables `*_FILE`, trytond-admin par
 `TRYTONPASSFILE`, et `bench new-site` dans `common_site_config.json`, qui ne
 le porte que le temps de la commande : `create-site` l'en retire à la fin, sur
 échec et sur `docker stop` aussi, et un `create-site` tué par SIGKILL l'y
-laisse jusqu'à son démarrage suivant, qui l'ôte d'abord. Aucun mot de passe n'est dans la
-configuration d'un conteneur, que montre `docker inspect`, ni sur une ligne
-de commande que le `ps` de l'hôte montre. À l'intérieur, les entrées des
+laisse jusqu'à son démarrage suivant, qui l'ôte d'abord. Aucun mot de passe
+n'est dans la configuration d'un conteneur, que montre `docker inspect`, ni
+sur une ligne de commande que le `ps` de l'hôte montre. À l'intérieur, les entrées des
 images les exportent dans l'environnement de leurs processus, que lit
 quiconque a `docker exec`.
 

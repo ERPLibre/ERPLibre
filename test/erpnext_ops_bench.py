@@ -95,6 +95,9 @@ class Systeme:
         self.appels = []
         self.actif = True
         self.base_existe = True
+        # Ce que la sortie d'erreur ajoute à la réponse de mariadb, que
+        # System.run joint à la sortie standard (avertissement de sudo).
+        self.bruit = ""
         self.planificateur = "1"
         self.sans_file = False
         self.ports_ouverts = True
@@ -160,7 +163,8 @@ class Systeme:
         if prog == "mariadb":
             sql = reel[-1]
             if "SCHEMATA" in sql:
-                return 0, "1\n" if self.base_existe else "0\n"
+                reponse = f"erplibre-exists:{int(self.base_existe)}\n"
+                return 0, reponse + self.bruit
             if "tabSingles" in sql:
                 return 0, self.planificateur + "\n"
             return 0, ""

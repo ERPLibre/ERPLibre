@@ -13,6 +13,10 @@ dans pg_hba.conf : l'appelant les a validés (lettres, chiffres, « _ »).
 # Familles dont le PostgreSQL s'initialise avec « ident » pour 127.0.0.1.
 _IDENT_FAMILIES = ("dnf", "zypper")
 
+# Préfixe de la réponse d'une requête d'existence (exists_answer) : une
+# ligne qu'aucun avertissement de sudo, du client ou de la locale ne porte.
+EXISTS_MARK = "erplibre-exists:"
+
 
 def db_name(erp, instance):
     """Nom de la base et du compte d'une instance : « <erp>_<instance> »."""
@@ -136,3 +140,20 @@ def pg_hba_lines(db_name, user):
         f"host {db_name} {user} 127.0.0.1/32 scram-sha-256\n"
         f"host {db_name} {user} ::1/128 scram-sha-256\n"
     )
+
+
+def exists_answer(out):
+    """Vrai ou faux d'après l'unique ligne « erplibre-exists:<n> » de `out`,
+    n un entier (0 : rien) ; None quand `out` n'en porte aucune, plusieurs,
+    ou une dont n ne se lit pas. Les autres lignes, avertissements que la
+    sortie d'erreur joint à la réponse, ne comptent pas : elles ne font ni
+    un oui ni un non, et l'appelant traite None comme un refus de
+    conclure."""
+    found = [
+        line.strip()[len(EXISTS_MARK) :]
+        for line in out.splitlines()
+        if line.strip().startswith(EXISTS_MARK)
+    ]
+    if len(found) != 1 or not found[0].isdigit():
+        return None
+    return int(found[0]) > 0

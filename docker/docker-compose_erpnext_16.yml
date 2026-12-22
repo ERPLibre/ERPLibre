@@ -72,12 +72,20 @@ services:
         condition: service_healthy
     restart: on-failure:5
 
-  # Crée le site au premier lancement, et seulement alors : un site présent
-  # dans le volume est laissé tel quel. Les mots de passe ne passent jamais
-  # par argv, que le « ps » de l'hôte montre : bench new-site lit root_login,
-  # root_password et admin_password dans common_site_config.json, qui ne les
-  # porte que le temps de la commande, en 0600. Ils en sortent à la fin,
-  # échec compris, et sur SIGTERM ou SIGINT : bash, PID 1 du conteneur,
+  # Crée le site au premier lancement, et seulement alors : un site fini
+  # dans le volume est laissé tel quel. Fini veut dire marqué par
+  # .erplibre-site-created, que seul un bench new-site réussi pose ; un site
+  # d'avant ce marqueur compte s'il a son site_config.json et que
+  # « bench --site <site> list-apps » y nomme erpnext, et reçoit alors le
+  # marqueur. Tout autre dossier du site est une création interrompue
+  # (SIGTERM, SIGKILL, que frappe ne défait pas) : le conteneur s'arrête en
+  # échec et le nomme, au lieu de servir un site sans erpnext. Les mots de
+  # passe ne passent jamais par argv, que le « ps » de l'hôte montre : bench
+  # new-site lit root_login, root_password et admin_password dans
+  # common_site_config.json, qui ne les porte que le temps de la commande.
+  # Le mode 0600 le ferme aux autres comptes, pas aux autres services de
+  # frappe, qui partagent le volume sous le même uid. Ils en sortent à la
+  # fin, échec compris, et sur SIGTERM ou SIGINT : bash, PID 1 du conteneur,
   # attend bench par « wait », que le signal interrompt, alors qu'un PID 1
   # sans gestionnaire l'ignore jusqu'au SIGKILL. Des clés qu'un SIGKILL a
   # laissées sont ôtées au lancement suivant, avant tout.
@@ -104,9 +112,22 @@ services:
           echo "Removing passwords left in $$conf"
           clean
         fi
+        done_mark="sites/$$SITE_NAME/.erplibre-site-created"
         if [ -d "sites/$$SITE_NAME" ]; then
-          echo "Site $$SITE_NAME already exists, skipping creation"
-          exit 0
+          if [ ! -f "$$done_mark" ] \
+            && [ -f "sites/$$SITE_NAME/site_config.json" ] \
+            && bench --site "$$SITE_NAME" list-apps 2> /dev/null \
+              | grep -Eq '^erpnext([[:space:]]|$$)'; then
+            touch "$$done_mark"
+          fi
+          if [ -f "$$done_mark" ]; then
+            echo "Site $$SITE_NAME already exists, skipping creation"
+            exit 0
+          fi
+          echo "sites/$$SITE_NAME is a half-made site: its creation was" \
+            "interrupted. Remove it (bench drop-site $$SITE_NAME --force," \
+            "or the folder and its database), then start again." >&2
+          exit 1
         fi
         for secret in erpnext_admin_password erpnext_db_root_password; do
           test -s "/run/secrets/$$secret" || {
@@ -136,6 +157,7 @@ services:
           --set-default "$$SITE_NAME" &
         pid=$$!
         wait "$$pid"
+        touch "$$done_mark"
     environment:
       SITE_NAME: ${ERPNEXT_SITE:-frontend}
     secrets:

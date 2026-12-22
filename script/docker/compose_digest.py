@@ -13,7 +13,8 @@ et le reste du fichier, commentaires compris, est rendu octet pour octet.
 L'empreinte est celle de l'étiquette au Docker Hub, l'index
 multi-architecture quand l'image en publie un. --tag DÉPÔT=ÉTIQUETTE change
 aussi l'étiquette des images de ce dépôt ; une étiquette que le Hub ne
-connaît pas encore garde l'image telle quelle, et c'est dit. Une image dont
+connaît pas encore garde l'image telle quelle, et c'est dit, sans changer
+le code de sortie. Une image dont
 le Hub ne rend pas l'empreinte de sa propre étiquette, Hub injoignable
 compris, fait tout refuser : rien n'est écrit. Sans fichier,
 docker/docker-compose_*.yml.
@@ -117,12 +118,19 @@ def rewrite(text, mapping):
     return _IMAGE_LINE.sub(one, text)
 
 
+# La grammaire d'une étiquette Docker : l'étiquette va telle quelle dans le
+# chemin de l'URL du Hub, où « / », « ? » ou « .. » désigneraient une autre
+# ressource que l'étiquette demandée.
+_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
+
+
 def parse_tags(values):
-    """{dépôt: étiquette} des --tag DÉPÔT=ÉTIQUETTE ; ValueError sinon."""
+    """{dépôt: étiquette} des --tag DÉPÔT=ÉTIQUETTE ; ValueError pour une
+    valeur sans « = », sans dépôt, ou dont l'étiquette sort de _TAG."""
     tags = {}
     for value in values or ():
         repo, sep, tag = value.partition("=")
-        if not sep or not repo or not tag or "@" in tag or ":" in tag:
+        if not sep or not repo or not _TAG.fullmatch(tag):
             raise ValueError(value)
         tags[hub_repo(repo)] = tag
     return tags

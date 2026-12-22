@@ -84,6 +84,39 @@ class Monter(Banc):
         ]
 
 
+class LigneDeCommande(Monter):
+    """Les refus de main, avant toute commande."""
+
+    def lancer(self, *argv):
+        return self.sortie_de(
+            upgrade.main,
+            list(argv),
+            root=str(self.racine),
+            system=self.sys,
+            now=lambda: DATE,
+            sleep=lambda _s: None,
+        )
+
+    def casser_registre(self):
+        registre = self.racine / "private" / "erpnext" / "instances.json"
+        registre.write_text("{pas du json")
+
+    def test_instance_inconnue(self):
+        code, sortie = self.lancer("--instance", "inconnue")
+        self.assertEqual(code, 2)
+        self.assertIn("inconnue", sortie)
+        self.assertEqual(self.sys.appels, [])
+        self.assertEqual(self.head("frappe"), self.ancien)
+
+    def test_registre_illisible(self):
+        self.casser_registre()
+        code, sortie = self.lancer("--instance", "demo")
+        self.assertEqual(code, 2)
+        self.assertIn("instances.json", sortie)
+        self.assertEqual(self.sys.appels, [])
+        self.assertEqual(self.head("frappe"), self.ancien)
+
+
 class Gardes(Monter):
     def test_rien_a_faire(self):
         self.epingler(self.pin["frappe"]["tag"], self.ancien)

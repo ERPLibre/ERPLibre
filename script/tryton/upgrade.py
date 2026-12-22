@@ -30,8 +30,12 @@ sauvegarde est restaurée dès que trytond-admin a touché la base. Toute
 erreur passe par ce chemin, pas seulement celles que la montée prévoit.
 Quand « uv pip sync » échoue, la base n'est pas restaurée et les services
 restent arrêtés : restaurée puis relancée sur le nouveau code, trytond-admin
-la remigrerait ; le message nomme l'état gardé et la sauvegarde. Le
-registre et le témoin de la base ne changent qu'après une montée réussie.
+la remigrerait ; le message nomme l'état gardé et la sauvegarde. Un sync
+qui rend 0 sans remettre trytond à la version gardée, sondée dans le venv,
+compte comme un échec. Une restauration de retour arrière qui échoue
+laisse aussi les services arrêtés et nomme la sauvegarde à restaurer à la
+main : la base peut porter encore le schéma du nouveau code. Le registre
+et le témoin de la base ne changent qu'après une montée réussie.
 L'état gardé du venv reste dans private/tryton/upgrades/<instance>-<date>
 .freeze, en 0600.
 """
@@ -250,10 +254,29 @@ class Work:
     def done(self):
         shutil.rmtree(self.sao_prev, ignore_errors=True)
 
+    def venv_matches_freeze(self):
+        """Vrai quand trytond, sondé dans le venv, est à la version que
+        l'état gardé note. Un code 0 de « uv pip sync » ne le prouve pas, et
+        trytond-admin --all de la restauration migrerait la base au code
+        resté en place ; une version absente de l'état gardé ou que le venv
+        ne donne pas ne prouve rien non plus, et rend faux."""
+        want = frozen_version(self.freeze, "trytond")
+        found = integrity.installed_versions(self.entry, self.pin, self.system)
+        got = (found or {}).get("trytond")
+        if want and got == want:
+            return True
+        print(
+            f"{t('Virtualenv not put back')} — "
+            + t("trytond answers %s, the kept state has %s.")
+            % (got or "?", want or "?")
+        )
+        return False
+
     def rollback(self):
         """Le venv et sao reviennent ; la base revient à part (upgrade).
-        Rend faux quand « uv pip sync » n'a pas remis le venv : le nouveau
-        code est encore en place. Chaque échec s'affiche ; aucun ne lève."""
+        Rend faux quand « uv pip sync » n'a pas remis le venv, ou que
+        trytond n'y est pas revenu à la version gardée : le nouveau code est
+        encore en place. Chaque échec s'affiche ; aucun ne lève."""
         venv_back = True
         if self.venv_changed:
             code, out = self.system.run(
@@ -272,6 +295,8 @@ class Work:
             if code:
                 venv_back = False
                 print(f"{t('Virtualenv not put back')} — {out.strip()[-500:]}")
+            else:
+                venv_back = self.venv_matches_freeze()
         if self.sao_moved and os.path.isdir(self.sao_prev):
             try:
                 shutil.rmtree(self.ctx.sao, ignore_errors=True)
@@ -284,6 +309,23 @@ class Work:
             except Exception as e:
                 print(e)
         return venv_back
+
+
+def frozen_version(path, name):
+    """La version de `name` que le fichier `path` de « uv pip freeze »
+    note (ligne « <name>==<version> », nom comparé sous sa forme
+    normalisée) ; None quand le fichier ne se lit pas ou ne la porte pas."""
+    want = integrity.normalize(name)
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        left, sep, version = line.strip().partition("==")
+        if sep and integrity.normalize(left.strip()) == want:
+            return version.strip() or None
+    return None
 
 
 def write_stamp(work):
@@ -432,7 +474,7 @@ def upgrade(
             print(t("Rolling back to the backup…"))
             from script.tryton import restore
 
-            restore.restore(
+            restored = restore.restore(
                 name,
                 entry,
                 backup_path,
@@ -442,7 +484,18 @@ def upgrade(
                 stamp,
                 force=True,
                 sleep=sleep,
+                restart_on_error=False,
             )
+            if restored:
+                print(
+                    t(
+                        "The rollback restore failed: the services stay"
+                        " stopped and the database may still be migrated"
+                        " by the new code. Restore %s by hand before"
+                        " starting them."
+                    )
+                    % backup_path
+                )
         elif work.stopped or work.venv_changed:
             run.cmd_start(work.inst, system, sleep)
         return 1

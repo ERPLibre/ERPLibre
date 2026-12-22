@@ -39,6 +39,7 @@ import tempfile
 import time
 
 from script.erp_common import archive as common_archive
+from script.erp_common import db as common_db
 from script.erp_common import native
 from script.erp_common import process as common_process
 from script.erp_common.steps import read_secrets, t
@@ -345,18 +346,26 @@ def mariadb_query(name, entry, system, sql):
 
 def database_exists(name, entry, system):
     """Vrai si la base de l'instance existe ; lève OpsError quand MariaDB
-    ne répond pas au compte d'administration."""
+    ne répond pas au compte d'administration, ou que sa réponse ne se lit
+    pas (common_db.exists_answer). Un doute ne vaut jamais « absente » : la
+    restauration sauterait --force et la sauvegarde de sûreté."""
     db = entry["db_name"]
     code, out = mariadb_query(
         name,
         entry,
         system,
-        "SELECT COUNT(*) FROM information_schema.SCHEMATA"
-        f" WHERE SCHEMA_NAME = '{db}'",
+        f"SELECT CONCAT('{common_db.EXISTS_MARK}', COUNT(*))"
+        f" FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '{db}'",
     )
     if code:
         raise OpsError(t("MariaDB does not answer: %s") % out.strip()[-300:])
-    return out.strip().splitlines()[-1:] == ["1"]
+    answer = common_db.exists_answer(out)
+    if answer is None:
+        raise OpsError(
+            t("No readable answer on whether the database %s exists: %s")
+            % (db, out.strip()[-300:])
+        )
+    return answer
 
 
 def user_command(*argv):

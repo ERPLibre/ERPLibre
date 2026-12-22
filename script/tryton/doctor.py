@@ -164,6 +164,8 @@ def check_served(inst, system):
 
 
 def check_database(entry, system):
+    if not backup.db_password(entry):
+        return Result("database", "fail", backup.missing_password(entry))
     code, out = system.run(
         backup.db_argv("psql", entry)
         + [
@@ -209,10 +211,9 @@ def check_secrets(entry):
     if found is None:
         return Result("secrets", "fail", t("absent: %s") % path)
     mode, uid = found
-    if mode != 0o600 or uid != os.getuid():
-        return Result(
-            "secrets", "fail", t("mode %o, %o expected") % (mode, 0o600)
-        )
+    problem = report.private_file_problem(mode, uid)
+    if problem:
+        return Result("secrets", "fail", problem)
     return Result("secrets", "ok", f"secrets.env {mode:o}")
 
 
@@ -223,10 +224,9 @@ def check_conf(entry, system):
         if found is None:
             return Result("conf", "fail", t("absent: %s") % path)
         mode, uid = found
-        if mode != 0o600 or uid != os.getuid():
-            return Result(
-                "conf", "fail", t("mode %o, %o expected") % (mode, 0o600)
-            )
+        problem = report.private_file_problem(mode, uid)
+        if problem:
+            return Result("conf", "fail", problem)
         return Result("conf", "ok", f"{mode:o}")
     code, out = system.run(["sudo", "-n", "stat", "-c", "%a %U %G", path])
     if code:

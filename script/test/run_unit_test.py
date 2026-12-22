@@ -43,6 +43,10 @@ HERMÉTIQUE. Un test unitaire ne touche pas l'hôte :
    lanceur : ce qu'un test oublie d'y supprimer est compté, nommé au bilan
    pour un fichier qui a fini de lui-même, puis supprimé dans tous les cas.
    La suite n'échoue pas pour autant ;
+ - chaque fichier lit et écrit EL_LANG dans une copie d'env_var.sh
+   (EL_ENV_VAR_FILE, que todo_i18n suit) : un test qui change la langue de
+   TODO ne réécrit jamais le fichier du dépôt, suivi par git et lu par les
+   fichiers qui tournent en même temps ;
  - `--timeout` secondes par fichier : au-delà, le groupe entier du fichier
    est tué et le fichier marqué DÉLAI.
 
@@ -111,6 +115,16 @@ ECHECS = os.path.join(os.path.dirname(DURATIONS), "run_unit_test.failed")
 # L'enveloppe qui note chaque test, pour --slowest et --junit.
 UNIT_FILE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "unit_file.py"
+)
+
+# Le env_var.sh du dépôt, suivi par git : todo_i18n.set_lang y réécrit
+# EL_LANG. Chaque fichier en reçoit une copie (EL_ENV_VAR_FILE), que
+# todo_i18n lit et écrit à sa place.
+ENV_VAR_SH = os.path.join(
+    os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ),
+    "env_var.sh",
 )
 
 # Les commandes refusées et le code d'échec que leur appelant attend.
@@ -278,6 +292,21 @@ def doublures(travail):
         return poser_doublures(os.path.join(travail, "bin"))
 
 
+def copie_env_var(base):
+    """Le chemin `base`.env_var.sh, copie de ENV_VAR_SH quand il existe :
+    la langue que lit un test est celle du dépôt, et ce qu'il y écrit, même
+    par un chemin que le garde de test_todo_i18n ne voit pas
+    (TODO._change_language), reste dans la copie. Hors du TMPDIR du
+    fichier, où elle compterait pour un reste. Sans env_var.sh, le chemin
+    ne désigne rien et set_lang n'écrit nulle part."""
+    copie = base + ".env_var.sh"
+    try:
+        shutil.copyfile(ENV_VAR_SH, copie)
+    except OSError:
+        pass
+    return copie
+
+
 class Lanceur:
     """Exécute les fichiers et tient leur état à jour.
 
@@ -355,6 +384,7 @@ class Lanceur:
         # de s'accumuler dans /tmp jusqu'à en épuiser les inodes.
         tmp = base + ".tmp"
         os.makedirs(tmp, exist_ok=True)
+        env = dict(self.env, TMPDIR=tmp, EL_ENV_VAR_FILE=copie_env_var(base))
         f.debut = time.monotonic()
         f.etat = EN_COURS
         with open(f.log, "wb") as sortie:
@@ -363,7 +393,7 @@ class Lanceur:
                 stdin=subprocess.DEVNULL,
                 stdout=sortie,
                 stderr=subprocess.STDOUT,
-                env=dict(self.env, TMPDIR=tmp),
+                env=env,
                 start_new_session=True,
             )
             try:

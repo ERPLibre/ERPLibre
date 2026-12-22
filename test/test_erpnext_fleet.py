@@ -38,6 +38,41 @@ class Parc(Banc):
         )
 
 
+class LigneDeCommande(Parc):
+    """Les refus de main, avant toute commande."""
+
+    def lancer(self, *argv):
+        return self.sortie_de(
+            fleet.main, list(argv), root=str(self.racine), system=self.sys
+        )
+
+    def casser_registre(self):
+        registre = self.racine / "private" / "erpnext" / "instances.json"
+        registre.write_text("{pas du json")
+
+    def test_instance_inconnue(self):
+        code, sortie = self.lancer(
+            "remove", "--instance", "inconnue", "--confirm", "inconnue"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("inconnue", sortie)
+        self.assertEqual(self.sys.appels, [])
+        self.assertTrue(self.bench.exists())
+
+    def test_registre_illisible(self):
+        self.casser_registre()
+        for argv in (
+            ["list"],
+            ["remove", "--instance", "demo", "--confirm", "demo"],
+        ):
+            with self.subTest(argv=argv):
+                code, sortie = self.lancer(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("instances.json", sortie)
+        self.assertEqual(self.sys.appels, [])
+        self.assertTrue(self.bench.exists())
+
+
 class EnDeveloppement(Parc):
     def test_confirmation(self):
         code, _sortie = self.retirer("--confirm", "autre")

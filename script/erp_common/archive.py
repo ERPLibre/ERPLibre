@@ -140,10 +140,10 @@ def write(dest, name, stamp, plan, manifest, system, digest=False, check=None):
     empreinte} de chaque membre, que verify_digests relit. `check`, quand
     il est donné, reçoit le dossier de travail une fois les membres écrits
     et lève ArchiveError pour refuser l'archive : son message s'affiche et
-    rien n'est écrit. Les membres se préparent dans un dossier
-    .partial-* de `dest`, l'archive dans un .part en 0600, renommé par
-    os.replace : aucun chemin final ne désigne une archive incomplète. Le
-    dossier de travail et le .part partent dans tous les cas.
+    rien n'est écrit. Les membres se préparent dans un dossier .partial-*
+    de `dest`, l'archive dans un .part en 0600, renommé par os.replace :
+    aucun chemin final ne désigne une archive incomplète. Le dossier de
+    travail et le .part partent dans tous les cas.
 
     Ne vérifie pas `dest` : l'appelant refuse d'abord ce que exposed
     signale.
@@ -210,13 +210,23 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def verify_digests(work, manifest):
+def verify_digests(work, manifest, complete=False):
     """Lève ArchiveError quand `manifest` n'a pas de « sha256 », ou qu'un
     membre extrait dans `work` n'a pas l'empreinte qu'il y porte : une
-    archive tronquée ou altérée ne se restaure pas."""
+    archive tronquée ou altérée ne se restaure pas. `complete` exige en
+    plus une empreinte pour chaque fichier de `work` hors manifest.json :
+    un manifeste qui en omet un ne le laisse pas passer sans contrôle."""
     sums = manifest.get("sha256")
     if not isinstance(sums, dict) or not sums:
         raise ArchiveError(t("The archive has no checksums."))
+    if complete:
+        unsummed = sorted(
+            set(os.listdir(work)) - {"manifest.json"} - set(sums)
+        )
+        if unsummed:
+            raise ArchiveError(
+                t("The archive has no checksum for %s.") % ", ".join(unsummed)
+            )
     for member, expected in sorted(sums.items()):
         path = os.path.join(work, member)
         if os.path.basename(member) != member or not os.path.isfile(path):

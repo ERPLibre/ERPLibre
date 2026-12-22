@@ -162,10 +162,9 @@ def check_secrets(entry):
     if found is None:
         return Result("secrets", "fail", t("absent: %s") % path)
     mode, uid = found
-    if mode != 0o600 or uid != os.getuid():
-        return Result(
-            "secrets", "fail", t("mode %o, %o expected") % (mode, 0o600)
-        )
+    problem = report.private_file_problem(mode, uid)
+    if problem:
+        return Result("secrets", "fail", problem)
     return Result("secrets", "ok", f"secrets.env {mode:o}")
 
 
@@ -182,12 +181,9 @@ def check_site_config(entry, system):
         if found is None:
             return Result("site_config", "fail", t("absent: %s") % path)
         mode, uid = found
-        if mode != 0o600 or uid != os.getuid():
-            return Result(
-                "site_config",
-                "fail",
-                t("mode %o, %o expected") % (mode, 0o600),
-            )
+        problem = report.private_file_problem(mode, uid)
+        if problem:
+            return Result("site_config", "fail", problem)
         return Result("site_config", "ok", f"{mode:o}")
     code, out = system.run(["sudo", "-n", "stat", "-c", "%a %U", path])
     if code:

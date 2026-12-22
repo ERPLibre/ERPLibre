@@ -86,6 +86,56 @@ class TestLesCommandesRefusees(unittest.TestCase):
             self.assertIn("refusé", res.stderr)
 
 
+# Un fichier de tests qui change la langue de TODO comme le ferait
+# TODO._change_language : par todo_i18n, sans détourner ENV_VAR_FILE.
+LANGUE = """import os
+import unittest
+
+from script.todo import todo_i18n
+
+
+class TestLangue(unittest.TestCase):
+    def test_la_langue_change_dans_la_copie(self):
+        copie = os.environ["EL_ENV_VAR_FILE"]
+        self.assertEqual(todo_i18n.ENV_VAR_FILE, copie)
+        self.assertEqual(todo_i18n.get_lang(), "fr")
+        getattr(todo_i18n, "set_" + "lang")("en")
+        with open(copie, encoding="utf-8") as fh:
+            self.assertIn('EL_LANG="en"', fh.read())
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+
+
+class TestLaLangueDuDepot(unittest.TestCase):
+    def test_a_test_that_changes_the_language_leaves_env_var_sh(self):
+        """todo_i18n.set_lang réécrit env_var.sh, suivi par git : chaque
+        fichier en reçoit une copie, et la langue qu'un test y écrit, même
+        sans nommer set_lang, ne change pas le fichier du dépôt."""
+        with tempfile.TemporaryDirectory() as dossier:
+            depot = os.path.join(dossier, "env_var.sh")
+            with open(depot, "w", encoding="utf-8") as fh:
+                fh.write('EL_LANG="fr"\n')
+            chemin = os.path.join(dossier, "test_langue.py")
+            with open(chemin, "w", encoding="utf-8") as fh:
+                fh.write(LANGUE)
+            with mock.patch.object(r, "ENV_VAR_SH", depot):
+                lanceur = r.Lanceur([chemin], sys.executable, 1, 60, {})
+            self.addCleanup(lanceur.nettoyer)
+            with (
+                mock.patch.object(r, "ENV_VAR_SH", depot),
+                mock.patch.dict(lanceur.env, {"PYTHONPATH": RACINE}),
+            ):
+                lanceur.lancer()
+            with open(depot, encoding="utf-8") as fh:
+                apres = fh.read()
+            journal = r._lire(lanceur.fichiers[0].log)
+        self.assertEqual(lanceur.fichiers[0].etat, r.OK, journal)
+        self.assertEqual(apres, 'EL_LANG="fr"\n')
+
+
 class TestLeTempsEcoule(unittest.TestCase):
     """Le temps affiché par la vue Textual s'arrête à la fin de la passe."""
 

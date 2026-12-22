@@ -44,6 +44,7 @@ import sys
 import tarfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
@@ -59,7 +60,7 @@ from erpnext_ops_bench import (  # noqa: E402
 )
 
 from script.erp_common.steps import t  # noqa: E402
-from script.erpnext import backup, install_native  # noqa: E402
+from script.erpnext import backup, install_native, restore  # noqa: E402
 
 DATE = "20261222-081500"
 AVEC_SECRETS = "20261222-083000"
@@ -205,6 +206,86 @@ class Garde(Restaurer):
         self.assertIn("file", sortie)
         self.assertIsNone(self.appel_restore())
         self.assertTrue(self.sys.actif)
+
+
+class ExistenceDeLaBase(Restaurer):
+    """La réponse de mariadb sur l'existence de la base, avertissements de
+    la sortie d'erreur joints : un doute ne vaut jamais « absente »."""
+
+    BRUIT = "sudo: unable to resolve host hote-invente: Name not known\n"
+
+    def test_un_avertissement_apres_la_reponse_exige_force(self):
+        self.sys.bruit = self.BRUIT
+        code, sortie = self.restaurer()
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("--force", sortie)
+        self.assertIsNone(self.appel_restore())
+
+    def test_une_reponse_sans_marque_arrete_tout(self):
+        run = self.sys.run
+
+        def sans_marque(argv, env=None, stdin_path=None):
+            if any("SCHEMATA" in a for a in argv):
+                self.sys.appels.append(
+                    {"argv": list(argv), "env": {}, "stdin": None}
+                )
+                return 0, "1\n" + self.BRUIT
+            return run(argv, env=env, stdin_path=stdin_path)
+
+        self.sys.run = sans_marque
+        code, sortie = self.restaurer("--force")
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("erpnext_demo", sortie)
+        self.assertIn("unable to resolve host", sortie)
+        self.assertIsNone(self.appel_restore())
+        self.assertIsNone(self.sys.appel(bench_avec("backup")))
+        self.assertIsNone(self.sys.appel(lambda a: "stop" in a))
+        self.assertTrue(self.sys.actif)
+
+
+class CompteRacine(Restaurer):
+    """root_login et root_password quittent common_site_config.json même
+    quand la relecture d'après bench restore échoue."""
+
+    def test_une_relecture_qui_echoue_retire_quand_meme_le_compte(self):
+        lire = restore.Steps.read_conf
+        appels = []
+
+        def relecture_cassee(steps, path=None, label=None, **kw):
+            appels.append(path)
+            if steps.system.appel(bench_avec("restore")) and path is None:
+                raise restore.RestoreError("relecture inventée")
+            if label is None:
+                return lire(steps, path)
+            return lire(steps, path, label)
+
+        with mock.patch.object(restore.Steps, "read_conf", relecture_cassee):
+            code, sortie = self.restaurer("--force")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("relecture inventée", sortie)
+        self.assertEqual(self.sys.conf_pendant["root_password"], MDP_ADMIN_DB)
+        reste = json.loads(self.common_conf.read_text())
+        self.assertNotIn("root_password", reste)
+        self.assertNotIn("root_login", reste)
+        self.assertEqual(reste["default_site"], "demo.localhost")
+        self.assertEqual(self.common_conf.stat().st_mode & 0o777, 0o644)
+
+    def test_une_reecriture_refusee_nomme_les_cles_a_retirer(self):
+        ecrire = restore.Steps.write_conf
+        ecrits = []
+
+        def seconde_refusee(steps, conf, mode, *args, **kw):
+            ecrits.append(mode)
+            if len(ecrits) == 2:
+                raise OSError(13, "écriture inventée refusée")
+            return ecrire(steps, conf, mode, *args, **kw)
+
+        with mock.patch.object(restore.Steps, "write_conf", seconde_refusee):
+            code, sortie = self.restaurer("--force")
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("root_password", sortie)
+        self.assertIn(str(self.common_conf), sortie)
+        self.assertIn("écriture inventée refusée", sortie)
 
 
 class ArchiveForgee(Restaurer):
@@ -483,6 +564,22 @@ class EnProduction(Restaurer):
         self.assertEqual(argv[:3], ["sudo", "-u", "erpnext_demo"])
         base = argv[argv.index("restore") + 1]
         self.assertTrue(base.startswith(str(self.maison)))
+
+    def test_les_lectures_ne_comptent_pas_pour_des_etapes(self):
+        # La relecture de common_site_config.json avant l'arrêt ne change
+        # rien : le bilan ne la coche pas avant les étapes qui ont eu lieu.
+        code, sortie = self.restaurer("--force")
+        self.assertEqual(code, 0, sortie)
+        coches = [
+            ligne.strip()[2:]
+            for ligne in sortie.splitlines()
+            if ligne.strip().startswith("✓")
+        ]
+        self.assertEqual(coches[0], t("Archive staged"), coches)
+        self.assertLess(
+            coches.index(t("Services stopped")),
+            coches.index(t("Root account for restore")),
+        )
 
     def test_configuration_sous_sudo(self):
         self.restaurer("--force")

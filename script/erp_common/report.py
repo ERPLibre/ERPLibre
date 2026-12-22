@@ -10,6 +10,7 @@ seul fail suffit pour que le bilan échoue ; un warn se lit sans échouer.
 """
 
 import collections
+import os
 
 from script.erp_common.steps import t
 
@@ -42,6 +43,18 @@ def check_pin(entry, pin):
             "pin", "warn", t("at %s, pinned at %s: upgrade it") % shown
         )
     return Result("pin", "ok", shown[1])
+
+
+def private_file_problem(mode, uid):
+    """Ce qui ne va pas dans un fichier qui doit être 0600 au compte
+    courant, de mode `mode` et de propriétaire `uid` ; None quand rien.
+    Le mode d'abord, puis le propriétaire, chacun nommé à part : un 0600
+    d'un autre compte ne s'annonce pas « mode 600, 600 attendu »."""
+    if mode != 0o600:
+        return t("mode %o, %o expected") % (mode, 0o600)
+    if uid != os.getuid():
+        return t("owner uid %d, %d expected") % (uid, os.getuid())
+    return None
 
 
 def line(result, labels):

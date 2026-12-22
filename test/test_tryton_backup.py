@@ -95,6 +95,8 @@ class TestContenu(Sauver):
         )
         self.assertNotIn(MDP_BASE, " ".join(vidage["argv"]))
         self.assertEqual(vidage["env"], {"PGPASSWORD": MDP_BASE})
+        # libpq ne demande jamais le mot de passe sur /dev/tty.
+        self.assertIn("--no-password", vidage["argv"])
 
     def test_without_secrets_the_conf_loses_its_password(self):
         self.sauver()
@@ -145,6 +147,25 @@ class TestRefus(Sauver):
         self.assertEqual(code, 1)
         self.assertEqual(self.sys.appels, [])
         self.assertFalse(self.sauvegardes().exists())
+
+    def test_a_secrets_file_without_db_password_is_refused(self):
+        # Sans mot de passe, pg_dump le demanderait sur /dev/tty dans une
+        # session interactive : rien ne se lance.
+        secrets = self.etat / "secrets.env"
+        secrets.write_text("ADMIN_PASSWORD=AdminInvente4z\n")
+        code, sortie = self.sauver()
+        self.assertEqual(code, 1)
+        self.assertIn("DB_PASSWORD", sortie)
+        self.assertIn(str(secrets), sortie)
+        self.assertEqual(self.sys.appels, [])
+        self.assertEqual(list(self.sauvegardes().glob("*")), [])
+
+    def test_a_missing_secrets_file_is_refused(self):
+        (self.etat / "secrets.env").unlink()
+        code, sortie = self.sauver()
+        self.assertEqual(code, 1)
+        self.assertIn("DB_PASSWORD", sortie)
+        self.assertEqual(self.sys.appels, [])
 
     def test_an_unknown_instance_is_refused(self):
         code, _s = self.sortie_de(

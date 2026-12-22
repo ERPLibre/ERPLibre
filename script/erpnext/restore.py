@@ -98,7 +98,7 @@ def read_archive(path, work):
         "Not an ERPNext backup: %s",
         optional=OPTIONAL,
     )
-    common_archive.verify_digests(work, manifest)
+    common_archive.verify_digests(work, manifest, complete=True)
     backup.check_files(work)
     for member, _folder in backup.FILE_TARS:
         common_archive.check_tar(os.path.join(work, member))
@@ -212,6 +212,15 @@ class Steps:
         self.done.append(label)
         return out
 
+    def output(self, label, argv):
+        """La sortie de `argv`, une lecture qui ne change rien : à la
+        différence de run, rien ne s'ajoute aux étapes faites. Lève
+        RestoreError, `label` en tête, sur un code non nul."""
+        code, out = self.system.run(argv)
+        if code:
+            raise RestoreError(f"{t(label)} — {out.strip()[-500:]}")
+        return out
+
     def stage_inputs(self):
         """En production, les fichiers que lit bench restore vont dans un
         dossier 0700 du compte de l'instance : il ne traverse pas le
@@ -276,9 +285,12 @@ class Steps:
             except OSError as e:
                 raise RestoreError(f"{path} — {e}") from e
         else:
-            text = self.run(label, ["sudo", "cat", path])
-            stat = self.run(label, ["sudo", "stat", "-c", "%a", path])
-            mode = int(stat.strip(), 8)
+            text = self.output(label, ["sudo", "cat", path])
+            stat = self.output(label, ["sudo", "stat", "-c", "%a", path])
+            try:
+                mode = int(stat.strip(), 8)
+            except ValueError as e:
+                raise RestoreError(f"{path} — {e}") from e
         try:
             data = json.loads(text)
         except ValueError as e:
@@ -316,7 +328,11 @@ class Steps:
         d'administration MariaDB de l'instance et son mot de passe, que
         bench restore lit faute d'options (get_root_connection) ; le
         fichier passe à 0600 pendant ce temps, puis perd ces clés et
-        reprend son mode, même quand le bloc lève."""
+        reprend son mode, même quand le bloc lève. Un fichier qui ne se
+        relit pas ensuite reprend le contenu lu avant le bloc, gardé en
+        mémoire : le mot de passe d'administration n'y reste pas parce que
+        la relecture a échoué. Une réécriture refusée lève RestoreError,
+        qui nomme le fichier et les clés à retirer à la main."""
         password = self.ctx.secrets.get("DB_ROOT_PASSWORD")
         if not password:
             raise RestoreError(t("secrets.env holds no DB_ROOT_PASSWORD."))
@@ -334,8 +350,28 @@ class Steps:
         try:
             yield
         finally:
-            current, _mode = self.read_conf()
-            self.write_conf(lib_erpnext.without_temp_conf(current), mode)
+            path = self.ctx.common_conf
+            try:
+                current, _mode = self.read_conf()
+            except RestoreError as e:
+                print(
+                    t(
+                        "%s does not read back (%s): the content read"
+                        " before the restore is written back."
+                    )
+                    % (path, e)
+                )
+                current = conf
+            try:
+                self.write_conf(lib_erpnext.without_temp_conf(current), mode)
+            except (RestoreError, OSError) as e:
+                raise RestoreError(
+                    t(
+                        "root_login and root_password stay in %s: remove"
+                        " them by hand. %s"
+                    )
+                    % (path, e)
+                ) from e
 
     def bench_restore(self, manifest):
         """bench restore de la base et des deux archives de fichiers, plus

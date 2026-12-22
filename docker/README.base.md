@@ -358,9 +358,11 @@ not change what runs:
   `v5.0.0+f16`) with its `mariadb`, `mariadb-secrets`, `redis` and `noproxy`
   overrides: configurator, backend, frontend, websocket, queue-short,
   queue-long and scheduler, plus the `create-site` service of its `pwd.yml`,
-  which creates the site once, on the first start. The image holds frappe and
-  erpnext only: the optional apps (hrms, crm, payments) need an image built
-  with frappe_docker.
+  which creates the site once, on the first start. A site whose creation was
+  interrupted (`docker stop` or `down` during the first `up`) is not taken
+  for a finished one: `create-site` fails and names it, to be removed before
+  starting again. The image holds frappe and erpnext only: the optional apps
+  (hrms, crm, payments) need an image built with frappe_docker.
 
 Passwords are never written in these files. Each one comes from a `.env` file
 that git ignores, generated from its template:
@@ -392,9 +394,12 @@ empreinte (`dépôt:étiquette@sha256:…`) : une image reconstruite sous la mê
   `v5.0.0+f16`) avec ses surcharges `mariadb`, `mariadb-secrets`, `redis` et
   `noproxy` : configurator, backend, frontend, websocket, queue-short,
   queue-long et scheduler, plus le service `create-site` de son `pwd.yml`,
-  qui crée le site une fois, au premier démarrage. L'image ne porte que
-  frappe et erpnext : les applications optionnelles (hrms, crm, payments)
-  demandent une image construite avec frappe_docker.
+  qui crée le site une fois, au premier démarrage. Un site dont la création
+  a été interrompue (`docker stop` ou `down` pendant le premier `up`) ne
+  passe pas pour un site fini : `create-site` échoue et le nomme, à retirer
+  avant de relancer. L'image ne porte que frappe et erpnext : les
+  applications optionnelles (hrms, crm, payments) demandent une image
+  construite avec frappe_docker.
 
 Aucun mot de passe n'est écrit dans ces fichiers. Chacun vient d'un fichier
 `.env` que git ignore, généré depuis son modèle :
@@ -422,9 +427,9 @@ read it through their `*_FILE` variables, trytond-admin through
 `TRYTONPASSFILE`, and `bench new-site` from `common_site_config.json`, which
 holds it for the command only: `create-site` removes it at the end, on failure
 and on `docker stop` too, and a `create-site` killed by SIGKILL leaves it
-there until its next start, which removes it first. No password is in a container's
-configuration, which `docker inspect` shows, nor on a command line that the
-host's `ps` shows. Inside, the images' entrypoints export them into their
+there until its next start, which removes it first. No password is in a
+container's configuration, which `docker inspect` shows, nor on a command line
+that the host's `ps` shows. Inside, the images' entrypoints export them into their
 processes' environment, which anyone with `docker exec` can read.
 
 Tryton answers on `http://127.0.0.1:8000/` (user `admin`), ERPNext on
@@ -448,9 +453,9 @@ et MariaDB le lisent par leurs variables `*_FILE`, trytond-admin par
 `TRYTONPASSFILE`, et `bench new-site` dans `common_site_config.json`, qui ne
 le porte que le temps de la commande : `create-site` l'en retire à la fin, sur
 échec et sur `docker stop` aussi, et un `create-site` tué par SIGKILL l'y
-laisse jusqu'à son démarrage suivant, qui l'ôte d'abord. Aucun mot de passe n'est dans la
-configuration d'un conteneur, que montre `docker inspect`, ni sur une ligne
-de commande que le `ps` de l'hôte montre. À l'intérieur, les entrées des
+laisse jusqu'à son démarrage suivant, qui l'ôte d'abord. Aucun mot de passe
+n'est dans la configuration d'un conteneur, que montre `docker inspect`, ni
+sur une ligne de commande que le `ps` de l'hôte montre. À l'intérieur, les entrées des
 images les exportent dans l'environnement de leurs processus, que lit
 quiconque a `docker exec`.
 

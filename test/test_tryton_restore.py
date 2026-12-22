@@ -165,6 +165,52 @@ class TestRestauration(Restaurer):
         )
 
 
+class TestExistenceDeLaBase(Restaurer):
+    """La réponse de psql sur l'existence de la base, avertissements de la
+    sortie d'erreur joints : un doute ne vaut jamais « absente »."""
+
+    BRUIT = "sudo: unable to resolve host hote-invente: Name not known\n"
+
+    def test_a_warning_after_the_answer_still_needs_force(self):
+        self.sys.bruit = self.BRUIT
+        code, sortie = self.restaurer("--confirm", "demo")
+        self.assertEqual(code, 2, sortie)
+        self.assertIn("--force", sortie)
+        self.rien_d_arrete()
+
+    def test_an_answer_without_the_mark_stops_before_anything(self):
+        self.sys.run = self.sans_marque(self.sys.run)
+        code, sortie = self.restaurer("--confirm", "demo", "--force")
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("tryton_demo", sortie)
+        self.assertIn("unable to resolve host", sortie)
+        self.rien_d_arrete()
+        self.assertEqual(
+            [p.name for p in self.sauvegardes().glob("*pre-restore*")], []
+        )
+
+    def sans_marque(self, run):
+        """Un psql qui répond sans la ligne marquée : l'ancienne requête,
+        ou une sortie que rien ne permet de lire."""
+
+        def faux(argv, env=None, stdin_path=None):
+            if any("pg_database" in a for a in argv):
+                self.sys.appels.append(
+                    {"argv": list(argv), "env": {}, "stdin": None}
+                )
+                return 0, "1\n" + self.BRUIT
+            return run(argv, env=env, stdin_path=stdin_path)
+
+        return faux
+
+    def test_the_query_never_prompts_for_a_password(self):
+        self.restaurer("--confirm", "demo", "--force")
+        requete = self.sys.appel(lambda a: any("pg_database" in x for x in a))
+        self.assertIn("--no-password", requete["argv"])
+        charge = self.sys.appel(lambda a: "pg_restore" in a)
+        self.assertIn("--no-password", charge["argv"])
+
+
 class TestAutreInstance(Restaurer):
     def test_the_filestore_takes_the_target_database_name(self):
         cible = dict(self.entree, db_name="tryton_copie")
@@ -186,6 +232,16 @@ class TestRefus(Restaurer):
             membres["db.dump"] = b"PGDMP-tronque"
 
         self.reecrire(abimer)
+        code, sortie = self.restaurer("--confirm", "demo", "--force")
+        self.assertEqual(code, 1)
+        self.assertIn("db.dump", sortie)
+        self.rien_d_arrete()
+
+    def test_a_member_without_checksum_is_refused(self):
+        with tarfile.open(self.archive) as tar:
+            sommes = json.load(tar.extractfile("manifest.json"))["sha256"]
+        del sommes["db.dump"]
+        self.manifeste(sha256=sommes)
         code, sortie = self.restaurer("--confirm", "demo", "--force")
         self.assertEqual(code, 1)
         self.assertIn("db.dump", sortie)

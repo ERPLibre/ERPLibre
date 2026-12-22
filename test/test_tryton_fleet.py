@@ -58,6 +58,38 @@ class Retirer(Banc):
         )
 
 
+class TestLigneDeCommande(Retirer):
+    """Les refus de main, avant toute commande."""
+
+    def lancer(self, *argv):
+        return self.sortie_de(
+            fleet.main, list(argv), root=str(self.racine), system=self.sys
+        )
+
+    def test_an_unknown_instance_is_refused(self):
+        code, sortie = self.lancer(
+            "remove", "--instance", "inconnue", "--confirm", "inconnue"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("inconnue", sortie)
+        self.assertEqual(self.sys.appels, [])
+        self.assertTrue(self.unite.exists())
+
+    def test_an_unreadable_registry_is_refused(self):
+        registre = self.racine / "private" / "tryton" / "instances.json"
+        registre.write_text("{pas du json")
+        for argv in (
+            ["list"],
+            ["remove", "--instance", "demo", "--confirm", "demo"],
+        ):
+            with self.subTest(argv=argv):
+                code, sortie = self.lancer(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("instances.json", sortie)
+        self.assertEqual(self.sys.appels, [])
+        self.assertTrue(self.unite.exists())
+
+
 class TestConfirmation(Retirer):
     def test_without_the_name_nothing_goes(self):
         code, _s = self.retirer("--confirm", "autre")

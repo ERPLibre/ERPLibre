@@ -5,7 +5,9 @@
 import os
 import re
 
-ENV_VAR_FILE = "./env_var.sh"
+# Le fichier où vit EL_LANG : EL_ENV_VAR_FILE quand il est donné, que le
+# lanceur des tests unitaires pointe sur une copie, sinon ./env_var.sh.
+ENV_VAR_FILE = os.environ.get("EL_ENV_VAR_FILE") or "./env_var.sh"
 
 _current_lang = None
 
@@ -28459,6 +28461,34 @@ TRANSLATIONS = {
     "PostgreSQL does not answer: %s": {
         "fr": "PostgreSQL ne répond pas : %s",
         "en": "PostgreSQL does not answer: %s",
+    },
+    "%s holds no DB_PASSWORD: the database cannot be read.": {
+        "fr": "%s ne porte pas DB_PASSWORD : la base ne se lit pas.",
+        "en": "%s holds no DB_PASSWORD: the database cannot be read.",
+    },
+    "No readable answer on whether the database %s exists: %s": {
+        "fr": "Aucune réponse lisible sur l'existence de la base %s : %s",
+        "en": "No readable answer on whether the database %s exists: %s",
+    },
+    "trytond answers %s, the kept state has %s.": {
+        "fr": "trytond répond %s, l'état gardé porte %s.",
+        "en": "trytond answers %s, the kept state has %s.",
+    },
+    "%s does not read back (%s): the content read before the restore is written back.": {
+        "fr": "%s ne se relit pas (%s) : le contenu lu avant la restauration y est réécrit.",
+        "en": "%s does not read back (%s): the content read before the restore is written back.",
+    },
+    "root_login and root_password stay in %s: remove them by hand. %s": {
+        "fr": "root_login et root_password restent dans %s : retirez-les à la main. %s",
+        "en": "root_login and root_password stay in %s: remove them by hand. %s",
+    },
+    "owner uid %d, %d expected": {
+        "fr": "propriétaire uid %d, %d attendu",
+        "en": "owner uid %d, %d expected",
+    },
+    "The archive has no checksum for %s.": {
+        "fr": "L'archive ne porte pas d'empreinte pour %s.",
+        "en": "The archive has no checksum for %s.",
     },
     "Secrets": {
         "fr": "Secrets",

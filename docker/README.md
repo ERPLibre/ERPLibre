@@ -193,9 +193,11 @@ not change what runs:
   `v5.0.0+f16`) with its `mariadb`, `mariadb-secrets`, `redis` and `noproxy`
   overrides: configurator, backend, frontend, websocket, queue-short,
   queue-long and scheduler, plus the `create-site` service of its `pwd.yml`,
-  which creates the site once, on the first start. The image holds frappe and
-  erpnext only: the optional apps (hrms, crm, payments) need an image built
-  with frappe_docker.
+  which creates the site once, on the first start. A site whose creation was
+  interrupted (`docker stop` or `down` during the first `up`) is not taken
+  for a finished one: `create-site` fails and names it, to be removed before
+  starting again. The image holds frappe and erpnext only: the optional apps
+  (hrms, crm, payments) need an image built with frappe_docker.
 
 Passwords are never written in these files. Each one comes from a `.env` file
 that git ignores, generated from its template:
@@ -221,9 +223,9 @@ read it through their `*_FILE` variables, trytond-admin through
 `TRYTONPASSFILE`, and `bench new-site` from `common_site_config.json`, which
 holds it for the command only: `create-site` removes it at the end, on failure
 and on `docker stop` too, and a `create-site` killed by SIGKILL leaves it
-there until its next start, which removes it first. No password is in a container's
-configuration, which `docker inspect` shows, nor on a command line that the
-host's `ps` shows. Inside, the images' entrypoints export them into their
+there until its next start, which removes it first. No password is in a
+container's configuration, which `docker inspect` shows, nor on a command line
+that the host's `ps` shows. Inside, the images' entrypoints export them into their
 processes' environment, which anyone with `docker exec` can read.
 
 Tryton answers on `http://127.0.0.1:8000/` (user `admin`), ERPNext on

@@ -395,7 +395,11 @@ sauvegarde), `bench migrate`, le mot de passe d'Administrator de
 compte d'administration MariaDB de l'instance et son mot de passe
 parviennent à `bench restore` par `common_site_config.json` le temps de la
 commande, jamais par une ligne de commande ; ce fichier se lit avant tout
-arrêt, et illisible, il arrête la restauration sans rien toucher. Toute
+arrêt, et illisible, il arrête la restauration sans rien toucher. Les deux
+clés en sortent ensuite même quand il ne se relit pas : le contenu lu avant
+la commande y est réécrit. Une réponse de MariaDB qui ne dit pas si la base
+existe arrête la restauration au lieu de passer pour une base absente, qui
+sauterait `--force` et la sauvegarde de sûreté. Toute
 erreur, prévue ou non, relance les services arrêtés et nomme la sauvegarde
 de sûreté. La cible garde son propre `site_config.json`, ses secrets et
 son code. Frappe chiffre les champs Password (comptes de courriel, clés
@@ -436,7 +440,10 @@ chaque application optionnelle la plus récente, jamais plus ancienne que
 l'épinglage, dont `[tool.bench.frappe-dependencies]` admet le frappe et
 l'erpnext retenus. Les dépôts git et les archives yarn que l'installation
 récupère se relisent dans les manifestes à ces étiquettes. Sans `--apply`,
-il affiche le diff et n'écrit rien (code de sortie 3).
+il affiche le diff et n'écrit rien (code de sortie 3). frappe n'est jamais
+retenu pour les autres applications : tant qu'aucune version d'erpnext ou
+d'une application optionnelle n'admet sa dernière étiquette, `update` sort
+en 1, comme `upgrade --refresh-pin`, jusqu'à ce qu'elles rattrapent.
 
 **Bilan, intégrité.** `doctor.py` rend ok, warn ou fail par vérification
 et sort en 1 au moindre fail ; il ne demande jamais de mot de passe

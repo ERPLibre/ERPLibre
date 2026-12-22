@@ -33,8 +33,11 @@ ordinaires les plus récentes de l'instance ; les sauvegardes de sûreté
 
 La base se vide avec le compte de l'instance, par TCP sur 127.0.0.1 et le
 mot de passe de secrets.env passé par l'environnement, jamais sur argv,
-dans les deux modes. En production, le dossier de données et trytond.conf
-ne se lisent que sous sudo.
+dans les deux modes. Sans DB_PASSWORD dans secrets.env, la sauvegarde est
+refusée avant toute commande, et aucun client PostgreSQL ne demande de mot
+de passe (--no-password) : il échoue au lieu d'attendre une saisie. En
+production, le dossier de données et trytond.conf ne se lisent que sous
+sudo.
 
 L'écriture atomique, le refus d'un dossier commitable, le classement et la
 rétention des archives viennent de script/erp_common/archive ; ce module
@@ -105,18 +108,32 @@ def data_dir(entry):
     return entry.get("data") or os.path.join(entry["state_dir"], "data")
 
 
+def db_password(entry):
+    """DB_PASSWORD de secrets.env de l'instance, None quand le fichier est
+    absent ou ne le porte pas."""
+    return read_secrets(secrets_path(entry)).get("DB_PASSWORD") or None
+
+
+def missing_password(entry):
+    """Le message qui dit que secrets.env ne porte pas DB_PASSWORD."""
+    return t("%s holds no DB_PASSWORD: the database cannot be read.") % (
+        secrets_path(entry) or "secrets.env"
+    )
+
+
 def db_env(entry):
     """L'environnement de psql, pg_dump et pg_restore sous le compte de
     l'instance : le mot de passe de secrets.env, jamais sur argv."""
-    return {
-        "PGPASSWORD": read_secrets(secrets_path(entry)).get("DB_PASSWORD", "")
-    }
+    return {"PGPASSWORD": db_password(entry) or ""}
 
 
 def db_argv(tool, entry):
     """argv de `tool` (psql, pg_dump) sous le compte de l'instance, par TCP
-    sur 127.0.0.1 : la voie et le compte de trytond.conf."""
-    return [tool, "-h", "127.0.0.1", "-U", entry["db_name"]]
+    sur 127.0.0.1 : la voie et le compte de trytond.conf. --no-password
+    interdit à libpq de demander le mot de passe sur /dev/tty : un mot de
+    passe absent ou refusé échoue aussitôt, au lieu d'attendre une saisie
+    dans une session interactive."""
+    return [tool, "-h", "127.0.0.1", "-U", entry["db_name"], "--no-password"]
 
 
 def _tar(directory, sudo):
@@ -186,7 +203,8 @@ def manifest_of(name, entry, stamp, with_secrets):
 
 def create(name, entry, system, dest, stamp, with_secrets=False):
     """Écrit l'archive de `name` dans `dest` ; rend son chemin, ou None.
-    Un `dest` que git pourrait commiter est refusé avant toute écriture."""
+    Un `dest` que git pourrait commiter est refusé avant toute écriture,
+    comme une instance dont secrets.env ne porte pas DB_PASSWORD."""
     refused = exposed(dest, name, stamp)
     if refused:
         print(
@@ -204,6 +222,9 @@ def create(name, entry, system, dest, stamp, with_secrets=False):
             )
             % os.path.join(BACKUPS, name)
         )
+        return None
+    if not db_password(entry):
+        print(missing_password(entry))
         return None
     return common_archive.write(
         dest,

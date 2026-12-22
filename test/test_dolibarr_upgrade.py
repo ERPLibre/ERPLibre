@@ -18,6 +18,7 @@ d'une montée réelle 23.0.4 → 24.0.1 (natif et conteneur). Ce qui se garde :
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -185,7 +186,12 @@ class TestDecision(Banc):
         with mock.patch.object(upgrade.backup, "create", lambda *a, **k: None):
             code, _s, _r = self.monter()
         self.assertEqual(code, 1)
-        self.assertFalse([c for c in self.cmds() if "php" in c])
+        # Le mot php, programme lancé seul ou par « sh -c » : un nom de
+        # dossier temporaire qui contient « php » ne compte pas.
+        php = re.compile(r"(?:^|\s)php(?:\s|$)")
+        self.assertFalse(
+            [a for a in self.sys.appels if any(php.search(x) for x in a)]
+        )
 
 
 class TestNatifDev(Banc):

@@ -708,7 +708,11 @@ started and ping awaited. The instance's MariaDB admin account and its
 password reach `bench restore` through `common_site_config.json` for the
 duration of the command, never through a command line; that file is read
 before anything stops, and an unreadable one stops the restore untouched.
-Any error, expected or not, restarts the stopped services and names the
+Both keys leave it afterwards even when it does not read back: the content
+read before the command is written back. An answer of MariaDB that does not
+say whether the database exists stops the restore instead of passing for an
+absent database, which would skip `--force` and the safety backup. Any
+error, expected or not, restarts the stopped services and names the
 safety backup. The target keeps its own `site_config.json`, secrets and
 code. Frappe encrypts Password fields (email accounts, API keys,
 integrations) in the `__Auth` table with the `encryption_key` of
@@ -747,7 +751,10 @@ the latest tag, never older than the pin, whose
 `[tool.bench.frappe-dependencies]` accepts the chosen frappe and erpnext.
 The git repositories and yarn archives the install fetches are read again
 from the manifests at those tags. Without `--apply` it prints the diff and
-writes nothing (exit code 3).
+writes nothing (exit code 3). frappe is never held back for the other
+apps: while no release of erpnext or of an optional app accepts its latest
+tag yet, `update` exits 1, and so does `upgrade --refresh-pin`, until they
+catch up.
 
 **Doctor, integrity.** `doctor.py` reports ok, warn or fail per check and
 exits 1 on any fail; it never asks for a password (`sudo -n` for the
@@ -820,7 +827,11 @@ sauvegarde), `bench migrate`, le mot de passe d'Administrator de
 compte d'administration MariaDB de l'instance et son mot de passe
 parviennent à `bench restore` par `common_site_config.json` le temps de la
 commande, jamais par une ligne de commande ; ce fichier se lit avant tout
-arrêt, et illisible, il arrête la restauration sans rien toucher. Toute
+arrêt, et illisible, il arrête la restauration sans rien toucher. Les deux
+clés en sortent ensuite même quand il ne se relit pas : le contenu lu avant
+la commande y est réécrit. Une réponse de MariaDB qui ne dit pas si la base
+existe arrête la restauration au lieu de passer pour une base absente, qui
+sauterait `--force` et la sauvegarde de sûreté. Toute
 erreur, prévue ou non, relance les services arrêtés et nomme la sauvegarde
 de sûreté. La cible garde son propre `site_config.json`, ses secrets et
 son code. Frappe chiffre les champs Password (comptes de courriel, clés
@@ -861,7 +872,10 @@ chaque application optionnelle la plus récente, jamais plus ancienne que
 l'épinglage, dont `[tool.bench.frappe-dependencies]` admet le frappe et
 l'erpnext retenus. Les dépôts git et les archives yarn que l'installation
 récupère se relisent dans les manifestes à ces étiquettes. Sans `--apply`,
-il affiche le diff et n'écrit rien (code de sortie 3).
+il affiche le diff et n'écrit rien (code de sortie 3). frappe n'est jamais
+retenu pour les autres applications : tant qu'aucune version d'erpnext ou
+d'une application optionnelle n'admet sa dernière étiquette, `update` sort
+en 1, comme `upgrade --refresh-pin`, jusqu'à ce qu'elles rattrapent.
 
 **Bilan, intégrité.** `doctor.py` rend ok, warn ou fail par vérification
 et sort en 1 au moindre fail ; il ne demande jamais de mot de passe

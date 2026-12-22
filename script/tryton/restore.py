@@ -10,7 +10,9 @@
 Rien ne s'écrase sans --confirm égal au nom de l'instance, et une base qui
 existe déjà ne se remplace qu'avec --force, après une sauvegarde de sûreté
 de l'état courant (pre-restore-<date>) : si elle échoue, rien n'est
-touché ; si la restauration échoue ensuite, le message la nomme.
+touché ; si la restauration échoue ensuite, le message la nomme. Seule la
+base est protégée ainsi : quand elle est absente, le dossier de données
+est vidé sans copie, avec ce qu'une base supprimée y aurait laissé.
 
 L'archive se vérifie avant toute écriture : ses membres, l'empreinte
 sha256 de chacun (manifeste), et un membre de data.tar qui sortirait de
@@ -30,7 +32,13 @@ de la base cible quand l'archive vient d'une autre instance. trytond-admin
 d'administrateur de secrets.env de la cible : celui que les outils
 affichent. Les services repartent, et la page de sao doit répondre. Toute
 erreur, prévue ou non, relance les services arrêtés et nomme la sauvegarde
-de sûreté.
+de sûreté ; le retour arrière d'une montée les laisse arrêtés
+(restart_on_error).
+
+L'existence de la base se lit sur une ligne marquée de la réponse de psql
+(erp_common.db.exists_answer) : une réponse qui ne la porte pas arrête la
+restauration, au lieu de passer pour une base absente qui sauterait
+--force et la sauvegarde de sûreté.
 """
 
 import os
@@ -41,7 +49,7 @@ import tempfile
 import time
 
 from script.erp_common import archive as common_archive
-from script.erp_common.db import psql
+from script.erp_common.db import EXISTS_MARK, exists_answer, psql
 from script.erp_common.native import version_tuple
 from script.erp_common.steps import read_secrets
 from script.tryton import backup, lib_tryton, run
@@ -73,7 +81,7 @@ def read_archive(path, work):
         "Not a Tryton backup: %s",
         optional=OPTIONAL,
     )
-    common_archive.verify_digests(work, manifest)
+    common_archive.verify_digests(work, manifest, complete=True)
     return manifest
 
 
@@ -115,15 +123,31 @@ def check_compatible(manifest, entry):
 
 def database_exists(system, db):
     """Vrai si la base `db` existe, vu par le compte postgres ; lève
-    RestoreError quand PostgreSQL ne répond pas."""
+    RestoreError quand PostgreSQL ne répond pas, ou que sa réponse ne se
+    lit pas (common_db.exists_answer). Un doute ne vaut jamais « absente » :
+    il sauterait --force et la sauvegarde de sûreté, puis dropdb remplacerait
+    une base vivante."""
     code, out = system.run(
-        psql(["-Atc", f"SELECT 1 FROM pg_database WHERE datname = '{db}'"])
+        psql(
+            [
+                "--no-password",
+                "-Atc",
+                f"SELECT '{EXISTS_MARK}' || count(*) FROM pg_database"
+                f" WHERE datname = '{db}'",
+            ]
+        )
     )
     if code:
         raise RestoreError(
             t("PostgreSQL does not answer: %s") % out.strip()[-300:]
         )
-    return out.strip() == "1"
+    answer = exists_answer(out)
+    if answer is None:
+        raise RestoreError(
+            t("No readable answer on whether the database %s exists: %s")
+            % (db, out.strip()[-300:])
+        )
+    return answer
 
 
 def _write_private(path, text):
@@ -202,6 +226,7 @@ class Steps:
             pg
             + [
                 "pg_restore",
+                "--no-password",
                 "--single-transaction",
                 "--no-owner",
                 "--no-privileges",
@@ -301,10 +326,22 @@ class Steps:
 
 
 def restore(
-    name, entry, archive, confirm, system, root, stamp, force=False, sleep=None
+    name,
+    entry,
+    archive,
+    confirm,
+    system,
+    root,
+    stamp,
+    force=False,
+    sleep=None,
+    restart_on_error=True,
 ):
     """Restaure `archive` sur `name` ; 0, 1 (échec) ou 2 (non confirmé,
-    ou base existante sans `force`)."""
+    ou base existante sans `force`). `restart_on_error` faux laisse les
+    services arrêtés sur un échec, même ceux qu'une relance a démarrés
+    sans que sao réponde : le retour arrière d'une montée ne relance pas
+    l'ancien code sur une base que le nouveau a migrée."""
     if confirm != name:
         print(
             t("Restoring overwrites %s: retype its name with --confirm.")
@@ -362,7 +399,9 @@ def restore(
             e if isinstance(e, RestoreError) else f"{type(e).__name__}: {e}"
         )
         print(t("Restore stopped: %s") % reason)
-        if stopped:
+        if not restart_on_error:
+            system.call(inst.systemctl("stop"))
+        elif stopped:
             system.call(inst.systemctl("start"))
         if safety:
             print(t("The state before the restore is in %s.") % safety)

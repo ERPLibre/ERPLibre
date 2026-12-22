@@ -16,9 +16,11 @@ Ce qui se garde :
 """
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
@@ -134,7 +136,60 @@ class TestSaine(Bilan):
         self.assertNotIn(MDP_BASE, " ".join(base["argv"]))
 
 
+class TestLigneDeCommande(Bilan):
+    """Les refus de main, avant toute commande."""
+
+    def lancer(self, *argv):
+        return self.sortie_de(
+            doctor.main,
+            list(argv),
+            root=str(self.racine),
+            system=self.sys,
+            tools=str(self.outils),
+        )
+
+    def test_an_unknown_instance_is_refused(self):
+        code, sortie = self.lancer("--instance", "inconnue")
+        self.assertEqual(code, 2)
+        self.assertIn("inconnue", sortie)
+        self.assertEqual(self.sys.appels, [])
+
+    def test_an_unreadable_registry_is_refused(self):
+        registre = self.racine / "private" / "tryton" / "instances.json"
+        registre.write_text("{pas du json")
+        for argv in (["--instance", "demo"], ["--all"]):
+            with self.subTest(argv=argv):
+                code, sortie = self.lancer(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("instances.json", sortie)
+        self.assertEqual(self.sys.appels, [])
+
+
 class TestEchecs(Bilan):
+    def test_a_secrets_file_without_db_password_fails_without_psql(self):
+        (self.etat / "secrets.env").write_text("ADMIN_PASSWORD=x\n")
+        r = self.resultats()["database"]
+        self.assertEqual(r.level, "fail")
+        self.assertIn("DB_PASSWORD", r.detail)
+        self.assertIsNone(self.sys.premier(lambda a: a[0] == "psql"))
+
+    def test_psql_never_prompts_for_a_password(self):
+        self.bilan()
+        base = self.sys.appel(lambda a: "ir_configuration" in " ".join(a))
+        self.assertIn("--no-password", base["argv"])
+
+    def test_a_file_of_another_owner_names_the_owner(self):
+        uid = os.getuid()
+        with mock.patch.object(
+            doctor.report.os, "getuid", return_value=uid + 1
+        ):
+            r = self.resultats()
+        for cle in ("secrets", "conf"):
+            with self.subTest(cle=cle):
+                self.assertEqual(r[cle].level, "fail")
+                self.assertIn(f"{uid}, {uid + 1}", r[cle].detail)
+                self.assertNotIn("600", r[cle].detail)
+
     def test_a_stopped_service_fails(self):
         self.sys.actif = False
         self.bilan()

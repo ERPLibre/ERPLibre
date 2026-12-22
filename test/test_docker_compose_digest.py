@@ -100,7 +100,16 @@ class TestRewrite(unittest.TestCase):
             compose_digest.parse_tags(["exemple/app=2.0"]),
             {"exemple/app": "2.0"},
         )
-        for faux in ("exemple/app", "=2.0", "exemple/app=", "a=b@sha256:1"):
+        for faux in (
+            "exemple/app",
+            "=2.0",
+            "exemple/app=",
+            "a=b@sha256:1",
+            "a=2.0/../../autre",
+            "a=2.0?page=1",
+            "a=.2.0",
+            "a=" + "x" * 129,
+        ):
             with self.subTest(valeur=faux):
                 with self.assertRaises(ValueError):
                     compose_digest.parse_tags([faux])

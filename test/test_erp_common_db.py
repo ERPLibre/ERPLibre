@@ -213,5 +213,37 @@ class TestPostgresql(unittest.TestCase):
                 )
 
 
+class TestReponseDExistence(unittest.TestCase):
+    """exists_answer lit la seule ligne marquée ; le reste ne fait ni un
+    oui ni un non."""
+
+    BRUIT = "sudo: unable to resolve host hote-invente: Name not known"
+
+    def test_the_marked_line_answers(self):
+        self.assertIs(db.exists_answer("erplibre-exists:1\n"), True)
+        self.assertIs(db.exists_answer("erplibre-exists:0\n"), False)
+
+    def test_warnings_around_the_answer_do_not_count(self):
+        for sortie in (
+            f"erplibre-exists:1\n{self.BRUIT}\n",
+            f"{self.BRUIT}\nerplibre-exists:1\n",
+        ):
+            with self.subTest(sortie=sortie):
+                self.assertIs(db.exists_answer(sortie), True)
+
+    def test_no_mark_or_two_marks_is_no_answer(self):
+        for sortie in (
+            "",
+            "1\n",
+            f"1\n{self.BRUIT}\n",
+            f"{self.BRUIT}\n",
+            "erplibre-exists:1\nerplibre-exists:0\n",
+            "erplibre-exists:\n",
+            "erplibre-exists:oui\n",
+        ):
+            with self.subTest(sortie=sortie):
+                self.assertIsNone(db.exists_answer(sortie))
+
+
 if __name__ == "__main__":
     unittest.main()
