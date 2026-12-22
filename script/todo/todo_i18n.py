@@ -34134,6 +34134,67 @@ TRANSLATIONS = {
         "fr": "Les fichiers que le renommage a créés ne sont pas suivis ; git status les liste :",
         "en": "Files the rename created are untracked; git status lists them:",
     },
+    # Mobile : image de l'application
+    "Change the app picture, default No (Y) : ": {
+        "fr": "Changer l'image de l'application, Non par défaut (O) : ",
+        "en": "Change the app picture, default No (Y) : ",
+    },
+    "Where does the app picture come from?": {
+        "fr": "D'où vient l'image de l'application ?",
+        "en": "Where does the app picture come from?",
+    },
+    "Type the image path (default)": {
+        "fr": "Taper le chemin de l'image (défaut)",
+        "en": "Type the image path (default)",
+    },
+    "Browse the files": {
+        "fr": "Parcourir les fichiers",
+        "en": "Browse the files",
+    },
+    "Open Android Studio, Image Asset": {
+        "fr": "Ouvrir Android Studio, Image Asset",
+        "en": "Open Android Studio, Image Asset",
+    },
+    "Keep the current picture": {
+        "fr": "Garder l'image actuelle",
+        "en": "Keep the current picture",
+    },
+    "The app picture stays as it is.": {
+        "fr": "L'image de l'application reste telle quelle.",
+        "en": "The app picture stays as it is.",
+    },
+    "Not a PNG, JPEG, SVG or WebP image: ": {
+        "fr": "Pas une image PNG, JPEG, SVG ou WebP : ",
+        "en": "Not a PNG, JPEG, SVG or WebP image: ",
+    },
+    "Image path (PNG, JPEG, SVG or WebP), empty to cancel: ": {
+        "fr": "Chemin de l'image (PNG, JPEG, SVG ou WebP), vide pour annuler : ",
+        "en": "Image path (PNG, JPEG, SVG or WebP), empty to cancel: ",
+    },
+    "The file browser needs urwid: type the path instead.": {
+        "fr": "Le navigateur de fichiers exige urwid : taper plutôt le chemin.",
+        "en": "The file browser needs urwid: type the path instead.",
+    },
+    "ImageMagick makes the icons from the picture, and it is missing.": {
+        "fr": "ImageMagick fait les icônes à partir de l'image, et il est absent.",
+        "en": "ImageMagick makes the icons from the picture, and it is missing.",
+    },
+    "Install ImageMagick? (y/N): ": {
+        "fr": "Installer ImageMagick ? (o/N) : ",
+        "en": "Install ImageMagick? (y/N): ",
+    },
+    "ImageMagick is still missing: the app picture stays as it is.": {
+        "fr": "ImageMagick est toujours absent : l'image de l'application reste telle quelle.",
+        "en": "ImageMagick is still missing: the app picture stays as it is.",
+    },
+    "Making the icons failed (exit code {code}): the app is left as it is, nothing is built.": {
+        "fr": "La fabrication des icônes a échoué (code de sortie {code}) : l'application reste telle quelle, rien n'est compilé.",
+        "en": "Making the icons failed (exit code {code}): the app is left as it is, nothing is built.",
+    },
+    "App picture set from {path}: {count} files written.": {
+        "fr": "Image de l'application posée depuis {path} : {count} fichiers écrits.",
+        "en": "App picture set from {path}: {count} files written.",
+    },
     "Use Capacitor livereload — the script starts a Vite dev server on this machine and the phone WebView loads src/ from it, hot-reload on every TS/SCSS save; Ctrl+C stops it. Over USB through adb reverse by default, Wi-Fi only with LIVERELOAD_HOST (same network). Native (Java/Gradle/migrations) changes still need a regular rebuild. default No (Y) : ": {
         "fr": (
             "Utiliser le livereload de Capacitor — le script démarre un"
