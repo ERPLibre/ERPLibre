@@ -2889,8 +2889,10 @@ class TodoUpgrade:
             self.write_config()
             if wait_continue not in ("n", "non", "no", "1"):
                 do_neutralize = True
-                # Une reprise après une restauration manquée repose la
-                # question : le nom porte alors déjà le suffixe.
+                # Une reprise relit le nom déjà suffixé, après une
+                # restauration manquée comme après une neutralisation
+                # échouée : le suffixer encore viserait une base que la
+                # restauration n'a jamais créée.
                 if not database_name.endswith("_neutralize"):
                     database_name += "_neutralize"
                 self.dct_progression["config_database_name"] = database_name
@@ -3010,12 +3012,21 @@ class TodoUpgrade:
                 ),
             )
 
-            # Only record the step when it actually succeeded. The previous
-            # unconditional assignment made the test below dead code: a failed
-            # neutralization was remembered as done and skipped on resume.
-            if not status:
-                self.dct_progression["state_1_neutralize_database"] = True
-                self.write_config()
+            # Un échec ARRÊTE la migration, en mode auto comme à la main :
+            # l'invite d'erreur de todo_upgrade_execute rend « continuer »
+            # par défaut, et la suite migrerait une copie dont les serveurs
+            # de courriel et les fournisseurs de paiement restent actifs.
+            # L'étape n'est pas marquée faite : la reprise refait la
+            # neutralisation. Un statut None compte comme un échec.
+            if status is None or status:
+                msg = t(
+                    "The neutralization failed: the migration stops, it"
+                    " would otherwise migrate a copy that is not neutralized."
+                )
+                print(f"🛑 {msg}")
+                return
+            self.dct_progression["state_1_neutralize_database"] = True
+            self.write_config()
         else:
             self.dct_progression["state_1_neutralize_database"] = True
             self.write_config()

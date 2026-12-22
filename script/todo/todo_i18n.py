@@ -17425,6 +17425,10 @@ TRANSLATIONS = {
         "fr": "Neutralisation de la base",
         "en": "Neutralize the database",
     },
+    "The neutralization failed: the migration stops, it would otherwise migrate a copy that is not neutralized.": {
+        "fr": "La neutralisation a échoué : la migration s'arrête, sinon elle migrerait une copie non neutralisée.",
+        "en": "The neutralization failed: the migration stops, it would otherwise migrate a copy that is not neutralized.",
+    },
     "Modules to uninstall before the migration": {
         "fr": "Modules à désinstaller avant la migration",
         "en": "Modules to uninstall before the migration",
