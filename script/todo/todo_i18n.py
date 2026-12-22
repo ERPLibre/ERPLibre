@@ -18113,6 +18113,10 @@ TRANSLATIONS = {
         "fr": "Le serveur n'a jamais répondu sur",
         "en": "The server never answered on",
     },
+    "The server stopped before answering on": {
+        "fr": "Le serveur s'est arrêté avant de répondre sur",
+        "en": "The server stopped before answering on",
+    },
     "The cached sitemap could not be cleared:": {
         "fr": "Le sitemap en cache n'a pas pu être effacé :",
         "en": "The cached sitemap could not be cleared:",

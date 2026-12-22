@@ -209,6 +209,10 @@ def start_server(database, port, config_path="./config.conf", log_path=None):
             # Sans fil de tâches planifiées : config.conf en demande, et
             # chaque tâche en retard — envoi, sauvegarde — y serait éligible.
             "--max-cron-threads=0",
+            # Pas de réveil HTTP en parallèle : `wait_ready` en tient lieu,
+            # une requête à la fois, et un second client doublerait la
+            # charge d'un serveur qui démarre.
+            "--erplibre-disable-warmup-http",
         ],
         stdout=handle or subprocess.DEVNULL,
         stderr=subprocess.STDOUT,
@@ -274,15 +278,92 @@ def fetch(url, timeout=30, lang=None):
         return 0, "", url
 
 
-def wait_ready(base_url, timeout=180, sleep=2):
-    """Attendre que le serveur réponde. False s'il n'est jamais venu."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        status, _body, _fin = fetch(base_url + "/web/login", timeout=5)
-        if status:
+def server_ended(server):
+    """Vrai si le processus `server` est terminé ; Faux sans serveur.
+
+    Accepte un Groupe de lib_processus (`vivant()`) comme un Popen
+    (`poll()`).
+    """
+    if server is None:
+        return False
+    vivant = getattr(server, "vivant", None)
+    if callable(vivant):
+        return not vivant()
+    return server.poll() is not None
+
+
+LOG_TAIL = 20
+
+
+def log_tail(log_path, count=LOG_TAIL):
+    """Les `count` dernières lignes non vides du journal, en un texte."""
+    lst_line = [line for line in read_log(log_path) if line.strip()]
+    return "\n".join(lst_line[-count:])
+
+
+def not_ready_message(base_url, log_path=None, ended=False):
+    """Le message d'un serveur qui n'a pas répondu, journal compris.
+
+    `ended` distingue le serveur mort du serveur muet. Le chemin du
+    journal et ses dernières lignes suivent la phrase quand `log_path`
+    est donné.
+    """
+    if ended:
+        message = f"{t('The server stopped before answering on')} {base_url}"
+    else:
+        message = f"{t('The server never answered on')} {base_url}"
+    if not log_path:
+        return message
+    message += f" ({t('log')} : {log_path})"
+    tail = log_tail(log_path)
+    if tail:
+        message += "\n" + tail
+    return message
+
+
+def wait_ready(base_url, timeout=180, server=None, log_path=None, sleep=1):
+    """Attendre que le serveur réponde. False s'il n'est jamais venu.
+
+    Trois temps, revus à chaque tour : si `server` (Groupe ou Popen) est
+    terminé, RuntimeError immédiate, avec la fin de `log_path` ; tant que
+    le port n'accepte pas de connexion TCP, aucune requête HTTP ; puis un
+    seul GET /web/login à la fois, dans un fil, dont le délai est le temps
+    restant. Un serveur froid qui charge son registre reçoit donc une
+    requête qu'il finit par servir, et non une file de requêtes
+    abandonnées puis renvoyées. N'importe quel statut HTTP vaut réponse.
+    """
+    import threading
+
+    deadline = time.monotonic() + timeout
+    parsed = urllib.parse.urlsplit(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    request = None
+    answer = {}
+    while True:
+        if server_ended(server):
+            raise RuntimeError(not_ready_message(base_url, log_path, ended=True))
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        if request is None:
+            if not port_is_taken(port, host):
+                time.sleep(min(sleep, left))
+                continue
+            answer = {}
+
+            def ask(url=base_url + "/web/login", delay=left, into=answer):
+                into["status"] = fetch(url, timeout=delay)[0]
+
+            request = threading.Thread(target=ask, daemon=True)
+            request.start()
+        request.join(min(sleep, left))
+        if request.is_alive():
+            continue
+        request = None
+        if answer.get("status"):
             return True
-        time.sleep(sleep)
-    return False
+        time.sleep(min(sleep, max(0.0, deadline - time.monotonic())))
 
 
 def _fetch(url, timeout=30, lang=None):
@@ -851,8 +932,10 @@ def run(
     prepare_test_user(database, config_path, enabled=internal)
     server = start_server(database, port, config_path, log_path=log_path)
     try:
-        if not wait_ready(base_url, timeout=boot):
-            raise RuntimeError(f"{t('The server never answered on')} {base_url}")
+        if not wait_ready(
+            base_url, timeout=boot, server=server, log_path=log_path
+        ):
+            raise RuntimeError(not_ready_message(base_url, log_path))
         lst_url, status = sitemap_urls(base_url)
         if not status:
             raise RuntimeError(f"{t('Could not read')} {base_url}/sitemap.xml")
@@ -963,8 +1046,10 @@ def recheck_after_reset(
     """
     server = start_server(database, port, config_path, log_path=log_path)
     try:
-        if not wait_ready(base_url, timeout=boot):
-            raise RuntimeError(f"{t('The server never answered on')} {base_url}")
+        if not wait_ready(
+            base_url, timeout=boot, server=server, log_path=log_path
+        ):
+            raise RuntimeError(not_ready_message(base_url, log_path))
         lst_again = check_urls([echec[0] for echec in lst_failure], timeout=timeout)
         if internal_needs_retry(internal_report):
             reprise = internal_phase(

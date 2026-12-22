@@ -1066,11 +1066,10 @@ def crawl(
     server = start_odoo(version, database, port, settings, log_path)
     driver = None
     try:
-        if not smoke.wait_ready(base_url, timeout=240):
-            raise RuntimeError(
-                f"{t('The server never answered on')} {base_url}"
-                f" ({t('log')} : {log_path})"
-            )
+        if not smoke.wait_ready(
+            base_url, timeout=240, server=server, log_path=log_path
+        ):
+            raise RuntimeError(smoke.not_ready_message(base_url, log_path))
         if only is not None:
             lst_path = list(only)
         else:

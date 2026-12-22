@@ -1080,6 +1080,7 @@ def main(argv=None):
     from smoke_public_url import (
         DEFAULT_PORT,
         free_port,
+        not_ready_message,
         port_is_taken,
         read_log,
         start_server,
@@ -1126,8 +1127,13 @@ def main(argv=None):
     )
     server = start_server(config.database, port, config.config, log_path=log_path)
     try:
-        if not wait_ready(base_url, timeout=config.boot_timeout):
-            print(f"❌ {t('The server never answered on')} {base_url}")
+        if not wait_ready(
+            base_url,
+            timeout=config.boot_timeout,
+            server=server,
+            log_path=log_path,
+        ):
+            print(f"❌ {not_ready_message(base_url, log_path)}")
             return 2
         lst_portal = [
             path.strip()

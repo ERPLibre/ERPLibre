@@ -190,7 +190,7 @@ class TestTheServerIsAlwaysStopped(unittest.TestCase):
         smoke.start_server = lambda db, port, cfg="./config.conf", log_path=None: (
             FakeServer()
         )
-        smoke.wait_ready = lambda base, timeout=180, sleep=2: False
+        smoke.wait_ready = lambda base, timeout=180, **k: False
         smoke.stop_server = lambda server: stopped.append("terminate")
         smoke.port_is_taken = lambda port, host="127.0.0.1": False
         self.addCleanup(setattr, smoke, "start_server", original_start)
@@ -696,7 +696,7 @@ class TestTheTestUserIsRecreatedBeforeTheBackOffice(unittest.TestCase):
             ("port_is_taken", lambda port, host="127.0.0.1": False),
             ("forget_cached_sitemap", lambda db: True),
             ("start_server", lambda *a, **k: ordre.append("start")),
-            ("wait_ready", lambda base, timeout=180, sleep=2: False),
+            ("wait_ready", lambda base, timeout=180, **k: False),
             ("stop_server", lambda server: None),
             (
                 "prepare_test_user",
@@ -710,6 +710,164 @@ class TestTheTestUserIsRecreatedBeforeTheBackOffice(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             smoke.run("x_db_neutralize", 8169, "./config.conf")
         self.assertEqual(ordre, [("prepare", "x_db_neutralize", True), "start"])
+
+
+class TestWaitingForTheServer(unittest.TestCase):
+    """`wait_ready` : un seul GET à la fois, un serveur mort vu aussitôt."""
+
+    def setUp(self):
+        import socket
+        import tempfile
+
+        self.original_fetch = smoke.fetch
+        self.addCleanup(setattr, smoke, "fetch", self.original_fetch)
+        # Un port qui accepte la connexion TCP (la file d'attente du noyau
+        # suffit) sans jamais rien répondre.
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(8)
+        self.addCleanup(self.listener.close)
+        self.base_url = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
+        dossier = tempfile.mkdtemp(prefix="test_smoke_wait_")
+        self.log_path = os.path.join(dossier, "server.log")
+        self.addCleanup(__import__("shutil").rmtree, dossier, True)
+
+    def test_a_slow_answer_is_waited_for_not_resent(self):
+        import threading
+
+        calls = []
+        in_flight = []
+        max_in_flight = []
+        verrou = threading.Lock()
+
+        # Le fil du GET ne remonte pas ses assertions : il note, le test
+        # vérifie ensuite.
+        def fetch(url, timeout=30):
+            with verrou:
+                in_flight.append(url)
+                max_in_flight.append(len(in_flight))
+            calls.append(timeout)
+            time.sleep(0.4)
+            with verrou:
+                in_flight.pop()
+            # Une réponse qui met 6 s : tout délai plus court l'abandonne,
+            # comme urllib le ferait.
+            if timeout < 6:
+                return 0, "", url
+            return 200, "", url
+
+        smoke.fetch = fetch
+        self.assertTrue(smoke.wait_ready(self.base_url, timeout=30, sleep=0.05))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(max(max_in_flight), 1)
+        # Le délai du GET est le temps restant, et non plus un plafond de 5 s.
+        self.assertGreater(calls[0], 5)
+        self.assertLessEqual(calls[0], 30)
+
+    def test_any_http_status_counts_as_an_answer(self):
+        smoke.fetch = lambda url, timeout=30: (500, "", url)
+        self.assertTrue(smoke.wait_ready(self.base_url, timeout=5, sleep=0.05))
+
+    def test_a_dead_server_fails_at_once_with_its_log_tail(self):
+        with open(self.log_path, "w", encoding="utf-8") as handle:
+            handle.write("ligne 1\nImportError: module_invente_xyz\n")
+
+        class Mort:
+            def poll(self):
+                return 1
+
+        appels = []
+        smoke.fetch = lambda url, timeout=30: appels.append(url) or (0, "", url)
+        debut = time.monotonic()
+        with self.assertRaises(RuntimeError) as ctx:
+            smoke.wait_ready(
+                self.base_url,
+                timeout=60,
+                server=Mort(),
+                log_path=self.log_path,
+            )
+        self.assertLess(time.monotonic() - debut, 2)
+        self.assertIn(self.log_path, str(ctx.exception))
+        self.assertIn("module_invente_xyz", str(ctx.exception))
+        self.assertEqual(appels, [])
+
+    def test_a_server_dying_during_a_slow_get_is_seen_at_once(self):
+        class Mourant:
+            fin = time.monotonic() + 0.3
+
+            def poll(self):
+                return 1 if time.monotonic() >= self.fin else None
+
+        def fetch(url, timeout=30):
+            time.sleep(min(timeout, 10))
+            return 0, "", url
+
+        smoke.fetch = fetch
+        debut = time.monotonic()
+        with self.assertRaises(RuntimeError):
+            smoke.wait_ready(
+                self.base_url, timeout=60, server=Mourant(), sleep=0.05
+            )
+        self.assertLess(time.monotonic() - debut, 3)
+
+    def test_a_dead_process_group_is_seen_too(self):
+        groupe = smoke.lib_processus.lancer(["true"])
+        groupe.attendre(timeout=10)
+        with self.assertRaises(RuntimeError):
+            smoke.wait_ready(self.base_url, timeout=60, server=groupe)
+
+    def test_a_silent_server_still_times_out(self):
+        # Le vrai `fetch`, contre un port qui accepte et ne répond jamais.
+        debut = time.monotonic()
+        self.assertFalse(
+            smoke.wait_ready(self.base_url, timeout=1.5, sleep=0.1)
+        )
+        self.assertLess(time.monotonic() - debut, 5)
+
+    def test_no_request_while_the_port_is_closed(self):
+        import socket
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        appels = []
+        smoke.fetch = lambda url, timeout=30: appels.append(url) or (200, "", url)
+        self.assertFalse(
+            smoke.wait_ready(f"http://127.0.0.1:{port}", timeout=0.5, sleep=0.1)
+        )
+        self.assertEqual(appels, [])
+
+    def test_the_message_names_the_log(self):
+        with open(self.log_path, "w", encoding="utf-8") as handle:
+            handle.write("derniere ligne inventee\n")
+        message = smoke.not_ready_message(self.base_url, self.log_path)
+        self.assertIn(self.base_url, message)
+        self.assertIn(self.log_path, message)
+        self.assertIn("derniere ligne inventee", message)
+
+
+class TestTheWarmupIsLeftToWaitReady(unittest.TestCase):
+    """run.sh lance sa propre sonde HTTP ; `start_server` la coupe."""
+
+    def test_start_server_disables_the_run_sh_warmup(self):
+        vus = []
+
+        class FauxGroupe:
+            pass
+
+        def lancer(args, **kwargs):
+            vus.append(args)
+            return FauxGroupe()
+
+        original = smoke.lib_processus.lancer
+        smoke.lib_processus.lancer = lancer
+        self.addCleanup(setattr, smoke.lib_processus, "lancer", original)
+        smoke.start_server("base_inventee", 8169)
+        self.assertEqual(vus[0][0], "./run.sh")
+        self.assertIn("--erplibre-disable-warmup-http", vus[0])
+        # L'option doit rester celle que run.sh retire avant Odoo.
+        with open(os.path.join(REPO, "run.sh"), encoding="utf-8") as handle:
+            self.assertIn("--erplibre-disable-warmup-http)", handle.read())
 
 
 if __name__ == "__main__":
