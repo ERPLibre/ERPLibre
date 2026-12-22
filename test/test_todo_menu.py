@@ -117,6 +117,8 @@ class TestExecuteMenuNumbering(unittest.TestCase):
         "System": "prompt_execute_system",
         "ERPLibre Home": "prompt_execute_streamdeck",
         "Dolibarr": "prompt_execute_dolibarr",
+        "Tryton": "prompt_execute_tryton",
+        "ERPNext": "prompt_execute_erpnext",
     }
 
     def _entry_key(self, label):

@@ -158,6 +158,8 @@ from script.todo.assistant_menu import AssistantMenuMixin
 from script.todo.container_menu import ContainerMenuMixin
 from script.todo.database_manager import DatabaseManager
 from script.todo.dolibarr_menu import DolibarrMenuMixin
+from script.todo.erp_host_menu import ErpHostMenuMixin
+from script.todo.erpnext_menu import ErpnextMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
 from script.todo.install_update_menu import InstallUpdateMenuMixin
@@ -184,6 +186,7 @@ from script.todo.system_menu import SystemMenuMixin
 from script.todo.todo_couleur import bleu_poudre, quitter, retour
 from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
 from script.todo.transform_menu import TransformMenuMixin
+from script.todo.tryton_menu import TrytonMenuMixin
 from script.todo.version_manager import get_odoo_version
 from script.todo.vpn_menu import VpnMenuMixin
 
@@ -278,6 +281,9 @@ class TODO(
     StreamDeckMenuMixin,
     SystemMenuMixin,
     DolibarrMenuMixin,
+    ErpHostMenuMixin,
+    TrytonMenuMixin,
+    ErpnextMenuMixin,
 ):
     def __init__(self):
         self.dir_path = None
@@ -440,6 +446,12 @@ class TODO(
 
 ── {t("Dolibarr")} ──
 [24] {t("Dolibarr - Instances: install, run, follow")}
+
+── {t("Tryton")} ──
+[25] {t("Tryton - Instances: install, run, follow")}
+
+── {t("ERPNext")} ──
+[26] {t("ERPNext - Instances: install, run, follow")}
 {retour(t("Back"))}
 """
         while True:
@@ -541,6 +553,14 @@ class TODO(
                     return
             elif status == "24":
                 status = self.prompt_execute_dolibarr()
+                if status is not False:
+                    return
+            elif status == "25":
+                status = self.prompt_execute_tryton()
+                if status is not False:
+                    return
+            elif status == "26":
+                status = self.prompt_execute_erpnext()
                 if status is not False:
                     return
             else:
@@ -822,8 +842,9 @@ class TODO(
         qu'aucune ne manque. Rend None sur « 0 », sinon le code de
         l'installation, 0 si elle réussit. Lancé depuis le menu
         (`reponses` à None), un échec relance TODO au lieu de rendre son
-        code ; l'entrée Dolibarr rend le code de prompt_install_dolibarr
-        dans les deux cas, sans relancer TODO.
+        code ; les entrées Dolibarr, Tryton et ERPNext rendent le code de
+        leur parcours (prompt_install_dolibarr, prompt_install_tryton,
+        prompt_install_erpnext) dans les deux cas, sans relancer TODO.
 
         Lancé du menu avec une version d'Odoo installée et présente sur
         disque, il demande d'abord s'il faut la mettre à jour, ce qui mène
@@ -914,6 +935,16 @@ class TODO(
         dolibarr_entry = self._dolibarr_install_entry(dolibarr_key)
         if dolibarr_entry:
             commands_end[dolibarr_key] = dolibarr_entry
+        # Tryton puis ERPNext suivent Dolibarr, aux deux clés d'après : une
+        # entrée absente (épinglage illisible) ne décale pas l'autre.
+        tryton_key = str(key_i + 2)
+        tryton_entry = self._tryton_install_entry(tryton_key)
+        if tryton_entry:
+            commands_end[tryton_key] = tryton_entry
+        erpnext_key = str(key_i + 3)
+        erpnext_entry = self._erpnext_install_entry(erpnext_key)
+        if erpnext_entry:
+            commands_end[erpnext_key] = erpnext_entry
 
         # Add final command
         install_commands = {**commands_begin, **commands_end}
@@ -954,6 +985,11 @@ class TODO(
         if dolibarr_entry and odoo_version_input == dolibarr_key:
             # Dolibarr installe ses propres paquets dans son parcours.
             return self.prompt_install_dolibarr()
+        # Tryton et ERPNext aussi : leur installateur pose ses paquets.
+        if tryton_entry and odoo_version_input == tryton_key:
+            return self.prompt_install_tryton()
+        if erpnext_entry and odoo_version_input == erpnext_key:
+            return self.prompt_install_erpnext()
 
         cmd_intern = install_commands.get(odoo_version_input)[2]
 
@@ -1348,6 +1384,8 @@ class TODO(
         "prompt_install": "Install",
         "prompt_install_update": "Update",
         "prompt_execute_dolibarr": "Dolibarr",
+        "prompt_execute_tryton": "Tryton",
+        "prompt_execute_erpnext": "ERPNext",
         "prompt_execute_function": "Automation",
         "prompt_execute_code": "Code",
         "prompt_execute_config": "Config",

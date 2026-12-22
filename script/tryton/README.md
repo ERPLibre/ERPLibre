@@ -8,6 +8,34 @@ web client archive with its sha256, the Python and Node versions, the module
 list, and the `uv` and `nvm` tools with their sha256. Adding a series later
 is one more entry under `series`.
 
+From TODO:
+
+- **Install › Tryton** installs an instance: native development, native
+  production behind a reverse proxy or direct, or the pinned compose file of
+  docker/ (see `docker/README.md`);
+- **Execute › Tryton** groups the instance tools by section:
+  - **Instances**: install, start, stop, restart, status, logs, open the
+    web page, show the admin login and password;
+  - **Maintenance**: move the pin, upgrade an instance to it, health and
+    security, integrity against the pin, back up, restore a backup;
+  - **Inventory**: list the instances, remove one, find installations here
+    or over SSH;
+  - **Containers**: start, stop, status and last log lines of the compose
+    stack.
+
+Each TODO entry runs a script of this directory with its parameters; every
+script also runs on its own. A production instance behind a reverse proxy
+answers on 127.0.0.1 only: once it is installed, the menu prints the
+`script/nginx/deploy_nginx_and_certbot.py` line that writes its nginx site,
+to complete with the domain and the site file.
+
+With Podman, the compose stack starts through docker-compose when it
+is installed (podman compose prefers it). podman-compose reads the
+passwords of the compose file as environment secrets, from its own
+environment, which the menu fills from the `.env`: releases up to
+1.6.0 do not support them, and sudo clears that environment, so the
+menu refuses both and names docker-compose.
+
 ## Scripts
 
 | Script | Role |

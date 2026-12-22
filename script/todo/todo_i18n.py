@@ -28892,6 +28892,296 @@ TRANSLATIONS = {
         "fr": "Mot de passe d'administration reposé",
         "en": "Admin password set",
     },
+    # Tryton et ERPNext sur l'hôte : menus Installation et Exécution
+    # (script/todo/erp_host_menu.py, tryton_menu.py, erpnext_menu.py)
+    "Tryton": {
+        "fr": "Tryton",
+        "en": "Tryton",
+    },
+    "ERPNext": {
+        "fr": "ERPNext",
+        "en": "ERPNext",
+    },
+    "Instances": {
+        "fr": "Instances",
+        "en": "Instances",
+    },
+    "%s installation:": {
+        "fr": "Installation de %s :",
+        "en": "%s installation:",
+    },
+    "%s needs systemd: its services are systemd units.": {
+        "fr": "%s demande systemd : ses services sont des unités systemd.",
+        "en": "%s needs systemd: its services are systemd units.",
+    },
+    "%s with Docker / Podman:": {
+        "fr": "%s avec Docker / Podman :",
+        "en": "%s with Docker / Podman:",
+    },
+    "%s %s will start with Docker / Podman:": {
+        "fr": "%s %s va démarrer avec Docker / Podman :",
+        "en": "%s %s will start with Docker / Podman:",
+    },
+    "Also check every installed file (slower)? (y/N): ": {
+        "fr": "Vérifier aussi chaque fichier installé (plus lent) ? (o/N) : ",
+        "en": "Also check every installed file (slower)? (y/N): ",
+    },
+    "Behind a reverse proxy - the server listens on 127.0.0.1 only (recommended)": {
+        "fr": "Derrière un mandataire inverse - le serveur n'écoute que sur 127.0.0.1 (recommandé)",
+        "en": "Behind a reverse proxy - the server listens on 127.0.0.1 only (recommended)",
+    },
+    "Direct - the server listens on every interface, without a proxy": {
+        "fr": "Direct - le serveur écoute sur toutes les interfaces, sans mandataire",
+        "en": "Direct - the server listens on every interface, without a proxy",
+    },
+    "Compose file: %s": {
+        "fr": "Fichier compose : %s",
+        "en": "Compose file: %s",
+    },
+    "Settings and passwords: %s": {
+        "fr": "Réglages et mots de passe : %s",
+        "en": "Settings and passwords: %s",
+    },
+    "Development - native, your user, a systemd user unit": {
+        "fr": "Développement - natif, votre compte, une unité systemd --user",
+        "en": "Development - native, your user, a systemd user unit",
+    },
+    "Production - native, system services under their own account": {
+        "fr": "Production - natif, services du système sous leur propre compte",
+        "en": "Production - native, system services under their own account",
+    },
+    "Docker / Podman - official images, compose file pinned by digest": {
+        "fr": "Docker / Podman - images officielles, fichier compose épinglé par empreinte",
+        "en": "Docker / Podman - official images, compose file pinned by digest",
+    },
+    "Docker / Podman (%s)": {
+        "fr": "Docker / Podman (%s)",
+        "en": "Docker / Podman (%s)",
+    },
+    "Last log lines": {
+        "fr": "Dernières lignes du journal",
+        "en": "Last log lines",
+    },
+    "Status of the containers": {
+        "fr": "État des conteneurs",
+        "en": "Status of the containers",
+    },
+    "Stop (volumes kept)": {
+        "fr": "Arrêter (volumes gardés)",
+        "en": "Stop (volumes kept)",
+    },
+    "Load the demonstration data? (Y/n): ": {
+        "fr": "Charger les données de démonstration ? (O/n) : ",
+        "en": "Load the demonstration data? (Y/n): ",
+    },
+    "Load the demonstration data? (y/N): ": {
+        "fr": "Charger les données de démonstration ? (o/N) : ",
+        "en": "Load the demonstration data? (y/N): ",
+    },
+    "No address recorded for %s.": {
+        "fr": "Aucune adresse inscrite pour %s.",
+        "en": "No address recorded for %s.",
+    },
+    "No browser opens here: copy the address.": {
+        "fr": "Aucun navigateur ne s'ouvre ici : copiez l'adresse.",
+        "en": "No browser opens here: copy the address.",
+    },
+    "No compose file for %s %s: %s": {
+        "fr": "Aucun fichier compose pour %s %s : %s",
+        "en": "No compose file for %s %s: %s",
+    },
+    "No compose tool answers for %s: install docker-compose (podman compose uses it too).": {
+        "fr": "Aucun outil compose ne répond pour %s : installez docker-compose (podman compose s'en sert aussi).",
+        "en": "No compose tool answers for %s: install docker-compose (podman compose uses it too).",
+    },
+    "podman-compose %s cannot hand %s its passwords: the compose file declares them as environment secrets, which podman-compose supports only after 1.6.0. Install docker-compose (podman compose then uses it) or use Docker.": {
+        "fr": "podman-compose %s ne peut pas remettre ses mots de passe à %s : le fichier compose les déclare en secrets d'environnement, que podman-compose ne prend en charge qu'après la 1.6.0. Installez docker-compose (podman compose s'en sert alors) ou utilisez Docker.",
+        "en": "podman-compose %s cannot hand %s its passwords: the compose file declares them as environment secrets, which podman-compose supports only after 1.6.0. Install docker-compose (podman compose then uses it) or use Docker.",
+    },
+    "podman-compose under sudo cannot hand %s its passwords: sudo clears the environment that carries them. Install docker-compose (podman compose then uses it) or use Docker.": {
+        "fr": "podman-compose sous sudo ne peut pas remettre ses mots de passe à %s : sudo vide l'environnement qui les porte. Installez docker-compose (podman compose s'en sert alors) ou utilisez Docker.",
+        "en": "podman-compose under sudo cannot hand %s its passwords: sudo clears the environment that carries them. Install docker-compose (podman compose then uses it) or use Docker.",
+    },
+    "No password readable in %s.": {
+        "fr": "Aucun mot de passe lisible dans %s.",
+        "en": "No password readable in %s.",
+    },
+    "Optional apps, separated by commas (%s; Enter for none): ": {
+        "fr": "Applications optionnelles, séparées par des virgules (%s ; Entrée pour aucune) : ",
+        "en": "Optional apps, separated by commas (%s; Enter for none): ",
+    },
+    "Set the encryption key of the archive too (an archive made with --with-secrets)? (y/N): ": {
+        "fr": "Poser aussi la clé de chiffrement de l'archive (une archive faite avec --with-secrets) ? (o/N) : ",
+        "en": "Set the encryption key of the archive too (an archive made with --with-secrets)? (y/N): ",
+    },
+    "The server answers on 127.0.0.1 only: put nginx in front of it, for instance with:": {
+        "fr": "Le serveur ne répond que sur 127.0.0.1 : mettez nginx devant lui, par exemple avec :",
+        "en": "The server answers on 127.0.0.1 only: put nginx in front of it, for instance with:",
+    },
+    "This overwrites the database and files of %s; a safety backup comes first.": {
+        "fr": "Ceci écrase la base et les fichiers de %s ; une sauvegarde de sûreté passe d'abord.",
+        "en": "This overwrites the database and files of %s; a safety backup comes first.",
+    },
+    "Web page: %s": {
+        "fr": "Page web : %s",
+        "en": "Web page: %s",
+    },
+    "Where to look for %s?": {
+        "fr": "Où chercher %s ?",
+        "en": "Where to look for %s?",
+    },
+    "Tryton - Instances: install, run, follow": {
+        "fr": "Tryton - Instances : installer, lancer, suivre",
+        "en": "Tryton - Instances: install, run, follow",
+    },
+    "Tryton - Install an instance": {
+        "fr": "Tryton - Installer une instance",
+        "en": "Tryton - Install an instance",
+    },
+    "Tryton - Start an instance": {
+        "fr": "Tryton - Démarrer une instance",
+        "en": "Tryton - Start an instance",
+    },
+    "Tryton - Stop an instance": {
+        "fr": "Tryton - Arrêter une instance",
+        "en": "Tryton - Stop an instance",
+    },
+    "Tryton - Restart an instance": {
+        "fr": "Tryton - Redémarrer une instance",
+        "en": "Tryton - Restart an instance",
+    },
+    "Tryton - Instance status": {
+        "fr": "Tryton - État des instances",
+        "en": "Tryton - Instance status",
+    },
+    "Tryton - Instance logs": {
+        "fr": "Tryton - Journal d'une instance",
+        "en": "Tryton - Instance logs",
+    },
+    "Tryton - Open the web page": {
+        "fr": "Tryton - Ouvrir la page web",
+        "en": "Tryton - Open the web page",
+    },
+    "Tryton - Login and password": {
+        "fr": "Tryton - Identifiant et mot de passe",
+        "en": "Tryton - Login and password",
+    },
+    "Tryton - Update the pinned version": {
+        "fr": "Tryton - Relever la version épinglée",
+        "en": "Tryton - Update the pinned version",
+    },
+    "Tryton - Upgrade an instance": {
+        "fr": "Tryton - Monter une instance de version",
+        "en": "Tryton - Upgrade an instance",
+    },
+    "Tryton - Health and security": {
+        "fr": "Tryton - Santé et sécurité",
+        "en": "Tryton - Health and security",
+    },
+    "Tryton - Integrity against the pin": {
+        "fr": "Tryton - Intégrité contre l'épinglage",
+        "en": "Tryton - Integrity against the pin",
+    },
+    "Tryton - Back up an instance": {
+        "fr": "Tryton - Sauvegarder une instance",
+        "en": "Tryton - Back up an instance",
+    },
+    "Tryton - Restore a backup": {
+        "fr": "Tryton - Restaurer une sauvegarde",
+        "en": "Tryton - Restore a backup",
+    },
+    "Tryton - List the instances": {
+        "fr": "Tryton - Lister les instances",
+        "en": "Tryton - List the instances",
+    },
+    "Tryton - Remove an instance": {
+        "fr": "Tryton - Retirer une instance",
+        "en": "Tryton - Remove an instance",
+    },
+    "Tryton - Find installations (local or SSH)": {
+        "fr": "Tryton - Trouver les installations (locale ou SSH)",
+        "en": "Tryton - Find installations (local or SSH)",
+    },
+    "Tryton - Docker / Podman: start, stop, status, logs": {
+        "fr": "Tryton - Docker / Podman : démarrer, arrêter, état, journal",
+        "en": "Tryton - Docker / Podman: start, stop, status, logs",
+    },
+    "ERPNext - Instances: install, run, follow": {
+        "fr": "ERPNext - Instances : installer, lancer, suivre",
+        "en": "ERPNext - Instances: install, run, follow",
+    },
+    "ERPNext - Install an instance": {
+        "fr": "ERPNext - Installer une instance",
+        "en": "ERPNext - Install an instance",
+    },
+    "ERPNext - Start an instance": {
+        "fr": "ERPNext - Démarrer une instance",
+        "en": "ERPNext - Start an instance",
+    },
+    "ERPNext - Stop an instance": {
+        "fr": "ERPNext - Arrêter une instance",
+        "en": "ERPNext - Stop an instance",
+    },
+    "ERPNext - Restart an instance": {
+        "fr": "ERPNext - Redémarrer une instance",
+        "en": "ERPNext - Restart an instance",
+    },
+    "ERPNext - Instance status": {
+        "fr": "ERPNext - État des instances",
+        "en": "ERPNext - Instance status",
+    },
+    "ERPNext - Instance logs": {
+        "fr": "ERPNext - Journal d'une instance",
+        "en": "ERPNext - Instance logs",
+    },
+    "ERPNext - Open the web page": {
+        "fr": "ERPNext - Ouvrir la page web",
+        "en": "ERPNext - Open the web page",
+    },
+    "ERPNext - Login and password": {
+        "fr": "ERPNext - Identifiant et mot de passe",
+        "en": "ERPNext - Login and password",
+    },
+    "ERPNext - Update the pinned version": {
+        "fr": "ERPNext - Relever la version épinglée",
+        "en": "ERPNext - Update the pinned version",
+    },
+    "ERPNext - Upgrade an instance": {
+        "fr": "ERPNext - Monter une instance de version",
+        "en": "ERPNext - Upgrade an instance",
+    },
+    "ERPNext - Health and security": {
+        "fr": "ERPNext - Santé et sécurité",
+        "en": "ERPNext - Health and security",
+    },
+    "ERPNext - Integrity against the pin": {
+        "fr": "ERPNext - Intégrité contre l'épinglage",
+        "en": "ERPNext - Integrity against the pin",
+    },
+    "ERPNext - Back up an instance": {
+        "fr": "ERPNext - Sauvegarder une instance",
+        "en": "ERPNext - Back up an instance",
+    },
+    "ERPNext - Restore a backup": {
+        "fr": "ERPNext - Restaurer une sauvegarde",
+        "en": "ERPNext - Restore a backup",
+    },
+    "ERPNext - List the instances": {
+        "fr": "ERPNext - Lister les instances",
+        "en": "ERPNext - List the instances",
+    },
+    "ERPNext - Remove an instance": {
+        "fr": "ERPNext - Retirer une instance",
+        "en": "ERPNext - Remove an instance",
+    },
+    "ERPNext - Find installations (local or SSH)": {
+        "fr": "ERPNext - Trouver les installations (locale ou SSH)",
+        "en": "ERPNext - Find installations (local or SSH)",
+    },
+    "ERPNext - Docker / Podman: start, stop, status, logs": {
+        "fr": "ERPNext - Docker / Podman : démarrer, arrêter, état, journal",
+        "en": "ERPNext - Docker / Podman: start, stop, status, logs",
+    },
 }
 
 

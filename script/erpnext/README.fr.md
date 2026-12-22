@@ -13,6 +13,38 @@ applications, les archives que yarn télécharge de GitHub, et les outils `uv`
 et `nvm` avec leur sha256. Ajouter une série plus tard, c'est une entrée de
 plus sous `series`.
 
+Depuis TODO :
+
+- **Installation › ERPNext** installe une instance : native de
+  développement, native de production derrière un mandataire inverse ou
+  directe, ou le fichier compose épinglé de docker/ (voir
+  `docker/README.fr.md`) ; les applications optionnelles
+  sont demandées ;
+- **Exécution › ERPNext** regroupe les outils des instances par section :
+  - **Instances** : installer, démarrer, arrêter, redémarrer, état,
+    journal, ouvrir la page web, montrer l'identifiant et le mot de passe
+    d'administration ;
+  - **Maintenance** : relever l'épinglage, y monter une instance, santé et
+    sécurité, intégrité contre l'épinglage, sauvegarder, restaurer une
+    sauvegarde ;
+  - **Inventaire** : lister les instances, en retirer une, trouver les
+    installations ici ou par SSH ;
+  - **Conteneurs** : démarrer, arrêter, état et dernières lignes du journal
+    du compose.
+
+Chaque entrée de TODO lance un script de ce dossier avec ses paramètres ;
+chaque script se lance aussi seul. Une instance de production derrière un
+mandataire inverse ne répond que sur 127.0.0.1 : une fois installée, le
+menu affiche la ligne `script/nginx/deploy_nginx_and_certbot.py` qui écrit
+son site nginx, à compléter du domaine et du fichier du site.
+
+Avec Podman, le compose démarre par docker-compose quand il est
+installé (podman compose le préfère). podman-compose lit les mots de
+passe du fichier compose en secrets d'environnement, dans son propre
+environnement, que le menu remplit depuis le `.env` : les versions
+jusqu'à la 1.6.0 ne les prennent pas en charge, et sudo vide cet
+environnement ; le menu refuse donc les deux et nomme docker-compose.
+
 ## Scripts
 
 | Script | Rôle |

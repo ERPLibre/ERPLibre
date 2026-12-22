@@ -363,6 +363,24 @@ def lancer_journalise(cmd, libelle=None, **kwargs):
     return code
 
 
+def afficher_hors_journal(texte):
+    """Écrit `texte` et un saut de ligne au terminal, sans copie au journal.
+
+    Pour une valeur qui n'a sa place qu'à l'écran, un mot de passe affiché
+    à la demande : la copie de sys.stdout la caviarderait au mieux, et
+    redact_secrets ne la reconnaît pas sous tous ses libellés. Sans journal
+    ouvert, c'est print(). La ligne en cours de sys.stdout part d'abord,
+    pour que l'écran garde l'ordre des affichages.
+    """
+    ecran = _ouvert["stdout"]
+    if ecran is None:
+        print(texte)
+        return
+    sys.stdout.flush()
+    ecran.write(f"{texte}\n")
+    ecran.flush()
+
+
 def lancer_au_terminal(cmd, **kwargs):
     """subprocess.run qui laisse le terminal au programme ; rend son résultat.
 

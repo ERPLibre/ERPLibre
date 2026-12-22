@@ -325,14 +325,16 @@ class TestEntreeDolibarr(BancDolibarr):
         questions, commandes = self.jouer(reponses)
         return questions[0], commandes
 
-    def test_dolibarr_is_the_last_entry_numbered_after_odoo(self):
+    def test_dolibarr_is_numbered_right_after_odoo(self):
+        # Tryton et ERPNext viennent après lui (test_erp_host_menu.py).
         with mock.patch.object(TODO, "prompt_install_dolibarr"):
             ecran, _ = self.menu(["0"])
         lignes = [ligne.strip() for ligne in ecran.splitlines()]
         odoo = [x for x in lignes if re.match(r"^\d+: Odoo ", x)]
         entrees = [x for x in lignes if re.match(r"^\w+: ", x)]
         attendu = f"{len(odoo) + 1}: Dolibarr 24.0.1 (0123456)"
-        self.assertTrue(entrees[-1].startswith(attendu), entrees[-1])
+        suivante = entrees[entrees.index(odoo[-1]) + 1]
+        self.assertTrue(suivante.startswith(attendu), suivante)
 
     def test_choosing_it_skips_the_system_and_extra_questions(self):
         with mock.patch.object(TODO, "prompt_install_dolibarr") as appel:

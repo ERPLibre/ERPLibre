@@ -374,6 +374,39 @@ class TestJournalComplet(unittest.TestCase):
         self.assertIsNone(todo_journal.session_en_cours())
 
 
+class TestAfficherHorsJournal(unittest.TestCase):
+    """Une valeur montrée à l'écran seul : le terminal l'a, le journal non."""
+
+    def setUp(self):
+        self.etat = tempfile.mkdtemp(prefix="test_todo_journal_hors_")
+        self.addCleanup(shutil.rmtree, self.etat, ignore_errors=True)
+        self.addCleanup(todo_journal.fermer)
+        self.ecran = io.StringIO()
+
+    def test_le_terminal_a_la_ligne_et_le_journal_non(self):
+        with mock.patch.object(sys, "stdout", self.ecran):
+            chemin = todo_journal.ouvrir(environ={"XDG_STATE_HOME": self.etat})
+            self.assertIsNotNone(chemin)
+            print("avant-hors-81")
+            todo_journal.afficher_hors_journal("Mot de passe : invente-82")
+            print("apres-hors-83")
+            todo_journal.fermer()
+        with open(chemin, encoding="utf-8") as fichier:
+            texte = fichier.read()
+        self.assertNotIn("invente-82", texte)
+        self.assertIn("avant-hors-81", texte)
+        self.assertIn("apres-hors-83", texte)
+        self.assertEqual(
+            "avant-hors-81\nMot de passe : invente-82\napres-hors-83\n",
+            self.ecran.getvalue(),
+        )
+
+    def test_sans_journal_c_est_print(self):
+        with mock.patch.object(sys, "stdout", self.ecran):
+            todo_journal.afficher_hors_journal("Mot de passe : invente-84")
+        self.assertEqual("Mot de passe : invente-84\n", self.ecran.getvalue())
+
+
 class TestConsoleALInfo(unittest.TestCase):
     """Le DEBUG ouvert pour le journal ne doit pas atteindre la console."""
 
