@@ -378,5 +378,139 @@ class TestLectureSansFiltre(SansFiltre, TestLecture):
     pass
 
 
+class TestEmpreintes(Banc):
+    """digest=True : le manifeste porte l'empreinte de chaque membre, que
+    verify_digests relit ; sans digest, il reste celui qu'on a donné."""
+
+    def ecrire_avec(self, dest):
+        with mock.patch("builtins.print"):
+            return archive.write(
+                str(dest),
+                "erp",
+                STAMP,
+                self.plan,
+                {"instance": "erp"},
+                self.sys,
+                digest=True,
+            )
+
+    def extraire(self, chemin):
+        work = self.racine / "work"
+        work.mkdir()
+        with tarfile.open(chemin) as tar:
+            archive.extract(tar, str(work))
+        manifeste = json.loads((work / "manifest.json").read_text())
+        return work, manifeste
+
+    def test_each_member_has_its_sha256(self):
+        work, manifeste = self.extraire(self.ecrire_avec(self.racine / "d"))
+        self.assertEqual(set(manifeste["sha256"]), {"db.sql", "site.cfg"})
+        self.assertEqual(
+            manifeste["sha256"]["site.cfg"],
+            archive.sha256_file(str(self.site)),
+        )
+        archive.verify_digests(str(work), manifeste)
+
+    def test_a_changed_member_is_refused(self):
+        work, manifeste = self.extraire(self.ecrire_avec(self.racine / "d"))
+        (work / "db.sql").write_bytes(b"autre")
+        with self.assertRaises(archive.ArchiveError) as ctx:
+            archive.verify_digests(str(work), manifeste)
+        self.assertIn("db.sql", str(ctx.exception))
+
+    def test_no_checksum_or_a_strange_name_is_refused(self):
+        work, manifeste = self.extraire(self.ecrire_avec(self.racine / "d"))
+        with self.assertRaises(archive.ArchiveError):
+            archive.verify_digests(str(work), {"instance": "erp"})
+        with self.assertRaises(archive.ArchiveError):
+            archive.verify_digests(
+                str(work), {"sha256": {"../db.sql": "0" * 64}}
+            )
+
+    def test_without_digest_the_manifest_is_unchanged(self):
+        _work, manifeste = self.extraire(self.ecrire(self.racine / "d"))
+        self.assertNotIn("sha256", manifeste)
+
+
+class TestMembresOptionnels(TestLecture):
+    def lire_optionnel(self, chemin):
+        work = self.racine / "work"
+        work.mkdir(exist_ok=True)
+        return archive.read_archive(
+            str(chemin),
+            str(work),
+            self.MEMBRES,
+            ("files.tar",),
+            "Not a backup of this ERP: %s",
+            optional=("extra.env",),
+        )
+
+    def test_an_optional_member_is_accepted(self):
+        chemin = self.archive(extra={"extra.env": b"X=1"})
+        self.lire_optionnel(chemin)
+        self.assertTrue((self.racine / "work" / "extra.env").exists())
+
+    def test_an_unknown_member_is_still_refused(self):
+        chemin = self.archive(extra={"autre.env": b"X=1"})
+        with self.assertRaises(archive.ArchiveError):
+            self.lire_optionnel(chemin)
+
+    def test_a_missing_required_member_is_refused(self):
+        chemin = self.archive()
+        with tarfile.open(chemin) as tar:
+            membres = {
+                m.name: tar.extractfile(m).read()
+                for m in tar.getmembers()
+                if m.name != "db.sql"
+            }
+        with tarfile.open(chemin, "w:gz") as tar:
+            for nom, donnees in membres.items():
+                info = tarfile.TarInfo(nom)
+                info.size = len(donnees)
+                tar.addfile(info, io.BytesIO(donnees))
+        with self.assertRaises(archive.ArchiveError):
+            self.lire_optionnel(chemin)
+
+
+class TestRetention(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = Path(tmp.name)
+        for nom in (
+            "erp-20261201-080000.tar.gz",
+            "erp-20261202-080000.tar.gz",
+            "erp-20261203-080000.tar.gz",
+            "erp-pre-upgrade-20261130-080000.tar.gz",
+            "erp_b-20261101-080000.tar.gz",
+        ):
+            (self.dest / nom).write_bytes(b"x")
+
+    def test_only_the_oldest_ordinary_archives_go(self):
+        partis = archive.prune(str(self.dest), "erp", 2)
+        self.assertEqual(
+            [os.path.basename(p) for p in partis],
+            ["erp-20261201-080000.tar.gz"],
+        )
+        self.assertEqual(
+            sorted(p.name for p in self.dest.iterdir()),
+            [
+                "erp-20261202-080000.tar.gz",
+                "erp-20261203-080000.tar.gz",
+                "erp-pre-upgrade-20261130-080000.tar.gz",
+                "erp_b-20261101-080000.tar.gz",
+            ],
+        )
+
+    def test_keep_below_one_is_refused(self):
+        with self.assertRaises(ValueError):
+            archive.prune(str(self.dest), "erp", 0)
+
+    def test_a_missing_folder_removes_nothing(self):
+        self.assertEqual(
+            archive.prune(str(self.dest / "absent"), "erp", 1), []
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

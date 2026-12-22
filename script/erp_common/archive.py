@@ -14,9 +14,12 @@ private/.gitignore propre à chaque ERP exclut du dépôt versionné.
 
 À la lecture, un membre qui sortirait du dossier d'extraction (chemin
 absolu, « .. », lien vers l'extérieur, type autre que fichier, dossier ou
-lien) est refusé avant toute écriture.
+lien) est refusé avant toute écriture. Un manifeste écrit avec digest
+porte l'empreinte sha256 de chaque membre, que verify_digests compare à
+ce qui a été extrait.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -126,14 +129,16 @@ def exposed(dest, name, stamp, member):
     return [p for p in (final, final + ".part", work) if committable(p)]
 
 
-def write(dest, name, stamp, plan, manifest, system):
+def write(dest, name, stamp, plan, manifest, system, digest=False):
     """Écrit l'archive <name>-<stamp>.tar.gz dans `dest` ; rend son chemin,
     ou None quand un membre échoue.
 
     `plan` est appelé sans argument une fois le dossier de travail créé et
     rend [(membre, argv, env)] : argv est une commande dont la sortie
     devient le membre, ou un chemin (str) copié tel quel. `manifest` est
-    écrit en manifest.json. Les membres se préparent dans un dossier
+    écrit en manifest.json ; `digest` y ajoute « sha256 », {membre:
+    empreinte} de chaque membre, que verify_digests relit. Les membres se
+    préparent dans un dossier
     .partial-* de `dest`, l'archive dans un .part en 0600, renommé par
     os.replace : aucun chemin final ne désigne une archive incomplète. Le
     dossier de travail et le .part partent dans tous les cas.
@@ -158,6 +163,14 @@ def write(dest, name, stamp, plan, manifest, system):
                 print(t("Cannot save %s:") % member)
                 print(err.strip()[-2000:])
                 return None
+        if digest:
+            manifest = dict(
+                manifest,
+                sha256={
+                    m: sha256_file(os.path.join(work, m))
+                    for m in sorted(os.listdir(work))
+                },
+            )
         with open(
             os.path.join(work, "manifest.json"), "w", encoding="utf-8"
         ) as f:
@@ -178,6 +191,61 @@ def write(dest, name, stamp, plan, manifest, system):
         partial = os.path.join(dest, f"{name}-{stamp}.tar.gz.part")
         if os.path.exists(partial):
             os.remove(partial)
+
+
+def sha256_file(path):
+    """L'empreinte sha256 du fichier `path`, en hexadécimal."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def verify_digests(work, manifest):
+    """Lève ArchiveError quand `manifest` n'a pas de « sha256 », ou qu'un
+    membre extrait dans `work` n'a pas l'empreinte qu'il y porte : une
+    archive tronquée ou altérée ne se restaure pas."""
+    sums = manifest.get("sha256")
+    if not isinstance(sums, dict) or not sums:
+        raise ArchiveError(t("The archive has no checksums."))
+    for member, expected in sorted(sums.items()):
+        path = os.path.join(work, member)
+        if os.path.basename(member) != member or not os.path.isfile(path):
+            raise ArchiveError(t("The archive has no member %s.") % member)
+        if sha256_file(path) != expected:
+            raise ArchiveError(
+                t("%s does not match its checksum: the archive is damaged.")
+                % member
+            )
+
+
+def prune(dest, name, keep):
+    """Retire de `dest` les archives ordinaires de `name` au-delà des
+    `keep` plus récentes ; rend les chemins retirés, les plus anciens
+    derniers.
+
+    Seule une archive nommée exactement <name>-<AAAAMMJJ-HHMMSS>.tar.gz
+    compte : une sauvegarde de sûreté (pre-upgrade, pre-restore) ou celle
+    d'une autre instance reste. Lève ValueError pour `keep` inférieur à 1,
+    qui retirerait l'archive à peine écrite."""
+    if keep < 1:
+        raise ValueError("keep must be at least 1")
+    pattern = re.compile(r"^%s-(\d{8}-\d{6})\.tar\.gz$" % re.escape(name))
+    try:
+        found = [f for f in os.listdir(dest) if pattern.match(f)]
+    except OSError:
+        return []
+    found.sort(key=lambda f: pattern.match(f).group(1), reverse=True)
+    removed = []
+    for f in found[keep:]:
+        path = os.path.join(dest, f)
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            continue
+        removed.append(path)
+    return removed
 
 
 def archives(erp, root, name):
@@ -250,19 +318,19 @@ def check_tar(path):
         raise ArchiveError(t("Unsafe or unreadable archive: %s") % e)
 
 
-def read_archive(path, work, members, nested, foreign):
+def read_archive(path, work, members, nested, foreign, optional=()):
     """Extrait l'archive `path` dans `work` et rend son manifest.json lu.
 
-    L'archive doit porter exactement les noms de `members`, sinon
-    ArchiveError avec le message `foreign` (clé de traduction, %s reçoit
-    `path`). Chaque membre de `nested` est un tar dont le contenu se
-    vérifie à son tour, sans être extrait. Un membre qui sortirait de son
-    dossier lève ArchiveError.
+    L'archive doit porter tous les noms de `members`, et d'autres
+    seulement parmi `optional`, sinon ArchiveError avec le message
+    `foreign` (clé de traduction, %s reçoit `path`). Chaque membre de
+    `nested` est un tar dont le contenu se vérifie à son tour, sans être
+    extrait. Un membre qui sortirait de son dossier lève ArchiveError.
     """
     try:
         with tarfile.open(path) as tar:
             names = set(tar.getnames())
-            if names != set(members):
+            if not set(members) <= names <= set(members) | set(optional):
                 raise ArchiveError(t(foreign) % path)
             extract(tar, work)
     except (tarfile.TarError, OSError) as e:
