@@ -37383,6 +37383,74 @@ TRANSLATIONS = {
         "fr": "essai {run}/{runs} : app arrêtée (am force-stop)",
         "en": "run {run}/{runs}: app stopped (am force-stop)",
     },
+    "peer first packet - Answer tap < {target:g} s": {
+        "fr": "premier paquet du pair - toucher de Répondre < {target:g} s",
+        "en": "peer first packet - Answer tap < {target:g} s",
+    },
+    "the process of {app} is not running: m5 --app call needs it alive behind a closed activity; open the app on the {account} account, an APK with voice calls on (CALL_VOICE=1), then run m5 again": {
+        "fr": "le processus de {app} ne tourne pas : m5 --app call le veut vivant derrière une activité fermée ; ouvrir l'app sur le compte {account}, un APK aux appels vocaux allumés (CALL_VOICE=1), puis relancer m5",
+        "en": "the process of {app} is not running: m5 --app call needs it alive behind a closed activity; open the app on the {account} account, an APK with voice calls on (CALL_VOICE=1), then run m5 again",
+    },
+    "dumpsys activity activities failed: {error}": {
+        "fr": "dumpsys activity activities a échoué : {error}",
+        "en": "dumpsys activity activities failed: {error}",
+    },
+    "run {run}/{runs}: app activity closed, process alive": {
+        "fr": "essai {run}/{runs} : activité de l'app fermée, processus vivant",
+        "en": "run {run}/{runs}: app activity closed, process alive",
+    },
+    "the activity of {app} is still open after {count} Back presses: bring the app to its first screen, then run m5 again": {
+        "fr": "l'activité de {app} est encore ouverte après {count} appuis sur Retour : ramener l'app à son premier écran, puis relancer m5",
+        "en": "the activity of {app} is still open after {count} Back presses: bring the app to its first screen, then run m5 again",
+    },
+    "the native call watch did not take over within {seconds} s of the activity closing: the APK has no native ringing, or the page handed it no voice-callable account; open the app on the {account} account, an APK of the phase 1 app with native ringing, then run m5 again": {
+        "fr": "l'écoute native des appels n'a pas pris le relais en {seconds} s après la fermeture de l'activité : l'APK n'a pas la sonnerie native, ou la page ne lui a remis aucun compte capable d'appel ; ouvrir l'app sur le compte {account}, un APK de l'app de la phase 1 avec la sonnerie native, puis relancer m5",
+        "en": "the native call watch did not take over within {seconds} s of the activity closing: the APK has no native ringing, or the page handed it no voice-callable account; open the app on the {account} account, an APK of the phase 1 app with native ringing, then run m5 again",
+    },
+    "the activity of {app} was already closed before m5 pressed Back, and no native call watch read since the bench started owns the bus now: open the app on the {account} account, then run m5 again": {
+        "fr": "l'activité de {app} était déjà fermée avant que m5 presse Retour, et aucune écoute native des appels lue depuis le lancement du banc ne tient le bus maintenant : ouvrir l'app sur le compte {account}, puis relancer m5",
+        "en": "the activity of {app} was already closed before m5 pressed Back, and no native call watch read since the bench started owns the bus now: open the app on the {account} account, then run m5 again",
+    },
+    "the native call watch took over but opened no socket within {seconds} s of the activity closing: the phone does not reach the server, or the session of the {account} account is no longer valid; open the app on that account, then run m5 again": {
+        "fr": "l'écoute native des appels a pris le relais mais n'a ouvert aucun socket en {seconds} s après la fermeture de l'activité : le téléphone ne joint pas le serveur, ou la session du compte {account} n'est plus valide ; ouvrir l'app sur ce compte, puis relancer m5",
+        "en": "the native call watch took over but opened no socket within {seconds} s of the activity closing: the phone does not reach the server, or the session of the {account} account is no longer valid; open the app on that account, then run m5 again",
+    },
+    "no call notification with « Répondre » within {seconds} s: the APK must turn voice calls on (CALL_VOICE=1), and the app must have started after the bench, on the {account} account; then run m5 again": {
+        "fr": "aucune notification d'appel avec « Répondre » en {seconds} s : l'APK doit allumer les appels vocaux (CALL_VOICE=1), et l'app avoir démarré après le banc, sur le compte {account} ; puis relancer m5",
+        "en": "no call notification with « Répondre » within {seconds} s: the APK must turn voice calls on (CALL_VOICE=1), and the app must have started after the bench, on the {account} account; then run m5 again",
+    },
+    "m5 of the phase 1 app: open the app on the {account} account, an APK with voice calls on (CALL_VOICE=1), keep the phone unlocked and the screen on, then leave it: the script closes the app, the peer rings it and the script answers in the notification, {runs} times": {
+        "fr": "m5 de l'app de la phase 1 : ouvrir l'app sur le compte {account}, un APK aux appels vocaux allumés (CALL_VOICE=1), garder le téléphone déverrouillé et l'écran allumé, puis ne plus y toucher : le script ferme l'app, le pair la fait sonner et le script répond dans la notification, {runs} fois",
+        "en": "m5 of the phase 1 app: open the app on the {account} account, an APK with voice calls on (CALL_VOICE=1), keep the phone unlocked and the screen on, then leave it: the script closes the app, the peer rings it and the script answers in the notification, {runs} times",
+    },
+    "peer audio on a new connection after the Answer tap": {
+        "fr": "son au pair sur une nouvelle connexion après le toucher de Répondre",
+        "en": "peer audio on a new connection after the Answer tap",
+    },
+    "the phone wrote activity_create and no [call] line of the page: the page writes its timing lines in a development web build only": {
+        "fr": "le téléphone a écrit activity_create et aucune ligne [call] de la page : la page n'écrit ses lignes de temps que dans une compilation web de développement",
+        "en": "the phone wrote activity_create and no [call] line of the page: the page writes its timing lines in a development web build only",
+    },
+    "no activity_create after the Answer tap: the APK is not a debug build, or the Answer reached an activity still open": {
+        "fr": "aucun activity_create après le toucher de Répondre : l'APK n'est pas une compilation de débogage, ou la réponse a atteint une activité encore ouverte",
+        "en": "no activity_create after the Answer tap: the APK is not a debug build, or the Answer reached an activity still open",
+    },
+    "m5 only: the app measured, probe (the phase 0 call probe, started by am start) or call (the phase 1 app, answered in its call notification)": {
+        "fr": "m5 seulement : l'app mesurée, probe (la sonde d'appel de la phase 0, lancée par am start) ou call (l'app de la phase 1, répondue dans sa notification d'appel)",
+        "en": "m5 only: the app measured, probe (the phase 0 call probe, started by am start) or call (the phase 1 app, answered in its call notification)",
+    },
+    "--app call applies to m5 only": {
+        "fr": "--app call ne vaut que pour m5",
+        "en": "--app call applies to m5 only",
+    },
+    "m5 --app call needs a chat channel, the {phone}–{peer} chat by default: channel {channel} is {kind}; leave out --channel, then run m5 again": {
+        "fr": "m5 --app call exige une conversation directe, par défaut celle de {phone}–{peer} : le canal {channel} est {kind} ; omettre --channel, puis relancer m5",
+        "en": "m5 --app call needs a chat channel, the {phone}–{peer} chat by default: channel {channel} is {kind}; leave out --channel, then run m5 again",
+    },
+    "not found": {
+        "fr": "introuvable",
+        "en": "not found",
+    },
     "am force-stop {app} failed: {error}": {
         "fr": "am force-stop {app} a échoué : {error}",
         "en": "am force-stop {app} failed: {error}",

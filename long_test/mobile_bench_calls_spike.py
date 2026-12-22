@@ -172,6 +172,20 @@ informe). Une condition tenue se marque PASS partout.
   établie : l'ancienne, encore « connected » juste après l'arrêt de
   l'app, fausserait la mesure ; après 20 s, refus. Cible < 4 s ; sans
   aucun essai chronométré, la condition n'est pas mesurée.
+  `--app call` measures the phase 1 app instead, from its `[call]` lines
+  (`activity_create` from native code, then `boot_join`, `join_start`,
+  `bus_ready`, `joined` and `first_audio` from the page, each shown as its
+  delay after `activity_create`). Each of the five runs closes the app's
+  activity with Back and keeps its process (`pidof`, `dumpsys activity
+  activities`), waits 5 s at most for the native call watch that rings
+  while no page owns the bus (the `[call]` lines `watch` `native`, then
+  `watch_socket` `open`, read since the run's first Back; a refusal
+  names the one missing), has the peer ring the phone's account, then
+  taps « Répondre » in the app's call notification through uiautomator, and
+  the peer hangs up after the run. No `am start` stands for that Answer:
+  native code accepts an Answer intent only with its per-process key and
+  for the call it holds. Same verdict: median `first_audio -
+  activity_create` < 4 s, the peer side counted from the tap.
 - m6 : appel vidéo du pair, PiP, toutes conditions d'information. La
   page passe en PiP, une petite fenêtre qui ne montre que la vidéo du
   pair ; l'utilisateur dit si elle bouge encore, puis touche la fenêtre
@@ -192,7 +206,10 @@ activity processes` de l'app (m1), `dumpsys telecom` (Android 13 et
 plus), `dumpsys audio` et `getprop ro.build.version.sdk` (m3), `dumpsys
 package` de l'app (la permission du micro, avant chaque mesure) et
 `pidof` (m5) ; seuls `am force-stop` et `am start` (m5) agissent, et
-jamais pour installer ou désinstaller. Il ne lit la base que par SELECT
+jamais pour installer ou désinstaller. `--app call` (m5) also reads
+`uiautomator dump` and acts by `input keyevent KEYCODE_BACK`, `cmd
+statusbar expand-notifications` (and `collapse`) and `input tap`, never
+by `am force-stop` nor `am start`. Il ne lit la base que par SELECT
 et n'écrit que dans le fichier de `--report`, en ajout, et, pour m1 et
 m3, les relevés bruts en JSON à côté (voir `chemin_brut`).
 
@@ -261,6 +278,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 try:
@@ -345,6 +363,35 @@ M5_LIBERATION = 20
 #: Le temps laissé au processus de l'app pour disparaître après
 #: `am force-stop`.
 M5_ARRET = 10
+#: The apps m5 measures (`--app`): `probe`, the phase 0 call probe, which
+#: writes `[spike]` lines and starts from `am start --es spike_join`;
+#: `call`, the phase 1 app, which writes `[call]` lines and starts from
+#: the Answer of its call notification.
+APPS = ("probe", "call")
+#: The logcat tags of the `[call]` lines: the WebView console, then the
+#: native code of the calls (CallPlugin.TAG), which writes
+#: `activity_create`.
+ETIQUETTES_APPEL = ("Capacitor/Console", "ErplibreCall")
+#: The `[call]` kinds the page writes after `activity_create` on a cold
+#: answer, in their order; m5 shows each one's delay. `bus_ready` is
+#: absent from an app that does not write it.
+M5_ETAPES = ("boot_join", "join_start", "bus_ready", "joined", "first_audio")
+#: The Back presses m5 gives the app to close its activity: Back goes back
+#: one screen, and only the first screen's Back finishes the activity.
+M5_RETOURS = 6
+#: The time, in seconds, the native call watch has after the activity
+#: closes to log its takeover of the bus (`watch` `native`) and the open
+#: socket of an account (`watch_socket` `open`): the page hands the bus
+#: over as its activity is destroyed, so nothing else could ring.
+M5_ECOUTE = 5
+#: The labels of the Answer and Decline actions of the app's call
+#: notification, in French and in English, compared casefolded: the page
+#: gives them in its own language.
+M5_REPONDRE = ("répondre", "answer")
+M5_REFUSER = ("refuser", "decline")
+#: Where `uiautomator dump` writes the screen on the phone; removed after
+#: each read.
+CONTENU_UI = "/data/local/tmp/m5_ui.xml"
 #: L'attente, en secondes, de `pip_action` après la consigne de toucher
 #: « Hang up » dans la fenêtre PiP.
 M6_ATTENTE = 60
@@ -388,6 +435,18 @@ ROUTES = {
 }
 
 _SPIKE = re.compile(r"\[spike\] (\{.*\})\s*$")
+#: The `[call] {...}` line of the phase 1 app, native or page.
+_APPEL = re.compile(r"\[call\] (\{.*\})\s*$")
+#: An activity record of the task list in `dumpsys activity activities`
+#: (`* Hist #0: ActivityRecord{1a2b3c u0 ca.erplibre.home/.MainActivity
+#: t42}`), its inside captured. The `mLast…` and `Resumed…` lines name
+#: records too, sometimes after their activity is gone: only the `Hist`
+#: lines list the activities alive.
+_HISTOIRE = re.compile(
+    r"^\s*\*?\s*Hist\s*#\s*\d+:\s*ActivityRecord\{([^}]*)\}", re.MULTILINE
+)
+#: The bounds `[x1,y1][x2,y2]` of a uiautomator node.
+_BORNES = re.compile(r"^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$")
 #: La ligne du périphérique de communication COURANT : celle
 #: d'AudioDeviceBroker (« Active communication device: »), ou une ligne
 #: « Communication device », `mCommunicationDevice`,
@@ -511,7 +570,19 @@ def ouvrir_le_banc():
 def parse_spike_line(ligne):
     """Le dict JSON d'une ligne logcat qui finit par `[spike] {...}`, ou
     None : autre ligne, ou JSON illisible ou qui n'est pas un objet."""
-    trouve = _SPIKE.search(ligne or "")
+    return _objet_de_ligne(_SPIKE, ligne)
+
+
+def parse_call_line(ligne):
+    """The JSON dict of a logcat line that ends with `[call] {...}`, the
+    timing lines of the phase 1 app, or None, as `parse_spike_line`."""
+    return _objet_de_ligne(_APPEL, ligne)
+
+
+def _objet_de_ligne(motif, ligne):
+    """The JSON object `motif` captures at the end of `ligne`, or None:
+    no match, unreadable JSON, or JSON that is not an object."""
+    trouve = motif.search(ligne or "")
     if not trouve:
         return None
     try:
@@ -519,6 +590,68 @@ def parse_spike_line(ligne):
     except ValueError:
         return None
     return valeur if isinstance(valeur, dict) else None
+
+
+def activite_ouverte(texte, app=APP):
+    """True when a `Hist` line of `dumpsys activity activities` (see
+    _HISTOIRE) names an activity of `app`: the activity is alive, and an
+    Answer would reach it by onNewIntent instead of creating it."""
+    return any(f" {app}/" in f" {r}" for r in _HISTOIRE.findall(texte or ""))
+
+
+def bouton_repondre(texte):
+    """The centre (x, y) of the Answer action of the app's call
+    notification in a `uiautomator dump`, or None.
+
+    An Answer is a node whose text, or content-desc without text, is one
+    of M5_REPONDRE, casefolded; it counts only when its parent also holds
+    a Decline (M5_REFUSER): the Reply of a messaging notification, also
+    « Répondre » in French, has no Decline beside it. Two such Answers,
+    two calls on screen, and none is chosen; an unreadable dump gives
+    None as well."""
+    debut = (texte or "").find("<")
+    if debut < 0:
+        return None
+    try:
+        racine = ET.fromstring(texte[debut:])
+    except ET.ParseError:
+        return None
+
+    def libelle(noeud):
+        return (noeud.get("text") or noeud.get("content-desc") or "").strip().casefold()
+
+    trouves = []
+    for parent in racine.iter("node"):
+        enfants = list(parent)
+        if not any(libelle(n) in M5_REFUSER for n in enfants):
+            continue
+        for noeud in enfants:
+            bornes = _BORNES.match(noeud.get("bounds") or "")
+            if libelle(noeud) in M5_REPONDRE and bornes:
+                x1, y1, x2, y2 = map(int, bornes.groups())
+                trouves.append(((x1 + x2) // 2, (y1 + y2) // 2))
+    return trouves[0] if len(trouves) == 1 else None
+
+
+def etapes_appel(evenements):
+    """(seconds from `activity_create` to `first_audio` or None, the
+    delays of M5_ETAPES) of a cold answer, read in the `[call]` lines
+    `evenements`.
+
+    The start is the first `activity_create`; each kind of M5_ETAPES
+    counts its first line after it, in seconds of the phone's clock (`t`,
+    in ms), in the order of M5_ETAPES. Without `activity_create`, nothing
+    is timed: (None, {})."""
+    creations = de_genre(evenements, "activity_create")
+    if not creations:
+        return None, {}
+    debut = creations[0]["t"]
+    etapes = {}
+    for genre in M5_ETAPES:
+        apres = [e for e in de_genre(evenements, genre) if e.get("t", -1) >= debut]
+        if apres:
+            etapes[genre] = (apres[0]["t"] - debut) / 1000
+    return etapes.get("first_audio"), etapes
 
 
 def rms_entre(a, b):
@@ -1464,14 +1597,20 @@ def verdict_m4(delta_on, delta_off):
     ]
 
 
-def verdict_m5(essais):
+def verdict_m5(essais, app="probe"):
     """m5 : `essais` liste de (secondes côté téléphone ou None, secondes
     côté pair ou None). Médianes relevées, cible M5_CIBLE ; un côté
-    qu'aucun essai n'a chronométré n'est pas mesuré (tenue None)."""
+    qu'aucun essai n'a chronométré n'est pas mesuré (tenue None).
+    With `app` "call", the peer side counts from the Answer tap instead
+    of `am start`."""
+    if app == "call":
+        cote_pair = t("peer first packet - Answer tap < {target:g} s")
+    else:
+        cote_pair = t("peer first packet - am start < {target:g} s")
     conditions = []
     for gabarit, rang in (
         (t("phone first_audio - activity_create < {target:g} s"), 0),
-        (t("peer first packet - am start < {target:g} s"), 1),
+        (cote_pair, 1),
     ):
         nom = gabarit.format(target=M5_CIBLE)
         valeurs = [e[rang] for e in essais if e[rang] is not None]
@@ -1661,12 +1800,18 @@ class Logcat:
     """Les lignes `[spike]` du téléphone `serial`, lues de `adb logcat`
     depuis le lancement ; chaque dict reçoit `hote`, l'instant de
     réception (time.monotonic). Garde aussi le dernier état audio reçu
-    par le ConnectionService de l'app (voir `etat_audio_app`)."""
+    par le ConnectionService de l'app (voir `etat_audio_app`).
 
-    def __init__(self, serial, popen=subprocess.Popen, clock=time.monotonic):
+    With `app` "call" (APPS), it reads the `[call]` lines of the phase 1
+    app instead, under ETIQUETTES_APPEL, and leaves the `[spike]` ones."""
+
+    def __init__(
+        self, serial, popen=subprocess.Popen, clock=time.monotonic, app="probe"
+    ):
         self.serial = serial
         self._popen = popen
         self._clock = clock
+        self._appel = app == "call"
         self._verrou = threading.Lock()
         self._lignes = []
         self._etat_audio = None
@@ -1683,7 +1828,7 @@ class Logcat:
             "-T",
             "1",
             "-s",
-            *(f"{e}:V" for e in ETIQUETTES),
+            *(f"{e}:V" for e in (ETIQUETTES_APPEL if self._appel else ETIQUETTES)),
             f"{ETIQUETTE_TELECOM}:I",
         ]
 
@@ -1695,7 +1840,7 @@ class Logcat:
 
     def _lire(self):
         for ligne in self._processus.stdout:
-            valeur = parse_spike_line(ligne)
+            valeur = (parse_call_line if self._appel else parse_spike_line)(ligne)
             if valeur is not None:
                 valeur["hote"] = self._clock()
                 with self._verrou:
@@ -1737,6 +1882,18 @@ def age_session(canal, run=subprocess.run):
         variables={"canal": canal, "login": TELEPHONE},
     )
     return float(sortie) if sortie else None
+
+
+def type_de_canal(canal, run=subprocess.run):
+    """The channel_type of discuss.channel `canal` ("chat", "channel",
+    "group"...), or None when no such channel exists."""
+    sortie = srv.psql(
+        "SELECT channel_type FROM discuss_channel WHERE id = :'canal'",
+        db=mb.DB,
+        run=run,
+        variables={"canal": canal},
+    )
+    return sortie or None
 
 
 def conversation_directe(run=subprocess.run):
@@ -1804,11 +1961,14 @@ class Essai:
         vider=vider_entree,
         sleep=time.sleep,
         clock=time.monotonic,
+        app="probe",
     ):
         self.pair = pair
         self.logcat = logcat
         self.canal = canal
         self.serial = serial
+        #: The app m5 measures (APPS), which picks the m5 of `jouer`.
+        self.app = app
         self.run = run
         self._ask = ask
         self._vider = vider
@@ -3190,6 +3350,293 @@ def mesure_m5(essai):
     return verdict_m5(essais)
 
 
+def processus_vivant(essai):
+    """True when `pidof` finds the process of APP."""
+    trouve = essai.adb("shell", "pidof", APP)
+    return trouve.returncode == 0 and bool((trouve.stdout or "").strip())
+
+
+def fermer_activite(essai, n, retours=M5_RETOURS):
+    """Closes the activity of APP and keeps its process: Back, one press a
+    second, until `dumpsys activity activities` lists no activity of APP
+    (activite_ouverte), `retours` presses at most. Returns the number of
+    presses, 0 when the activity was already closed. Refus when the
+    process is not running at a read (pidof), when dumpsys fails, or when
+    the activity outlives the presses. Announces the close of run `n` on
+    screen."""
+    for appui in range(retours + 1):
+        if not processus_vivant(essai):
+            raise Refus(
+                t(
+                    "the process of {app} is not running: m5 --app call needs it"
+                    " alive behind a closed activity; open the app on the"
+                    " {account} account, an APK with voice calls on"
+                    " (CALL_VOICE=1), then run m5 again"
+                ).format(app=APP, account=TELEPHONE)
+            )
+        lecture = essai.adb("shell", "dumpsys", "activity", "activities")
+        if lecture.returncode != 0:
+            raise Refus(
+                t("dumpsys activity activities failed: {error}").format(
+                    error=(lecture.stderr or lecture.stdout or "").strip()
+                )
+            )
+        if not activite_ouverte(lecture.stdout):
+            essai.signaler(
+                t("run {run}/{runs}: app activity closed, process alive").format(
+                    run=n, runs=M5_ESSAIS
+                )
+            )
+            return appui
+        if appui == retours:
+            break
+        essai.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        essai.sleep(1.0)
+    raise Refus(
+        t(
+            "the activity of {app} is still open after {count} Back presses:"
+            " bring the app to its first screen, then run m5 again"
+        ).format(app=APP, count=retours)
+    )
+
+
+def ecoute_native(evenements):
+    """The `watch` lines of `evenements` whose state is `native` with at
+    least one account: the native call watch owns the bus of the
+    voice-callable accounts the page handed over."""
+    return [
+        e
+        for e in de_genre(evenements, "watch")
+        if e.get("state") == "native"
+        and isinstance(e.get("accounts"), int)
+        and e["accounts"] > 0
+    ]
+
+
+def socket_natif_ouvert(evenements):
+    """The `watch_socket` lines of `evenements` whose event is `open`: a
+    native socket of the call watch connected to an account's bus."""
+    return [e for e in de_genre(evenements, "watch_socket") if e.get("event") == "open"]
+
+
+def etat_ecoute(evenements):
+    """The lines of `evenements` that tell the call watch's state now: the
+    last `watch` line, then the last `watch_socket` line of each account.
+    A takeover read from the start of the logcat counts only while no
+    later line undid it."""
+    montres = de_genre(evenements, "watch")[-1:]
+    sockets = {}
+    for e in de_genre(evenements, "watch_socket"):
+        sockets[e.get("acct")] = e
+    return montres + list(sockets.values())
+
+
+def attendre_ecoute_native(essai, depuis, delai=M5_ECOUTE):
+    """Waits until the logcat lines read since `depuis` hold a native
+    watch (ecoute_native), then an open native socket
+    (socket_natif_ouvert), both within `delai` seconds of the call.
+
+    `watch` `native` is written as the watch takes over, before its
+    socket subscribes: the two refusals tell a watch that never took over
+    (an APK without native ringing, or no voice-callable account handed
+    over by the page) from a socket that does not open.
+
+    `depuis` None is an activity already closed before the run: the
+    takeover happened earlier, so the lines are read from the start of
+    the logcat, and only the watch's state now counts (etat_ecoute)."""
+    limite = essai.clock() + delai
+
+    def lues():
+        if depuis is None:
+            return etat_ecoute(essai.logcat.evenements(None))
+        return essai.logcat.evenements(depuis)
+
+    try:
+        essai.attendre(
+            "watch native",
+            lambda: ecoute_native(lues()),
+            delai,
+            0.2,
+        )
+    except Echec:
+        if depuis is None:
+            raise Refus(
+                t(
+                    "the activity of {app} was already closed before m5 pressed"
+                    " Back, and no native call watch read since the bench"
+                    " started owns the bus now: open the app on the {account}"
+                    " account, then run m5 again"
+                ).format(app=APP, account=TELEPHONE)
+            ) from None
+        raise Refus(
+            t(
+                "the native call watch did not take over within {seconds} s of"
+                " the activity closing: the APK has no native ringing, or the"
+                " page handed it no voice-callable account; open the app on"
+                " the {account} account, an APK of the phase 1 app with native"
+                " ringing, then run m5 again"
+            ).format(seconds=delai, account=TELEPHONE)
+        ) from None
+    try:
+        essai.attendre(
+            "watch_socket open",
+            lambda: socket_natif_ouvert(lues()),
+            max(0.0, limite - essai.clock()),
+            0.2,
+        )
+    except Echec:
+        raise Refus(
+            t(
+                "the native call watch took over but opened no socket within"
+                " {seconds} s of the activity closing: the phone does not reach"
+                " the server, or the session of the {account} account is no"
+                " longer valid; open the app on that account, then run m5 again"
+            ).format(seconds=delai, account=TELEPHONE)
+        ) from None
+
+
+def lire_ecran(essai):
+    """The text of a `uiautomator dump` of the phone's screen, "" when it
+    fails (an animation in progress); the dump file is removed after."""
+    essai.adb("shell", "uiautomator", "dump", CONTENU_UI)
+    try:
+        return essai.adb("shell", "cat", CONTENU_UI).stdout or ""
+    finally:
+        essai.adb("shell", "rm", "-f", CONTENU_UI)
+
+
+def toucher_repondre(essai, delai=ATTENTE_INVITATION):
+    """Opens the notification shade, reads the screen until two reads in
+    a row place the Answer of the app's call notification at the same
+    point (bouton_repondre), `delai` seconds at most, then taps it there.
+    Returns the host instant (essai.clock) taken just before the tap.
+
+    Two reads that agree keep the tap off a shade that still moves: the
+    point of an older read could fall on Decline. Without an Answer, the
+    shade closes, the peer hangs up and Refus says what the app needs."""
+    essai.adb("shell", "cmd", "statusbar", "expand-notifications")
+    limite = essai.clock() + delai
+    precedent = None
+    while True:
+        point = bouton_repondre(lire_ecran(essai))
+        if point is not None and point == precedent:
+            instant = essai.clock()
+            essai.adb("shell", "input", "tap", str(point[0]), str(point[1]))
+            return instant
+        precedent = point
+        if essai.clock() > limite:
+            break
+        essai.sleep(0.5)
+    essai.adb("shell", "cmd", "statusbar", "collapse")
+    try:
+        essai.pair.run("hangup")
+    except Echec:
+        pass
+    raise Refus(
+        t(
+            "no call notification with « Répondre » within {seconds} s: the APK"
+            " must turn voice calls on (CALL_VOICE=1), and the app must have"
+            " started after the bench, on the {account} account; then run m5"
+            " again"
+        ).format(seconds=delai, account=TELEPHONE)
+    )
+
+
+def mesure_m5_appel(essai):
+    """m5 of the phase 1 app (`--app call`), five cold answers; returns
+    the conditions of `verdict_m5`.
+
+    Each run closes the app's activity with its process alive
+    (fermer_activite), waits for the native call watch that rings while
+    no page owns the bus, read since the run's first Back, or as it
+    stands now when the activity was already closed
+    (attendre_ecoute_native), lets the peer drop its last connection
+    (liberer), has the peer ring the phone's account, then taps
+    « Répondre » in the app's call notification (toucher_repondre).
+    That Answer creates the activity: native code accepts an Answer
+    intent only with its per-process key and for the call it holds, so
+    no `am start` can stand for it. The phone side is `first_audio -
+    activity_create` of the `[call]` lines (etapes_appel), whose other
+    kinds are shown per run; the peer side, the first packet on a new
+    connection after the tap. The peer hangs up after each run, which
+    ends the call of a chat channel on the phone; ouvrir refuses any
+    other channel. A run with `activity_create` and no line of the page,
+    or with no `activity_create` at all, adds a note on why."""
+    essai.preparer()
+    essai.faire(
+        t(
+            "m5 of the phase 1 app: open the app on the {account} account, an"
+            " APK with voice calls on (CALL_VOICE=1), keep the phone unlocked"
+            " and the screen on, then leave it: the script closes the app, the"
+            " peer rings it and the script answers in the notification, {runs}"
+            " times"
+        ).format(account=TELEPHONE, runs=M5_ESSAIS)
+    )
+    essais = []
+    sans_page = sans_creation = False
+    for n in range(1, M5_ESSAIS + 1):
+        depuis = essai.clock()
+        appuis = fermer_activite(essai, n)
+        attendre_ecoute_native(essai, depuis if appuis else None)
+        if essai.pair.run("state").get("channelId") == essai.canal:
+            essai.pair.run("hangup")
+        connues = liberer(essai)
+        essai.pair.run("call", channel_id=essai.canal, kind="voice")
+        t0 = toucher_repondre(essai)
+        try:
+            essai.attendre(
+                t("peer audio on a new connection after the Answer tap"),
+                lambda: nouvelle_reception(essai.pair.connexions(), connues),
+                30,
+                0.2,
+            )
+            cote_pair = essai.clock() - t0
+        except Echec:
+            cote_pair = None
+        try:
+            essai.attendre(
+                "first_audio",
+                lambda: de_genre(essai.logcat.evenements(t0), "first_audio"),
+                30,
+            )
+        except Echec:
+            pass
+        cote_tel, etapes = etapes_appel(essai.logcat.evenements(t0))
+        if not de_genre(essai.logcat.evenements(t0), "activity_create"):
+            sans_creation = True
+        elif not etapes:
+            sans_page = True
+        essai.dire(
+            t("run {run}: phone {phone}, peer {peer}").format(
+                run=n,
+                phone=t("n/a") if cote_tel is None else f"{cote_tel:.2f} s",
+                peer=t("n/a") if cote_pair is None else f"{cote_pair:.2f} s",
+            )
+        )
+        if etapes:
+            essai.dire(
+                "  [call] " + ", ".join(f"{g} +{s:.2f} s" for g, s in etapes.items())
+            )
+        essais.append((cote_tel, cote_pair))
+        essai.pair.run("hangup")
+        essai.sleep(5)
+    if sans_page:
+        essai.notes.append(
+            t(
+                "the phone wrote activity_create and no [call] line of the page:"
+                " the page writes its timing lines in a development web build only"
+            )
+        )
+    if sans_creation:
+        essai.notes.append(
+            t(
+                "no activity_create after the Answer tap: the APK is not a debug"
+                " build, or the Answer reached an activity still open"
+            )
+        )
+    return verdict_m5(essais, app="call")
+
+
 def mesure_m6(essai):
     """Appel vidéo du pair, puis PiP (voir l'en-tête) ; rend les
     conditions de `verdict_m6`. Les lignes `stats` se comptent de l'entrée
@@ -3286,7 +3733,7 @@ def jouer(essai, mesure, minutes, premier_plan=False):
             {
                 "m3": mesure_m3,
                 "m4": mesure_m4,
-                "m5": mesure_m5,
+                "m5": mesure_m5_appel if essai.app == "call" else mesure_m5,
                 "m6": mesure_m6,
                 "m7": mesure_m7,
             }[mesure](essai),
@@ -3325,6 +3772,24 @@ def ouvrir(args, run=subprocess.run):
         raise Refus(
             t("adb does not list {serial} as a device").format(serial=args.serial)
         )
+    # m5 --app call ends each run by hanging up the peer, which ends the
+    # phone's call only in a chat: in any other channel the phone stays in
+    # the call and the next run never rings.
+    if args.app == "call" and args.channel:
+        genre = type_de_canal(args.channel, run)
+        if genre != "chat":
+            raise Refus(
+                t(
+                    "m5 --app call needs a chat channel, the {phone}–{peer}"
+                    " chat by default: channel {channel} is {kind}; leave out"
+                    " --channel, then run m5 again"
+                ).format(
+                    phone=TELEPHONE,
+                    peer=PAIR_LOGIN,
+                    channel=args.channel,
+                    kind=genre or t("not found"),
+                )
+            )
     canal = args.channel or conversation_directe(run)
     if not canal:
         raise Refus(
@@ -3379,6 +3844,16 @@ def main(argv=None):
         ).format(gates=", ".join(PORTES)),
     )
     parser.add_argument(
+        "--app",
+        choices=APPS,
+        default="probe",
+        help=t(
+            "m5 only: the app measured, probe (the phase 0 call probe, started"
+            " by am start) or call (the phase 1 app, answered in its call"
+            " notification)"
+        ),
+    )
+    parser.add_argument(
         "--report", type=Path, help=t("append the table and the verdict to this file")
     )
     parser.add_argument(
@@ -3401,6 +3876,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.foreground and (args.rejudge or args.measure not in ("m1", "m2")):
         parser.error(t("--foreground applies to m1 and m2 only"))
+    if args.app == "call" and (args.rejudge or args.measure != "m5"):
+        parser.error(t("--app call applies to m5 only"))
     if args.rejudge is not None:
         return rejuger(args.rejudge, args.report)
     if not args.serial:
@@ -3410,9 +3887,9 @@ def main(argv=None):
     except (Refus, mb.BenchError) as e:
         print(t("refused: {error}").format(error=e), flush=True)
         return 2
-    logcat = Logcat(args.serial)
+    logcat = Logcat(args.serial, app=args.app)
     logcat.start()
-    essai = Essai(pair, logcat, canal, args.serial)
+    essai = Essai(pair, logcat, canal, args.serial, app=args.app)
     etalonnage = t("calibration run, information only: not the GATE verdict")
     if args.foreground:
         porte = f" ({etalonnage})"
@@ -3421,7 +3898,7 @@ def main(argv=None):
     maintenant = time.localtime()
     essai.dire(
         t("## {measure}{gate} — channel {channel}, {when}").format(
-            measure=args.measure,
+            measure=args.measure + (" --app call" if args.app == "call" else ""),
             gate=porte,
             channel=canal,
             when=time.strftime("%Y-%m-%d %H:%M", maintenant),
