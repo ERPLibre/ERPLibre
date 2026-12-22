@@ -3999,6 +3999,8 @@ MODULE_ACTION_LABEL = {
     " module that is not installed, nothing to carry",
     "merge_target_installed": "Installed at the source version: target of an"
     " OpenUpgrade merge",
+    "merge_as_rename": "Renamed: target of an OpenUpgrade merge without"
+    " migration script at this version",
     "no_code_uninstalled": "Uninstalled before the hop: no code in the next"
     " version",
     "hop_uninstall_skipped": "Kept: module data asked to uninstall it during"

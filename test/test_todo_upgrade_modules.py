@@ -21,6 +21,8 @@ Les noms de modules sont inventés.
 """
 
 import ast
+import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -210,6 +212,138 @@ class TestClassifyMerges(unittest.TestCase):
         # Une tête sans modèle, vers une cible sans modèle : refusé.
         self.assertEqual(tu.blocking_merges([tete], set()), [tete])
 
+    def test_a_target_without_scripts_passes_as_a_rename(self):
+        groupe = {
+            "target": "x_doc",
+            "heads": [],
+            "orphans": [],
+            "helpers": ["x_util"],
+        }
+        self.assertEqual(tu.blocking_merges([groupe], set(), set()), [])
+        self.assertEqual(
+            tu.blocking_merges([groupe], set(), {"x_doc"}), [groupe]
+        )
+        # Une cible avec modèles passe, scripts ou non.
+        self.assertEqual(
+            tu.blocking_merges([groupe], {"x_doc"}, {"x_doc"}), []
+        )
+
+
+class TestMergeTargetScripts(unittest.TestCase):
+    """Un checkout inventé dans un dossier temporaire."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.racine = self._tmp.name
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def fichier(self, *morceaux):
+        chemin = os.path.join(self.racine, *morceaux)
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w", encoding="utf-8") as handle:
+            handle.write("")
+        return chemin
+
+    def module(self, *dossier):
+        self.fichier(*dossier, "__manifest__.py")
+
+    def test_analysis_only_is_a_rename(self):
+        ou = ("odoo11.0", "OCA_OpenUpgrade", "addons", "x_doc")
+        self.module(*ou)
+        self.fichier(*ou, "migrations", "11.0.1.0", "openupgrade_analysis.txt")
+        self.fichier(*ou, "migrations", "11.0.1.0", "x_helper.py")
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 11, self.racine), {"x_doc": []}
+        )
+
+    def test_a_post_script_counts(self):
+        ou = ("odoo11.0", "OCA_OpenUpgrade", "odoo", "addons", "x_doc")
+        self.module(*ou)
+        script = self.fichier(
+            *ou, "migrations", "11.0.1.0", "post-migration.py"
+        )
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 11, self.racine),
+            {"x_doc": [script]},
+        )
+
+    def test_another_series_is_ignored_and_0_0_0_counts(self):
+        ou = ("odoo11.0", "OCA_OpenUpgrade", "addons", "x_doc")
+        self.module(*ou)
+        self.fichier(*ou, "migrations", "9.0.1.0", "pre-migration.py")
+        self.fichier(*ou, "migrations", "12.0.1.0", "pre-migration.py")
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 11, self.racine), {"x_doc": []}
+        )
+        script = self.fichier(*ou, "migrations", "0.0.0", "end-check.py")
+        sans_serie = self.fichier(*ou, "migrations", "1.1", "pre-move.py")
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 11, self.racine),
+            {"x_doc": sorted([script, sans_serie])},
+        )
+
+    def test_the_14_layout_counts(self):
+        self.module("odoo14.0", "odoo", "addons", "x_doc")
+        script = self.fichier(
+            "odoo14.0",
+            "OCA_OpenUpgrade",
+            "openupgrade_scripts",
+            "scripts",
+            "x_doc",
+            "14.0.1.0",
+            "pre-migration.py",
+        )
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 14, self.racine),
+            {"x_doc": [script]},
+        )
+
+    def test_an_addons_repository_counts(self):
+        depot = ("odoo16.0", "addons", "x_org_x_repo", "x_doc")
+        self.module(*depot)
+        script = self.fichier(
+            *depot, "migrations", "16.0.2.0", "post-migrate.py"
+        )
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 16, self.racine),
+            {"x_doc": [script]},
+        )
+
+    def test_a_target_without_code_is_unknown(self):
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 11, self.racine),
+            {"x_doc": None},
+        )
+
+    def test_folder_rule_follows_odoo(self):
+        self.assertTrue(tu.migration_folder_applies("0.0.0", 11))
+        self.assertTrue(tu.migration_folder_applies("11.0.1.0", 11))
+        self.assertTrue(tu.migration_folder_applies("1.0", 11))
+        self.assertFalse(tu.migration_folder_applies("10.0.1.0", 11))
+        # Avant 10, « 0.0.0 » n'est qu'une version plus ancienne que tout.
+        self.assertFalse(tu.migration_folder_applies("0.0.0", 9))
+        # Depuis 17, deux points ne portent pas encore de série.
+        self.assertTrue(tu.migration_folder_applies("1.0.1", 17))
+        self.assertFalse(tu.migration_folder_applies("1.0.1", 16))
+
+    def test_the_upgrades_folder_counts_from_13(self):
+        depot = ("odoo13.0", "addons", "x_org_x_repo", "x_doc")
+        self.module(*depot)
+        script = self.fichier(*depot, "upgrades", "1.1", "post-move.py")
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 13, self.racine),
+            {"x_doc": [script]},
+        )
+        depot = ("odoo12.0", "addons", "x_org_x_repo", "x_doc")
+        self.module(*depot)
+        self.fichier(*depot, "upgrades", "1.1", "post-move.py")
+        self.assertEqual(
+            tu.merge_target_scripts(["x_doc"], 12, self.racine),
+            {"x_doc": []},
+        )
+
 
 APRIORI = {
     "renamed": {},
@@ -357,6 +491,8 @@ class TestHandleAprioriMerges(unittest.TestCase):
         )
         with mock.patch.object(
             tu, "module_code_versions", return_value={"x_app": [12]}
+        ), mock.patch.object(
+            tu, "merge_target_scripts", return_value={"x_doc": None}
         ):
             self.assertFalse(self.lancer(obj))
 
@@ -375,7 +511,11 @@ class TestHandleAprioriMerges(unittest.TestCase):
         )
         with mock.patch.object(
             tu, "module_code_versions", return_value={"x_doc": []}
-        ), mock.patch("builtins.print") as imprime:
+        ), mock.patch.object(
+            tu, "merge_target_scripts", return_value={"x_doc": None}
+        ), mock.patch(
+            "builtins.print"
+        ) as imprime:
             refus = TodoUpgrade.handle_apriori_merges(
                 obj, "base_12", "base_13", 13
             )
@@ -388,9 +528,59 @@ class TestHandleAprioriMerges(unittest.TestCase):
         )
         self.assertIn("x_util → x_doc", texte)
         self.assertEqual(appels(obj, "install_from_database"), [])
+        # Rien à installer ni à désinstaller : la version reste active.
+        self.assertEqual(appels(obj, "switch_odoo"), [])
         self.assertEqual(
             appels(obj, "record_event")[0][1], "apriori_merge_guard"
         )
+
+    def test_a_target_without_scripts_passes_as_a_rename(self):
+        obj = pilote(
+            read_apriori=APRIORI,
+            modules_of_database=["x_util", "x_keep"],
+            installed_dependents=dependants(
+                {
+                    "base_12": {"x_util": ["x_keep"]},
+                    "base_13": {"x_util": ["x_keep"]},
+                }
+            ),
+        )
+        with mock.patch.object(
+            tu, "module_code_versions", return_value={"x_doc": []}
+        ), mock.patch.object(
+            tu, "merge_target_scripts", return_value={"x_doc": []}
+        ):
+            self.assertTrue(self.lancer(obj))
+        self.assertEqual(appels(obj, "record_event"), [])
+        self.assertEqual(appels(obj, "switch_odoo"), [])
+        self.assertEqual(
+            [
+                (a["step"], a["action"], a["module"])
+                for a in obj.dct_progression["module_actions"]
+            ],
+            [("13.0", "merge_as_rename", "x_doc")],
+        )
+
+    def test_a_target_with_scripts_is_refused(self):
+        obj = pilote(
+            read_apriori=APRIORI,
+            modules_of_database=["x_util", "x_keep"],
+            installed_dependents=dependants(
+                {
+                    "base_12": {"x_util": ["x_keep"]},
+                    "base_13": {"x_util": ["x_keep"]},
+                }
+            ),
+        )
+        with mock.patch.object(
+            tu, "module_code_versions", return_value={"x_doc": []}
+        ), mock.patch.object(
+            tu,
+            "merge_target_scripts",
+            return_value={"x_doc": ["x_doc/migrations/13.0.1.0/post-m.py"]},
+        ):
+            self.assertFalse(self.lancer(obj))
+        self.assertNotIn("module_actions", obj.dct_progression)
 
     def test_no_merge_in_apriori_reads_nothing(self):
         obj = pilote(

@@ -718,7 +718,83 @@ def classify_merges(
     return lst
 
 
-def blocking_merges(lst_group, set_target_with_models):
+def migration_folder_applies(nom, version):
+    """Vrai quand Odoo <version>.0 lit le dossier de migration nom.
+
+    La règle de odoo/modules/migration.py : « 0.0.0 » vaut pour toute
+    mise à jour depuis 10 (avant, c'est une version plus ancienne que
+    toute autre, jamais lue) ; un nom sans série (moins de deux points
+    jusqu'à 16, moins de trois depuis 17) reçoit celle du serveur ; un nom
+    avec série ne vaut que s'il commence par « <version>. ».
+    """
+    version = int(float(version))
+    if nom == "0.0.0":
+        return version >= 10
+    if nom.startswith(f"{version}."):
+        return True
+    return nom.count(".") < (2 if version < 17 else 3)
+
+
+def merge_target_scripts(lst_target, next_version, racine="."):
+    """{cible: [scripts de migration]} que Odoo <next_version>.0 exécuterait.
+
+    Cherche dans les dossiers de modules de odoo<V>.0/OCA_OpenUpgrade
+    (addons, odoo/addons, openerp/addons : OpenUpgrade 8 à 13, un Odoo
+    complet), dans ceux de addons_dirs_of_version, sous
+    <module>/migrations/<dossier>/ (et <module>/upgrades/<dossier>/,
+    que lit Odoo depuis 13), et dans
+    odoo<V>.0/OCA_OpenUpgrade/openupgrade_scripts/scripts/<module>/<dossier>/
+    (OpenUpgrade 14 et plus). Un script est un fichier *.py dont le nom
+    commence par « pre- », « post- » ou « end- », dans un dossier que
+    migration_folder_applies retient. Une cible sans code à cette version
+    (aucun manifeste dans ces dossiers de modules) vaut None : on ne sait
+    pas ce qui tournerait. Les chemins rendus sont triés.
+    """
+    version = int(float(next_version))
+    base_ou = os.path.join(racine, f"odoo{version}.0", "OCA_OpenUpgrade")
+    lst_dir = [
+        os.path.join(base_ou, "addons"),
+        os.path.join(base_ou, "odoo", "addons"),
+        os.path.join(base_ou, "openerp", "addons"),
+    ] + addons_dirs_of_version(version, racine)
+    dossier_scripts = os.path.join(base_ou, "openupgrade_scripts", "scripts")
+    tup_sous = ("migrations", "upgrades") if version >= 13 else ("migrations",)
+    dct = {}
+    for cible in lst_target:
+        lst_migration = [
+            os.path.join(d, cible, sous) for d in lst_dir for sous in tup_sous
+        ] + [os.path.join(dossier_scripts, cible)]
+        a_du_code = any(
+            os.path.isfile(os.path.join(d, cible, nom))
+            for d in lst_dir
+            for nom in ("__manifest__.py", "__openerp__.py")
+        )
+        lst_script = []
+        for migrations in lst_migration:
+            if not os.path.isdir(migrations):
+                continue
+            for dossier in sorted(os.listdir(migrations)):
+                chemin = os.path.join(migrations, dossier)
+                if not os.path.isdir(chemin) or not migration_folder_applies(
+                    dossier, version
+                ):
+                    continue
+                lst_script.extend(
+                    os.path.join(chemin, nom)
+                    for nom in sorted(os.listdir(chemin))
+                    if nom.endswith(".py")
+                    and nom.startswith(("pre-", "post-", "end-"))
+                    and os.path.isfile(os.path.join(chemin, nom))
+                )
+        dct[cible] = (
+            sorted(set(lst_script)) if a_du_code or lst_script else None
+        )
+    return dct
+
+
+def blocking_merges(
+    lst_group, set_target_with_models, set_target_with_scripts=None
+):
     """Les fusions que le palier ne peut pas passer.
 
     set_target_with_models : les modules, cibles et têtes, qui possèdent au
@@ -726,6 +802,14 @@ def blocking_merges(lst_group, set_target_with_models):
     passe que si une tête en possède : la migration de la cible reprend
     alors les tables de la tête. Sinon les scripts de migration de la cible
     tournent contre des tables qui n'existent pas.
+
+    set_target_with_scripts : les cibles qui ont des scripts de migration
+    à la version suivante, ou dont le code y est introuvable
+    (merge_target_scripts). Une cible hors de cet ensemble passe :
+    update_module_names d'openupgradelib lui donne l'état, la version et
+    les xmlids du module fusionné — un renommage de sa ligne quand la base
+    n'en a pas pour la cible — et aucun script ne lit de table. None :
+    toute cible compte comme en ayant.
     """
     return [
         g
@@ -733,6 +817,10 @@ def blocking_merges(lst_group, set_target_with_models):
         if (g["heads"] or g["orphans"] or g["helpers"])
         and g["target"] not in set_target_with_models
         and not set(g["heads"]) & set(set_target_with_models)
+        and (
+            set_target_with_scripts is None
+            or g["target"] in set_target_with_scripts
+        )
     ]
 
 
@@ -7215,7 +7303,12 @@ class TodoUpgrade:
 
         Puis la garde : rend False, avec un message, quand une fusion
         copierait encore un état installé sur une cible sans aucun modèle
-        dans la base, sans tête qui en ait ; True sinon.
+        dans la base, sans tête qui en ait, et dont des scripts de
+        migration tourneraient à next_version (merge_target_scripts) ;
+        True sinon. Une fusion vers une cible sans script passe comme un
+        renommage, notée « merge_as_rename » dans module_actions. La
+        version source n'est activée que pour désinstaller des orphelins
+        ou installer une cible qui y a son code.
         """
         apriori = self.read_apriori(next_version)
         if not apriori or not apriori["merged"]:
@@ -7240,7 +7333,15 @@ class TodoUpgrade:
             if (not g["heads"] and g["helpers"])
             or any(not dct_code_head.get(m) for m in g["heads"])
         )
-        if lst_orphan or lst_target:
+        # Le code se lit sur le disque : la version source n'est activée que
+        # s'il y a un module à désinstaller ou à installer.
+        dct_code = (
+            module_code_versions(lst_target, [next_version - 1])
+            if lst_target
+            else {}
+        )
+        lst_installable = [m for m in lst_target if dct_code.get(m)]
+        if lst_orphan or lst_installable:
             self.switch_odoo(next_version - 1)
         if lst_orphan:
             print(
@@ -7264,8 +7365,6 @@ class TodoUpgrade:
                         " nothing to carry",
                     )
         if lst_target:
-            dct_code = module_code_versions(lst_target, [next_version - 1])
-            lst_installable = [m for m in lst_target if dct_code.get(m)]
             if lst_installable:
                 print(
                     f"⧖ {t('Installed at the source version, target of an')}"
@@ -7284,7 +7383,7 @@ class TodoUpgrade:
                         f"{', '.join(groupe['heads'] + groupe['helpers'])}"
                         f" merged into it at Odoo {next_version}.0",
                     )
-        if lst_orphan or lst_target:
+        if lst_orphan or lst_installable:
             self.switch_odoo(next_version)
 
         lst_group = self.merge_groups(
@@ -7297,7 +7396,30 @@ class TodoUpgrade:
             [g["target"] for g in lst_group]
             + [m for g in lst_group for m in g["heads"]],
         )
-        lst_bloque = blocking_merges(lst_group, avec_modeles or set())
+        dct_scripts = merge_target_scripts(
+            sorted({g["target"] for g in lst_group}), next_version
+        )
+        avec_scripts = {c for c, lst in dct_scripts.items() if lst != []}
+        lst_sans_script = blocking_merges(lst_group, avec_modeles or set())
+        lst_bloque = blocking_merges(
+            lst_group, avec_modeles or set(), avec_scripts
+        )
+        for groupe in lst_sans_script:
+            if groupe in lst_bloque:
+                continue
+            membres = groupe["heads"] + groupe["orphans"] + groupe["helpers"]
+            print(
+                f"ℹ️ {t('Merged by OpenUpgrade into a module without')}"
+                f" {t('migration script at this version, a plain rename')} :"
+                f" {', '.join(membres)} → {groupe['target']}"
+            )
+            self.note_module_action(
+                f"{next_version}.0",
+                "merge_as_rename",
+                groupe["target"],
+                f"{', '.join(membres)} merged into it at Odoo"
+                f" {next_version}.0, no migration script: renamed",
+            )
         if not lst_bloque:
             return True
         print(

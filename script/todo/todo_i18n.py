@@ -35698,6 +35698,14 @@ TRANSLATIONS = {
         "fr": "installé, rien à porter",
         "en": "installed, nothing to carry",
     },
+    "Merged by OpenUpgrade into a module without": {
+        "fr": "Fusionnés par OpenUpgrade dans un module sans",
+        "en": "Merged by OpenUpgrade into a module without",
+    },
+    "migration script at this version, a plain rename": {
+        "fr": "script de migration à cette version, un simple renommage",
+        "en": "migration script at this version, a plain rename",
+    },
     "Installed at the source version, target of an": {
         "fr": "Installé à la version source, cible d'une",
         "en": "Installed at the source version, target of an",
@@ -35749,6 +35757,10 @@ TRANSLATIONS = {
     "Installed at the source version: target of an OpenUpgrade merge": {
         "fr": "Installé à la version source : cible d'une fusion d'OpenUpgrade",
         "en": "Installed at the source version: target of an OpenUpgrade merge",
+    },
+    "Renamed: target of an OpenUpgrade merge without migration script at this version": {
+        "fr": "Renommé : cible d'une fusion d'OpenUpgrade sans script de migration à cette version",
+        "en": "Renamed: target of an OpenUpgrade merge without migration script at this version",
     },
     "Uninstalled before the hop: no code in the next version": {
         "fr": "Désinstallé avant le palier : sans code dans la version suivante",
