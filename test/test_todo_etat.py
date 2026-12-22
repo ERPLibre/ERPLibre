@@ -396,6 +396,142 @@ class TestHooksMobile(unittest.TestCase):
         )
 
 
+def poser_deps_npm(app, verrou, installes=None):
+    """Une application npm sous `app` : son package.json, un
+    package-lock.json dont la table "packages" porte `verrou`
+    ({clé: entrée}), et node_modules avec chaque paquet de `installes`
+    ({nom: version}) ; pas de node_modules quand `installes` est None."""
+    os.makedirs(app, exist_ok=True)
+    with open(os.path.join(app, todo_etat.PACKAGE_JSON), "w") as fh:
+        json.dump({"name": "app-inventee"}, fh)
+    with open(os.path.join(app, todo_etat.LOCK_NPM), "w") as fh:
+        paquets = {"": {"name": "app-inventee"}, **verrou}
+        json.dump({"lockfileVersion": 3, "packages": paquets}, fh)
+    if installes is None:
+        return
+    os.makedirs(os.path.join(app, todo_etat.NODE_MODULES), exist_ok=True)
+    for nom, version in installes.items():
+        dossier = os.path.join(app, todo_etat.NODE_MODULES, nom)
+        os.makedirs(dossier)
+        with open(os.path.join(dossier, todo_etat.PACKAGE_JSON), "w") as fh:
+            json.dump({"name": nom, "version": version}, fh)
+
+
+INSTALLER_DEPS = "Install the mobile app's npm dependencies"
+
+
+class TestDepsMobile(unittest.TestCase):
+    """Les dépendances npm de l'application mobile face à son verrou, lues
+    dans les fichiers : chaque paquet du premier niveau, sauf les
+    optionnels, à la version du verrou."""
+
+    VERROU = {
+        "node_modules/typescript": {"version": "5.9.3", "dev": True},
+        "node_modules/@types/node": {"version": "24.0.1", "dev": True},
+        "node_modules/vite": {"version": "7.1.0"},
+        "node_modules/vite/node_modules/esbuild": {"version": "0.25.0"},
+        "node_modules/@esbuild/plateforme-inventee": {
+            "version": "0.25.0",
+            "optional": True,
+        },
+    }
+    INSTALLES = {"typescript": "5.9.3", "@types/node": "24.0.1", "vite": "7.1.0"}
+
+    def setUp(self):
+        self.racine = tempfile.mkdtemp(prefix="todo_etat_")
+        self.addCleanup(shutil.rmtree, self.racine)
+        self.app = os.path.join(self.racine, todo_etat.APP_MOBILE)
+
+    def test_without_the_app_nothing_is_shown(self):
+        self.assertEqual(todo_etat.ligne_deps_mobile(self.racine), "")
+
+    def test_without_package_json_or_lock_nothing_is_shown(self):
+        poser_deps_npm(self.app, self.VERROU)
+        os.remove(os.path.join(self.app, todo_etat.LOCK_NPM))
+        self.assertEqual(todo_etat.ligne_deps_mobile(self.racine), "")
+        poser_deps_npm(self.app, self.VERROU)
+        os.remove(os.path.join(self.app, todo_etat.PACKAGE_JSON))
+        self.assertEqual(todo_etat.ligne_deps_mobile(self.racine), "")
+
+    def test_missing_node_modules_is_an_alert(self):
+        poser_deps_npm(self.app, self.VERROU)
+        self.assertEqual(
+            todo_etat.ligne_deps_mobile(self.racine),
+            f"{todo_etat.ALERTE} "
+            + t("Mobile app npm dependencies not installed: no node_modules"),
+        )
+
+    def test_all_good(self):
+        """Le paquet imbriqué et l'optionnel absents ne comptent pas."""
+        poser_deps_npm(self.app, self.VERROU, self.INSTALLES)
+        self.assertEqual(
+            todo_etat.ligne_deps_mobile(self.racine),
+            f"{todo_etat.OK} {t('Mobile app npm dependencies match the lock')}",
+        )
+
+    def test_a_missing_package_is_named(self):
+        installes = dict(self.INSTALLES)
+        del installes["typescript"]
+        poser_deps_npm(self.app, self.VERROU, installes)
+        ligne = todo_etat.ligne_deps_mobile(self.racine)
+        self.assertTrue(ligne.startswith(todo_etat.ALERTE))
+        self.assertIn("(1)", ligne)
+        self.assertIn(t("{name} missing").format(name="typescript"), ligne)
+
+    def test_a_version_mismatch_is_named(self):
+        poser_deps_npm(self.app, self.VERROU, {**self.INSTALLES, "vite": "6.0.0"})
+        ligne = todo_etat.ligne_deps_mobile(self.racine)
+        self.assertTrue(ligne.startswith(todo_etat.ALERTE))
+        self.assertIn("(1)", ligne)
+        self.assertIn(
+            t("{name} {installed} instead of {locked}").format(
+                name="vite", installed="6.0.0", locked="7.1.0"
+            ),
+            ligne,
+        )
+
+    def test_an_optional_package_is_ignored(self):
+        """Absent ou installé à une autre version, l'optionnel ne compte
+        pas : npm ne le pose que sur la plateforme qu'il vise."""
+        poser_deps_npm(
+            self.app,
+            self.VERROU,
+            {**self.INSTALLES, "@esbuild/plateforme-inventee": "0.1.0"},
+        )
+        self.assertTrue(
+            todo_etat.ligne_deps_mobile(self.racine).startswith(todo_etat.OK)
+        )
+
+    def test_at_most_three_packages_are_named_with_the_count(self):
+        verrou = {f"node_modules/paquet-{i}": {"version": "1.0.0"} for i in range(5)}
+        poser_deps_npm(self.app, verrou, {})
+        ligne = todo_etat.ligne_deps_mobile(self.racine)
+        self.assertIn("(5)", ligne)
+        self.assertIn("paquet-2", ligne)
+        self.assertNotIn("paquet-3", ligne)
+        self.assertTrue(ligne.endswith(", …"))
+
+    def test_an_unreadable_lock_shows_nothing(self):
+        poser_deps_npm(self.app, self.VERROU, self.INSTALLES)
+        with open(os.path.join(self.app, todo_etat.LOCK_NPM), "w") as fh:
+            fh.write("{pas du json")
+        self.assertEqual(todo_etat.ligne_deps_mobile(self.racine), "")
+
+    def test_the_opening_summary_names_the_healthcheck_fix(self):
+        poser_deps_npm(self.app, self.VERROU)
+        manque = t("Mobile app npm dependencies not installed: no node_modules")
+        with mock.patch.object(todo_etat, "lignes_versions", return_value=[]):
+            ligne = next(x for x in todo_etat.bilan(self.racine) if manque in x)
+            self.assertTrue(
+                ligne.endswith(f"→ {t('Healthcheck')} › {t(INSTALLER_DEPS)}")
+            )
+            poser_deps_npm(self.app, self.VERROU, self.INSTALLES)
+            self.assertIn(
+                f"{todo_etat.OK} {t('Mobile app npm dependencies match the lock')}",
+                todo_etat.bilan(self.racine),
+            )
+
+
 class Terminal:
     def __init__(self, tty):
         self.tty = tty

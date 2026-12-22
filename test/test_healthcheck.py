@@ -2778,6 +2778,123 @@ class TestHooksMobile(DepotJetable):
         self.assertEqual(self.hooks_path(self.app), ".githooks")
 
 
+class TestDepsMobile(unittest.TestCase):
+    """Les dépendances npm de l'application mobile : sautées sans
+    l'application ou sans son verrou, offertes à `npm ci` sinon, lancé
+    dans l'application et seulement après un oui."""
+
+    def setUp(self):
+        self.racine = tempfile.mkdtemp(prefix="healthcheck_")
+        self.addCleanup(shutil.rmtree, self.racine)
+        self.app = os.path.join(self.racine, h.todo_etat.APP_MOBILE)
+
+    def ctx(self):
+        ctx = h.Contexte(self.racine)
+        ctx.commencer()
+        return ctx
+
+    def poser_app(self, typescript=None):
+        """L'application, un verrou qui demande typescript 5.9.3, et
+        node_modules avec typescript à la version `typescript` (absent si
+        None)."""
+        ecrire(self.app, "package.json", '{"name": "app-inventee"}')
+        verrou = {"packages": {"node_modules/typescript": {"version": "5.9.3"}}}
+        ecrire(self.app, "package-lock.json", json.dumps(verrou))
+        os.makedirs(os.path.join(self.app, "node_modules"))
+        if typescript:
+            ecrire(
+                self.app,
+                "node_modules/typescript/package.json",
+                json.dumps({"version": typescript}),
+            )
+
+    def test_without_the_app_the_check_is_skipped(self):
+        resultat = h.verifier_deps_mobile(self.ctx())
+        self.assertEqual(resultat.statut, h.SAUTE)
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_matching_dependencies_are_ok(self):
+        self.poser_app(typescript="5.9.3")
+        resultat = h.verifier_deps_mobile(self.ctx())
+        self.assertEqual(resultat.statut, h.OK)
+        self.assertEqual(resultat.resolutions, [])
+
+    def test_a_missing_package_offers_npm_ci(self):
+        self.poser_app()
+        resultat = h.verifier_deps_mobile(self.ctx())
+        self.assertEqual(resultat.statut, h.ALERTE)
+        self.assertIn("typescript", resultat.resume)
+        self.assertEqual([r.cle for r in resultat.resolutions], [h.DEPS_MOBILE])
+
+    def test_it_is_an_environment_check_run_at_menu_opening(self):
+        """Il ne lit que des fichiers : sa place est dans la passe
+        d'ouverture du menu."""
+        self.assertIn(("environnement", h.verifier_deps_mobile), h.VERIFICATIONS)
+        self.assertIn(h.verifier_deps_mobile, h.VERIFICATIONS_IMMEDIATES)
+        self.poser_app()
+        with mock.patch("builtins.print") as imprime:
+            resultats = h.verifier_en_silence(self.ctx(), [h.verifier_deps_mobile])
+        imprime.assert_not_called()
+        self.assertEqual([r.cle for r in resultats[0].resolutions], [h.DEPS_MOBILE])
+
+    def test_the_resolution_runs_nothing_without_a_yes(self):
+        lances, lignes = [], []
+        self.assertFalse(
+            h._installer_deps_mobile(
+                self.ctx(),
+                lambda _q: "",
+                lignes.append,
+                lancer=lambda c: lances.append(c) or 0,
+            )
+        )
+        self.assertEqual(lances, [])
+        self.assertIn("vite", lignes[0])
+        self.assertEqual(lignes[-1], t("Nothing changed."))
+
+    def test_the_resolution_runs_npm_ci_after_a_yes(self):
+        lances, lignes = [], []
+        self.assertTrue(
+            h._installer_deps_mobile(
+                self.ctx(),
+                lambda _q: "o",
+                lignes.append,
+                lancer=lambda c: lances.append(c) or 0,
+            )
+        )
+        self.assertEqual(lances, [["npm", "ci"]])
+        self.assertIn("   $ cd mobile/erplibre_home_mobile && npm ci", lignes)
+        self.assertEqual(
+            lignes[-1], f"✅ {t('Mobile app npm dependencies installed!')}"
+        )
+
+    def test_a_failed_npm_ci_names_its_code(self):
+        lignes = []
+        self.assertFalse(
+            h._installer_deps_mobile(
+                self.ctx(), lambda _q: "o", lignes.append, lancer=lambda c: 1
+            )
+        )
+        self.assertEqual(lignes[-1], f"❌ npm ci : {t('failure, code')} 1")
+
+    def test_the_menu_resolution_runs_npm_ci_in_the_app(self):
+        self.poser_app()
+        resolution = h.verifier_deps_mobile(self.ctx()).resolutions[0]
+        termine = subprocess.CompletedProcess(["npm", "ci"], 0)
+        with mock.patch.object(h.subprocess, "run", return_value=termine) as run:
+            self.assertTrue(
+                h.executer_resolution(
+                    self.ctx(), resolution, lambda _q: "o", lambda _l: None
+                )
+            )
+        run.assert_called_once_with(["npm", "ci"], cwd=self.app)
+
+    def test_a_missing_npm_is_a_failure(self):
+        with mock.patch.object(h.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertFalse(
+                h._installer_deps_mobile(self.ctx(), lambda _q: "o", lambda _l: None)
+            )
+
+
 class TestCommandesClaude(unittest.TestCase):
     """Les commandes Claude manquantes ou périmées : offertes au
     déploiement, sans jamais écrire dans le vrai ~/.claude."""

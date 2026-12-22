@@ -3085,10 +3085,13 @@ class MobileMenuMixin:
     def _mobile_typecheck(self):
         """Lance `npm run typecheck` dans le dépôt de l'application, sortie
         affichée au fil de l'eau, et rend son code de sortie ; None quand
-        le script manque, que node_modules manque ou que Ctrl+C l'a arrêté.
+        le script manque, que tsc manque de node_modules/.bin ou que Ctrl+C
+        l'a arrêté.
 
         Le script est celui du package.json de l'application : une branche
-        qui ne le déclare pas est nommée et rien ne part. Il vérifie les
+        qui ne le déclare pas est nommée et rien ne part. Sans tsc, les
+        dépendances npm ne suivent pas le verrou, et la ligne nomme la
+        résolution du bilan de santé qui les réinstalle. Il vérifie les
         types de l'application et de ses tests en mode strict, sans rien
         construire ni installer."""
         app = mobile_uia.app_dir(RACINE)
@@ -3104,11 +3107,15 @@ class MobileMenuMixin:
             chemin = mobile_uia.APP_MOBILE / "package.json"
             print(f"  ⚠ {message.format(path=chemin)}")
             return None
-        if not (app / "node_modules").is_dir():
+        if not (app / "node_modules" / ".bin" / "tsc").exists():
             message = t(
-                "node_modules is missing in {path}: run npm ci in the mobile app first."
+                "tsc is missing from {path}: the mobile app's npm dependencies do not match its lock."
             )
-            print(f"  ⚠ {message.format(path=mobile_uia.APP_MOBILE)}")
+            chemin = mobile_uia.APP_MOBILE / "node_modules" / ".bin"
+            resolution = t("Install the mobile app's npm dependencies")
+            print(
+                f"  ⚠ {message.format(path=chemin)} → {t('Healthcheck')} › {resolution}"
+            )
             return None
         print(
             f"  {t('Checks the types of the app and its tests in strict mode; nothing is built or installed.')}"

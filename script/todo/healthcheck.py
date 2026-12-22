@@ -167,6 +167,7 @@ TITRES = {
     "verifier_hooks_mobile": "Mobile app git hooks",
     "verifier_venv": "Odoo venv",
     "verifier_dependances_venvs": "Venv dependencies",
+    "verifier_deps_mobile": "Mobile app npm dependencies",
     "verifier_disque": "Free disk space",
     "verifier_postgresql": "PostgreSQL",
     "verifier_odoo": "Odoo HTTP port",
@@ -196,6 +197,7 @@ ICONES_VERIFICATIONS = {
     "verifier_hooks_mobile": "📱",
     "verifier_venv": "🧪",
     "verifier_dependances_venvs": "📦",
+    "verifier_deps_mobile": "🧱",
     "verifier_disque": "💾",
     "verifier_postgresql": "🐘",
     "verifier_odoo": "🌐",
@@ -1841,8 +1843,9 @@ def verifier_branches(ctx):
 
 
 def _resultat_hooks(nom, ligne, resolution):
-    """Le Resultat d'une ligne d'état de hooks de todo_etat, non vide : OK
-    sous la coche, sinon une alerte qui offre `resolution`."""
+    """Le Resultat d'une ligne d'état de todo_etat (hooks, dépendances npm
+    de l'application), non vide : OK sous la coche, sinon une alerte qui
+    offre `resolution`."""
     icone, _, texte = ligne.partition(" ")
     if icone == todo_etat.OK:
         return Resultat(nom, OK, texte.strip())
@@ -2179,6 +2182,41 @@ def _mettre_a_jour_venvs(venvs, demander, sortie, mettre_a_jour_venv):
         sortie(f"── {choix['venv']} ──")
         mettre_a_jour_venv(choix)
     return True
+
+
+def verifier_deps_mobile(ctx):
+    """Les dépendances npm de l'application mobile face au package-lock.json
+    de sa branche extraite, lues dans les fichiers par
+    todo_etat.ligne_deps_mobile : sautée sans l'application ou sans son
+    verrou, une alerte qui offre `npm ci` sinon."""
+    nom = titre(verifier_deps_mobile)
+    app = todo_etat.APP_MOBILE
+    ctx.noter(f"cat {os.path.join(app, todo_etat.LOCK_NPM)}")
+    ctx.noter(
+        "cat "
+        + os.path.join(
+            app, todo_etat.NODE_MODULES, f"<{t('name')}>", todo_etat.PACKAGE_JSON
+        )
+    )
+    ligne = todo_etat.ligne_deps_mobile(ctx.racine)
+    if not ligne:
+        return Resultat(nom, SAUTE, t("no mobile app, or no package-lock.json in it"))
+    return _resultat_hooks(
+        nom,
+        ligne,
+        Resolution(
+            DEPS_MOBILE,
+            "🧱 " + t("Install the mobile app's npm dependencies"),
+            [
+                t(
+                    "npm ci, in the mobile app, rebuilds node_modules exactly from the package-lock.json of the branch checked out; it runs after a yes."
+                )
+            ],
+        ),
+    )
+
+
+DEPS_MOBILE = "deps_mobile"
 
 
 def verifier_disque(ctx):
@@ -2849,6 +2887,7 @@ VERIFICATIONS = (
     ("code", verifier_hooks_mobile),
     ("environnement", verifier_venv),
     ("environnement", verifier_dependances_venvs),
+    ("environnement", verifier_deps_mobile),
     ("environnement", verifier_disque),
     ("environnement", verifier_postgresql),
     ("environnement", verifier_odoo),
@@ -2868,6 +2907,7 @@ VERIFICATIONS = (
 VERIFICATIONS_IMMEDIATES = (
     verifier_hooks,
     verifier_hooks_mobile,
+    verifier_deps_mobile,
     verifier_commandes_claude,
     verifier_skills_odoo,
     verifier_hooks_telemetrie,
@@ -3074,6 +3114,8 @@ def executer_resolution(
         return _installer_hooks(ctx, demander, sortie)
     if resolution.cle == HOOKS_MOBILE:
         return _installer_hooks_mobile(ctx, demander, sortie)
+    if resolution.cle == DEPS_MOBILE:
+        return _installer_deps_mobile(ctx, demander, sortie)
     if resolution.cle == SKILLS_ODOO:
         return _installer_skills_odoo(ctx, sortie)
     if resolution.cle == TELEMETRIE:
@@ -3246,6 +3288,48 @@ def _installer_hooks_mobile(ctx, demander, sortie):
             t("Mobile app git hooks not installed."),
         ),
     )
+
+
+def _installer_deps_mobile(ctx, demander, sortie, lancer=None):
+    """Lance `npm ci` dans le dépôt de l'application mobile, sur un oui :
+    npm supprime node_modules puis le rebâtit exactement depuis le
+    package-lock.json de la branche extraite. Un processus qui lit
+    node_modules à ce moment, un vite ou un vitest lancé, peut en être
+    perturbé ; la question le dit. `lancer(argv)` rend le code de sortie,
+    la commande tournant depuis l'application par défaut. Rend True quand
+    npm ci a réussi ; la vérification qui repasse ensuite relit l'état."""
+    app = os.path.join(ctx.racine, todo_etat.APP_MOBILE)
+    sortie(
+        t(
+            "npm ci deletes node_modules and rebuilds it from the package-lock.json of the branch checked out in the mobile app: a process using it at that moment, a running vite or vitest, can be disturbed."
+        )
+    )
+    if not _oui(demander, f"💬 {t('Run npm ci in the mobile app now? (y/N): ')}"):
+        sortie(t("Nothing changed."))
+        return False
+    lancer = lancer or _lancer_dans(app)
+    commande = ["npm", "ci"]
+    sortie(f"   $ cd {todo_etat.APP_MOBILE} && {shlex.join(commande)}")
+    code = lancer(commande)
+    if code:
+        sortie(f"❌ {shlex.join(commande)} : {t('failure, code')} {code}")
+        return False
+    sortie(f"✅ {t('Mobile app npm dependencies installed!')}")
+    return True
+
+
+def _lancer_dans(dossier):
+    """`lancer(commande)` qui fait tourner la commande depuis `dossier`,
+    dans le terminal, et rend son code de sortie ; 127, comme le shell,
+    quand le programme est introuvable."""
+
+    def lancer(commande):
+        try:
+            return subprocess.run(commande, cwd=dossier).returncode
+        except OSError:
+            return 127
+
+    return lancer
 
 
 def _installer_jeu_de_hooks(ctx, depot, dossier, installer, demander, sortie, bilans):

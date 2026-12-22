@@ -1438,9 +1438,10 @@ class LeRapportGradle(Base):
 
 
 class LaVerificationDesTypes(Base):
-    def poser_app(self, scripts=None, node_modules=True):
+    def poser_app(self, scripts=None, node_modules=True, tsc=True):
         """Le dépôt de l'application, son package.json déclarant `scripts`
-        (typecheck par défaut), et node_modules quand demandé."""
+        (typecheck par défaut), node_modules quand demandé, et son
+        .bin/tsc quand demandé aussi."""
         app = self.racine / mobile_uia.APP_MOBILE
         app.mkdir(parents=True)
         if scripts is None:
@@ -1448,6 +1449,9 @@ class LaVerificationDesTypes(Base):
         (app / "package.json").write_text(json.dumps({"scripts": scripts}))
         if node_modules:
             (app / "node_modules").mkdir()
+            if tsc:
+                (app / "node_modules" / ".bin").mkdir()
+                (app / "node_modules" / ".bin" / "tsc").write_text("")
         return app
 
     def test_the_command_runs_npm_typecheck_in_the_app(self):
@@ -1495,8 +1499,22 @@ class LaVerificationDesTypes(Base):
     def test_missing_node_modules_runs_nothing(self):
         self.poser_app(node_modules=False)
         sortie = self.jouer("_mobile_typecheck")
-        self.assertIn("⚠ node_modules manque", sortie)
-        self.assertIn("npm ci", sortie)
+        self.assertIn("⚠ tsc manque dans", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_without_tsc_it_points_at_the_healthcheck_fix(self):
+        """Un npm install d'une branche plus ancienne retire tsc : la ligne
+        dit que les dépendances ne suivent pas le verrou et nomme la
+        résolution du bilan de santé, au lieu de lancer une commande qui
+        finirait sur « tsc: not found »."""
+        self.poser_app(tsc=False)
+        sortie = self.jouer("_mobile_typecheck")
+        self.assertIn("erplibre_home_mobile/node_modules/.bin", sortie)
+        self.assertIn("ne suivent pas son verrou", sortie)
+        self.assertIn(
+            "→ 🩺 Bilan de santé › Installer les dépendances npm de l'application mobile",
+            sortie,
+        )
         self.assertEqual([], self.todo.execute.commandes)
 
     def test_ctrl_c_returns_to_the_menu(self):
