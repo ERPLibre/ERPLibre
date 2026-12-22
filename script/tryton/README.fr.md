@@ -16,6 +16,13 @@ leur sha256. Ajouter une série plus tard, c'est une entrée de plus sous
 | `install_native.py` | Installe une instance : PostgreSQL, Python par uv, trytond et modules, Node par nvm, sao, données de démonstration ; une unité systemd utilisateur en développement, trois unités du système sous gunicorn en production (`--mode prod`) |
 | `run.py` | `start`, `restart`, `stop`, `status`, `logs` d'une instance, de développement ou de production ; `start` laisse en place un serveur qui répond déjà, `restart` remplace toujours le processus |
 | `pin.py` | `show` l'épinglage, `update` trytond et sao à la dernière version de la série, versions retirées écartées (à blanc sans `--apply`) |
+| `backup.py` | `create` une archive d'une instance (vidage de la base au format personnalisé, dossier de données, `trytond.conf`, manifeste et sha256), `list` les archives, `restore` l'une d'elles (voir `restore.py`) |
+| `restore.py` | Restaure une archive sur une instance inscrite, la même ou une autre, après une sauvegarde de sûreté |
+| `upgrade.py` | Monte une instance au dernier correctif épinglé de sa série, sauvegarde d'abord, défaite sur échec |
+| `doctor.py` | Bilan de santé : services, port, page, base, versions, sao, secrets, disque, nginx |
+| `fleet.py` | `list` les instances, `remove` l'une d'elles (unités, base, fichiers) après confirmation |
+| `detect.py` | Trouve les installations Tryton de cette machine ou par SSH, et celles qui manquent au registre |
+| `integrity.py` | Versions et fichiers installés contre l'épinglage et leur RECORD, sha256 de l'archive de sao |
 | `demo_data.py` | Données de démonstration par proteus, lancé par le Python de l'instance |
 | `lib_tryton.py` | Décisions pures : épinglage, systèmes acceptés, configuration rendue |
 | `native_prod.py` | Les étapes de production : compte système, dossiers, droits, unités du système |
@@ -195,3 +202,87 @@ s'installe avec Node 26 et npm 12 (`npm install --production
 aucun paquet de production n'a de script d'installation. Passer à une
 autre version majeure, c'est la même vérification, puis la valeur `node`
 de la série.
+
+## Exploitation
+
+```bash
+python3 script/tryton/backup.py create --instance tryton [--keep 7]
+python3 script/tryton/backup.py create --instance tryton --with-secrets
+python3 script/tryton/backup.py list
+python3 script/tryton/backup.py restore --instance tryton \
+    --archive private/tryton/backups/tryton/tryton-<date>.tar.gz \
+    --confirm tryton --force
+python3 script/tryton/upgrade.py --instance tryton [--refresh-pin]
+python3 script/tryton/doctor.py --all
+python3 script/tryton/integrity.py --instance tryton --files
+python3 script/tryton/fleet.py list
+python3 script/tryton/fleet.py remove --instance tryton --dry-run
+python3 script/tryton/detect.py --local
+```
+
+Ces outils suivent `script/dolibarr/` et partagent `script/erp_common/` :
+écriture atomique de l'archive, extraction sûre, registre, pilote du
+retrait, sonde, bilan. Chacun lit l'instance dans
+`private/tryton/instances.json` et vaut pour les instances de développement
+comme de production ; les étapes de production passent par `sudo`.
+
+**Sauvegarde.** Une archive `<instance>-<date>.tar.gz` porte `db.dump`
+(`pg_dump --format=custom`, sous le compte de base de l'instance par TCP,
+son mot de passe de `secrets.env` passé par l'environnement), `data.tar`
+(le dossier `[database] path`, le magasin de fichiers de trytond, un
+sous-dossier par base), `trytond.conf` et `manifest.json` (série,
+versions, sha256 de chaque membre). Sans `--with-secrets`, le mot de passe
+de la base est ôté de l'`uri` de `trytond.conf` et `secrets.env` n'y est
+pas ; `--with-secrets` garde les deux, pour reconstruire une instance
+perdue. Les archives vont sous `private/tryton/backups/<instance>/` (0600
+dans un dossier 0700, ignoré par git) ; un dossier que git pourrait
+commiter est refusé. `--keep N` garde les N archives ordinaires les plus
+récentes ; les archives de sûreté (`pre-upgrade`, `pre-restore`) restent.
+
+**Restauration.** `--confirm` doit redire le nom de l'instance, et une
+base existante ne se remplace qu'avec `--force`, après une sauvegarde de
+sûreté. L'archive se vérifie d'abord : ses membres, leur sha256, aucun
+membre qui sortirait de son dossier ; une sauvegarde d'une autre série,
+plus récente que le `trytond` de l'instance, d'une version illisible, ou
+dont le nom de base n'est pas un nom simple (il devient un chemin sous le
+dossier de données), est refusée. Puis : services
+arrêtés, base supprimée et recréée sous le compte de l'instance,
+`pg_restore --single-transaction --role=<compte>`, dossier de données
+remplacé (le sous-dossier du magasin prend le nom de la base cible quand
+l'archive vient d'une autre instance), `trytond-admin -d <base> --all -p`
+avec le mot de passe d'administrateur de `secrets.env` de la cible,
+services relancés, page de sao attendue. Toute erreur, prévue ou non,
+relance les services arrêtés et nomme la sauvegarde de sûreté. La cible
+garde son propre `trytond.conf`, ses secrets et son code.
+
+**Montée.** Dans la série seulement : un autre `--series` est refusé, car
+Tryton migre le schéma d'une série à l'autre et peut demander des actions
+manuelles. La cible est l'épinglage de la série de l'instance ;
+`--refresh-pin` lance d'abord `pin.py update --apply`. Étapes :
+sauvegarde, `uv pip freeze` du venv, services arrêtés, `uv pip install` de
+la série (roues seules), nouveau sao quand sa version change (un sao
+absent s'installe), en production le code rendu lisible au compte de
+l'instance, `trytond-admin -d <base> --all` (la commande de mise à jour
+documentée, exigée à chaque correctif), services relancés. Sur tout échec,
+`uv pip sync` remet le venv, l'ancien sao et l'ancien épinglage
+reviennent, et la sauvegarde est restaurée dès que `trytond-admin` a
+touché la base. Quand `uv pip sync` échoue lui-même, la base n'est pas
+restaurée et les services restent arrêtés : le message nomme l'état gardé
+du venv et la sauvegarde à restaurer à la main. La cible est trytond et
+sao : les modules et proteus, épinglés à la série seule, reçoivent leurs
+correctifs avec le prochain correctif de trytond ou de sao.
+
+**Bilan, intégrité.** `doctor.py` rend ok, warn ou fail par vérification
+et sort en 1 au moindre fail ; il ne demande jamais de mot de passe
+(`sudo -n` pour le `trytond.conf` de production). `integrity.py --files`
+vérifie chaque fichier de trytond, de proteus et des modules contre le
+sha256 du `RECORD` de sa distribution.
+
+**Parc, détection.** `fleet.py remove` défait l'installation : unités,
+base et compte, dossier d'état ; en production aussi les dossiers du code,
+des données et de la configuration, et le compte système. Les outils
+partagés, le Python d'uv partagé, les sauvegardes et un site nginx qui
+menait à l'instance restent, nommés. `detect.py` sonde par un script `sh`
+POSIX envoyé sur stdin, n'affiche jamais de mot de passe, et avec
+`--local` signale ce que le registre ne connaît pas ; les rapports vont
+sous `private/tryton/inventory/`.

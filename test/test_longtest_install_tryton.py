@@ -15,6 +15,9 @@ forme en quelques secondes. Ce qu'ils tiennent :
 - ses règles pures : nom des VM, disposition, mot de passe lu, décodage du
   JSON-RPC de trytond, taxes, comptes et exercice de démonstration ;
 - les refus de système passent par _qemu_run_spec sans rien créer ;
+- la sauvegarde, la restauration et le bilan passent par backup.py et
+  doctor.py du clone de l'invité, après la page et avant la relance, dans
+  les deux modes ; le chemin de l'archive se lit dans leur sortie ;
 - il est dans long_test/, connu du verrou, du défaire et du menu, et
   « --dry-run » ne crée rien.
 """
@@ -279,6 +282,69 @@ class LaProduction(unittest.TestCase):
         self.assertTrue(cron.endswith("-cron.service"))
         self.assertTrue(worker.endswith("-worker.service"))
         self.assertNotIn(tryton_long.unite_instance(), (cron, worker))
+
+
+class LesOutils(unittest.TestCase):
+    """La sauvegarde, la restauration et le bilan de chaque VM."""
+
+    def test_the_commands_run_from_the_guest_clone(self):
+        from script.todo.qemu_erp import pinned
+
+        cd = pinned.cd_clone(
+            tryton_long._moniteur().EL_DIR, pinned.PROD_EL_DIR
+        )
+        for commande, attendu in (
+            (
+                tryton_long.commande_sauvegarde(),
+                "python3 script/tryton/backup.py create --instance tryton",
+            ),
+            (
+                tryton_long.commande_bilan(),
+                "python3 script/tryton/doctor.py --instance tryton",
+            ),
+        ):
+            self.assertEqual(cd + attendu, commande)
+
+    def test_the_restore_confirms_forces_and_quotes_the_archive(self):
+        commande = tryton_long.commande_restauration("/x/a b.tar.gz")
+        self.assertIn("backup.py restore --instance tryton", commande)
+        self.assertIn("--archive '/x/a b.tar.gz'", commande)
+        self.assertTrue(
+            commande.endswith("--confirm tryton --force"), commande
+        )
+
+    def test_the_archive_is_read_whatever_the_language(self):
+        for sortie in (
+            "Backup written: /opt/erplibre/private/tryton/backups/t/t-1.tar.gz",
+            "Sauvegarde écrite : /home/u/b/t-20261222-081500.tar.gz\n",
+        ):
+            self.assertTrue(
+                tryton_long.archive_ecrite(sortie).endswith(".tar.gz")
+            )
+        self.assertEqual("", tryton_long.archive_ecrite("Impossible"))
+
+    def test_both_modes_check_backup_after_the_page_before_restart(self):
+        for methode in ("controler_dev", "controler_prod"):
+            with self.subTest(methode=methode):
+                corps = ast.get_source_segment(
+                    SRC,
+                    next(
+                        n
+                        for n in ast.walk(ast.parse(SRC))
+                        if isinstance(n, ast.FunctionDef) and n.name == methode
+                    ),
+                )
+                page = corps.index("self.par_le_web(complet=True)")
+                sauvegarde = corps.index("self.controler_sauvegarde()")
+                relance = corps.index("self.relancer()")
+                self.assertTrue(page < sauvegarde < relance)
+
+    def test_a_published_commit_without_the_tools_is_said(self):
+        with mock.patch.object(tryton_long, "_git", return_value=""):
+            self.assertEqual(
+                ["backup.py", "restore.py", "doctor.py"],
+                tryton_long.outils_publies("0" * 40),
+            )
 
 
 class LesRegles(unittest.TestCase):

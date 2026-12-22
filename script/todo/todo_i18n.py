@@ -28321,6 +28321,267 @@ TRANSLATIONS = {
         "fr": "(o/N) : ",
         "en": "(y/N): ",
     },
+    # Exploitation Tryton (script/tryton/ : backup, restore, upgrade,
+    # doctor, fleet, detect, integrity)
+    "%d distributions identical to their RECORD": {
+        "fr": "%d distributions identiques à leur RECORD",
+        "en": "%d distributions identical to their RECORD",
+    },
+    "%s does not answer: %s": {
+        "fr": "%s ne répond pas : %s",
+        "en": "%s does not answer: %s",
+    },
+    "%s does not match its checksum: the archive is damaged.": {
+        "fr": "%s ne correspond pas à son empreinte : l'archive est abîmée.",
+        "en": "%s does not match its checksum: the archive is damaged.",
+    },
+    "%s free": {
+        "fr": "%s libres",
+        "en": "%s free",
+    },
+    "%s, %s expected": {
+        "fr": "%s, %s attendu",
+        "en": "%s, %s expected",
+    },
+    "%s, series %s": {
+        "fr": "%s, série %s",
+        "en": "%s, series %s",
+    },
+    "%s: upgrade it (upgrade.py)": {
+        "fr": "%s : montez-la (upgrade.py)",
+        "en": "%s: upgrade it (upgrade.py)",
+    },
+    "Already at trytond %s, sao %s.": {
+        "fr": "Déjà à trytond %s, sao %s.",
+        "en": "Already at trytond %s, sao %s.",
+    },
+    "Data replaced": {
+        "fr": "Données remplacées",
+        "en": "Data replaced",
+    },
+    "Database updated": {
+        "fr": "Base mise à jour",
+        "en": "Database updated",
+    },
+    "Git could commit this backup, which holds the database of the instance:": {
+        "fr": "Git pourrait commiter cette sauvegarde, qui porte la base de"
+        " l'instance :",
+        "en": "Git could commit this backup, which holds the database of the instance:",
+    },
+    "Installed files": {
+        "fr": "Fichiers installés",
+        "en": "Installed files",
+    },
+    "Installed versions": {
+        "fr": "Versions installées",
+        "en": "Installed versions",
+    },
+    "Kept, its backups: %s": {
+        "fr": "Gardées, ses sauvegardes : %s",
+        "en": "Kept, its backups: %s",
+    },
+    "Kept, the nginx site that led to this instance: %s": {
+        "fr": "Gardé, le site nginx qui menait à cette instance : %s",
+        "en": "Kept, the nginx site that led to this instance: %s",
+    },
+    "Not a Tryton backup: %s": {
+        "fr": "Pas une sauvegarde Tryton : %s",
+        "en": "Not a Tryton backup: %s",
+    },
+    "Old backup removed: %s": {
+        "fr": "Ancienne sauvegarde retirée : %s",
+        "en": "Old backup removed: %s",
+    },
+    "Pin restored: %s": {
+        "fr": "Épinglage rétabli : %s",
+        "en": "Pin restored: %s",
+    },
+    "PostgreSQL does not answer: %s": {
+        "fr": "PostgreSQL ne répond pas : %s",
+        "en": "PostgreSQL does not answer: %s",
+    },
+    "Secrets": {
+        "fr": "Secrets",
+        "en": "Secrets",
+    },
+    "Served page": {
+        "fr": "Page servie",
+        "en": "Served page",
+    },
+    "Services": {
+        "fr": "Services",
+        "en": "Services",
+    },
+    "Services stopped": {
+        "fr": "Services arrêtés",
+        "en": "Services stopped",
+    },
+    "The archive has no checksums.": {
+        "fr": "L'archive ne porte aucune empreinte.",
+        "en": "The archive has no checksums.",
+    },
+    "The archive has no member %s.": {
+        "fr": "L'archive n'a pas de membre %s.",
+        "en": "The archive has no member %s.",
+    },
+    "The backup comes from Tryton %s, the instance runs %s: a series change is"
+    " not a restore.": {
+        "fr": "La sauvegarde vient de Tryton %s, l'instance tourne en %s : un"
+        " changement de série n'est pas une restauration.",
+        "en": "The backup comes from Tryton %s, the instance runs %s: a series"
+        " change is not a restore.",
+    },
+    "The database %s exists: --force replaces it, after a safety backup.": {
+        "fr": "La base %s existe : --force la remplace, après une sauvegarde de"
+        " sûreté.",
+        "en": "The database %s exists: --force replaces it, after a safety backup.",
+    },
+    "The services do not serve sao.": {
+        "fr": "Les services ne servent pas sao.",
+        "en": "The services do not serve sao.",
+    },
+    "The venv does not answer: %s": {
+        "fr": "Le venv ne répond pas : %s",
+        "en": "The venv does not answer: %s",
+    },
+    "Tryton %s to %s is a series change: the schema migrates and may need"
+    " manual steps, it is not done in place. Install an instance of series %s"
+    " and move the data there.": {
+        "fr": "Tryton %s vers %s est un changement de série : le schéma migre et"
+        " peut demander des actions manuelles, il ne se fait pas en place."
+        " Installez une instance de la série %s et portez-y les données.",
+        "en": "Tryton %s to %s is a series change: the schema migrates and may"
+        " need manual steps, it is not done in place. Install an instance"
+        " of series %s and move the data there.",
+    },
+    "Tryton %s upgraded to %s.": {
+        "fr": "Tryton %s monté à %s.",
+        "en": "Tryton %s upgraded to %s.",
+    },
+    "Tryton found": {
+        "fr": "Tryton trouvé",
+        "en": "Tryton found",
+    },
+    "Virtualenv state kept": {
+        "fr": "État du venv gardé",
+        "en": "Virtualenv state kept",
+    },
+    "cannot check %s without sudo": {
+        "fr": "%s ne se vérifie pas sans sudo",
+        "en": "cannot check %s without sudo",
+    },
+    "cannot read the free space": {
+        "fr": "l'espace libre ne se lit pas",
+        "en": "cannot read the free space",
+    },
+    "inactive: %s": {
+        "fr": "inactives : %s",
+        "en": "inactive: %s",
+    },
+    "nginx": {
+        "fr": "nginx",
+        "en": "nginx",
+    },
+    "nginx is not active": {
+        "fr": "nginx n'est pas actif",
+        "en": "nginx is not active",
+    },
+    "no %s: npm install is incomplete": {
+        "fr": "pas de %s : npm install est incomplet",
+        "en": "no %s: npm install is incomplete",
+    },
+    "no Tryton found": {
+        "fr": "aucun Tryton trouvé",
+        "en": "no Tryton found",
+    },
+    "no Tryton found, some directories are unreadable": {
+        "fr": "aucun Tryton trouvé, des dossiers sont illisibles",
+        "en": "no Tryton found, some directories are unreadable",
+    },
+    "no nginx site leads to 127.0.0.1:%s": {
+        "fr": "aucun site nginx ne mène à 127.0.0.1:%s",
+        "en": "no nginx site leads to 127.0.0.1:%s",
+    },
+    "no sao page at %s": {
+        "fr": "pas de page de sao à %s",
+        "en": "no sao page at %s",
+    },
+    "not in the registry": {
+        "fr": "hors du registre",
+        "en": "not in the registry",
+    },
+    "nothing listens on 127.0.0.1:%s": {
+        "fr": "rien n'écoute sur 127.0.0.1:%s",
+        "en": "nothing listens on 127.0.0.1:%s",
+    },
+    "outside series %s: %s": {
+        "fr": "hors de la série %s : %s",
+        "en": "outside series %s: %s",
+    },
+    "registered: %s": {
+        "fr": "inscrite : %s",
+        "en": "registered: %s",
+    },
+    "sao %s, archive sha256 checked": {
+        "fr": "sao %s, sha256 de l'archive vérifié",
+        "en": "sao %s, archive sha256 checked",
+    },
+    "sao %s, pinned %s: upgrade it (upgrade.py)": {
+        "fr": "sao %s, épinglé %s : montez-le (upgrade.py)",
+        "en": "sao %s, pinned %s: upgrade it (upgrade.py)",
+    },
+    "sao %s; its archive is not kept, its sha256 is not checked": {
+        "fr": "sao %s ; son archive n'est pas gardée, son sha256 n'est pas vérifié",
+        "en": "sao %s; its archive is not kept, its sha256 is not checked",
+    },
+    "the database is at series %s, the instance at %s": {
+        "fr": "la base est à la série %s, l'instance à %s",
+        "en": "the database is at series %s, the instance at %s",
+    },
+    "the sha256 of %s differs from the pin": {
+        "fr": "le sha256 de %s diffère de l'épinglage",
+        "en": "the sha256 of %s differs from the pin",
+    },
+    "the venv does not answer: %s": {
+        "fr": "le venv ne répond pas : %s",
+        "en": "the venv does not answer: %s",
+    },
+    "trytond %s and %d modules of series %s": {
+        "fr": "trytond %s et %d modules de la série %s",
+        "en": "trytond %s and %d modules of series %s",
+    },
+    "trytond.conf": {
+        "fr": "trytond.conf",
+        "en": "trytond.conf",
+    },
+    "unreadable by this account": {
+        "fr": "illisible par ce compte",
+        "en": "unreadable by this account",
+    },
+    "uv %s is missing: run install_native.py again first.": {
+        "fr": "uv %s manque : relancez d'abord install_native.py.",
+        "en": "uv %s is missing: run install_native.py again first.",
+    },
+    "Version %s unreadable: it cannot be compared.": {
+        "fr": "Version %s illisible : elle ne se compare pas.",
+        "en": "Version %s unreadable: it cannot be compared.",
+    },
+    "Virtualenv not put back": {
+        "fr": "Venv non remis",
+        "en": "Virtualenv not put back",
+    },
+    "The services stay stopped and the database is not restored: sync the virtualenv by hand (uv pip sync %s), then restore %s before starting them.": {
+        "fr": "Les services restent arrêtés et la base n'est pas restaurée : synchronisez le venv à la main (uv pip sync %s), puis restaurez %s avant de les démarrer.",
+        "en": "The services stay stopped and the database is not restored: sync the virtualenv by hand (uv pip sync %s), then restore %s before starting them.",
+    },
+    "Module patch releases come with the next trytond or sao release.": {
+        "fr": "Les correctifs des modules arrivent avec le prochain correctif de trytond ou de sao.",
+        "en": "Module patch releases come with the next trytond or sao release.",
+    },
+    "The backup names the database %r: not a plain name.": {
+        "fr": "La sauvegarde nomme la base %r : pas un nom simple.",
+        "en": "The backup names the database %r: not a plain name.",
+    },
 }
 
 

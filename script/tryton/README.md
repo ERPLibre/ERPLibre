@@ -15,6 +15,13 @@ is one more entry under `series`.
 | `install_native.py` | Installs an instance: PostgreSQL, Python by uv, trytond and modules, Node by nvm, sao, demo data; a systemd user unit in development, three system units under gunicorn in production (`--mode prod`) |
 | `run.py` | `start`, `restart`, `stop`, `status`, `logs` of an instance, development or production; `start` leaves a server that already answers alone, `restart` always replaces the process |
 | `pin.py` | `show` the pin, `update` trytond and sao to the latest release of the series, yanked releases skipped (dry run unless `--apply`) |
+| `backup.py` | `create` an archive of an instance (custom-format database dump, data folder, `trytond.conf`, manifest with sha256), `list` them, `restore` one (see `restore.py`) |
+| `restore.py` | Restores an archive on a registered instance, the same or another, after a safety backup |
+| `upgrade.py` | Upgrades an instance to the latest pinned patch of its series, backup first, rolled back on failure |
+| `doctor.py` | Health check: services, port, page, database, versions, sao, secrets, disk, nginx |
+| `fleet.py` | `list` the instances, `remove` one (units, database, files) after confirmation |
+| `detect.py` | Finds Tryton installs on this machine or over SSH, and those missing from the registry |
+| `integrity.py` | Installed versions and files against the pin and their RECORD, sao archive sha256 |
 | `demo_data.py` | Demo data through proteus, run by the instance's own Python |
 | `lib_tryton.py` | Pure decisions: pin, accepted systems, rendered configuration |
 | `native_prod.py` | The production steps: system account, directories, permissions, system units |
@@ -185,3 +192,82 @@ since 2026-10-28, Node 24 having entered maintenance on 2026-10-20. sao
 --legacy-peer-deps`): every file `index.html` loads is there, and none of
 the production packages has an install script. Moving to another major is
 the same check, then the `node` value of the series.
+
+## Operations
+
+```bash
+python3 script/tryton/backup.py create --instance tryton [--keep 7]
+python3 script/tryton/backup.py create --instance tryton --with-secrets
+python3 script/tryton/backup.py list
+python3 script/tryton/backup.py restore --instance tryton \
+    --archive private/tryton/backups/tryton/tryton-<date>.tar.gz \
+    --confirm tryton --force
+python3 script/tryton/upgrade.py --instance tryton [--refresh-pin]
+python3 script/tryton/doctor.py --all
+python3 script/tryton/integrity.py --instance tryton --files
+python3 script/tryton/fleet.py list
+python3 script/tryton/fleet.py remove --instance tryton --dry-run
+python3 script/tryton/detect.py --local
+```
+
+These tools mirror `script/dolibarr/` and share `script/erp_common/`: atomic
+archive writing, safe extraction, registry, removal driver, probe, report.
+Each one reads the instance from `private/tryton/instances.json` and works
+on development and production instances alike; production steps go through
+`sudo`.
+
+**Backup.** An archive `<instance>-<date>.tar.gz` holds `db.dump`
+(`pg_dump --format=custom`, made by the instance's own database account
+over TCP, its password from `secrets.env` passed in the environment),
+`data.tar` (the `[database] path` folder, trytond's file store, one
+sub-folder per database), `trytond.conf` and `manifest.json` (series,
+versions, sha256 of each member). Without `--with-secrets` the database
+password is stripped from the `uri` of `trytond.conf` and `secrets.env` is
+left out; `--with-secrets` keeps both, to rebuild a lost instance. Archives
+go to `private/tryton/backups/<instance>/` (0600 in a 0700 folder, ignored
+by git); a folder git could commit is refused. `--keep N` keeps the N latest
+ordinary archives; safety archives (`pre-upgrade`, `pre-restore`) stay.
+
+**Restore.** `--confirm` must repeat the instance name, and an existing
+database is only replaced with `--force`, after a safety backup. The
+archive is checked first: its members, their sha256, no member leaving its
+folder; a backup of another series, newer than the instance's `trytond`,
+with an unreadable version, or whose database name is not a plain name
+(it becomes a path under the data folder), is refused. Then: services stopped, database dropped and
+recreated under the instance's account, `pg_restore --single-transaction
+--role=<account>`, data folder replaced (the file-store sub-folder takes
+the target database's name when the archive comes from another instance),
+`trytond-admin -d <db> --all -p` with the target's admin password from its
+`secrets.env`, services started, sao page awaited. Any error, expected or
+not, restarts the stopped services and names the safety backup. The target
+keeps its own `trytond.conf`, secrets and code.
+
+**Upgrade.** Within the series only: another `--series` is refused, since
+Tryton migrates the schema between series and may need manual steps. The
+target is the pin of the instance's series; `--refresh-pin` runs `pin.py
+update --apply` first. Steps: backup, `uv pip freeze` of the venv, services
+stopped, `uv pip install` of the series (wheels only), new sao when its
+version changes (a missing sao is installed), in production the code made
+readable again by the instance's account, `trytond-admin -d <db> --all`
+(the documented update command, required at every patch release),
+services started. On any failure, `uv pip sync` puts the venv back, the
+old sao and the old pin come back, and the backup is restored once
+`trytond-admin` has touched the database. When `uv pip sync` itself fails,
+the database is not restored and the services stay stopped: the message
+names the kept venv state and the backup to restore by hand. The target is
+trytond and sao: the modules and proteus, pinned to the series only, get
+their own patch releases with the next trytond or sao release.
+
+**Doctor, integrity.** `doctor.py` reports ok, warn or fail per check and
+exits 1 on any fail; it never asks for a password (`sudo -n` for the
+production `trytond.conf`). `integrity.py --files` checks every file of
+trytond, proteus and the modules against the sha256 of its distribution's
+`RECORD`.
+
+**Fleet, detect.** `fleet.py remove` undoes the install: units, database
+and account, state folder; in production also the code, data and
+configuration folders and the system account. Shared tools, the shared uv
+Python, backups and an nginx site that led to the instance are kept and
+named. `detect.py` probes with a POSIX `sh` script sent on stdin, never
+prints a password, and with `--local` marks what the registry does not
+know; reports go to `private/tryton/inventory/`.

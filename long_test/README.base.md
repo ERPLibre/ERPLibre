@@ -501,6 +501,13 @@ a 301, gunicorn does not answer on the VM address, the served certificate
 carries the host name as CN and the name and address as subjectAltName,
 and its key is 0600 and owned by root.
 
+Then the operations tools run in the guest, from its clone: `backup.py
+create` writes an archive (`sauvegarde`), `backup.py restore --force` puts
+it back on the instance (`restauration`), after which the probe, sao and
+the login must answer as before, and `doctor.py` must exit 0
+(`bilan-doctor`). They come from the published commit like the rest: the
+plan warns when it does not carry them.
+
 The monitor's restart must leave the server answering, and
 `restart-relance-vraiment` compares the server's main PID before and
 after: it fails when the restart command leaves the same process running;
@@ -1155,6 +1162,13 @@ activées et actives (contrôles `trytond-*`, `trytond-cron-*`,
 301, gunicorn ne répond pas sur l'adresse de la VM, le certificat servi
 porte le nom d'hôte en CN et le nom et l'adresse en subjectAltName, et sa
 clé est en 0600 et à root.
+
+Les outils d'exploitation tournent ensuite dans l'invité, depuis son
+clone : `backup.py create` écrit une archive (`sauvegarde`), `backup.py
+restore --force` la remet sur l'instance (`restauration`), puis la sonde,
+sao et la connexion doivent répondre comme avant, et `doctor.py` rendre 0
+(`bilan-doctor`). Ils viennent du commit publié comme le reste : le plan
+avertit quand il ne les porte pas.
 
 La relance du suivi doit laisser le serveur répondre, et
 `restart-relance-vraiment` compare le PID principal du serveur avant et

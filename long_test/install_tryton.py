@@ -56,6 +56,13 @@ http://<adresse>/ y redirige en 301, gunicorn ne répond pas sur l'adresse
 de la VM, le certificat servi porte le nom d'hôte en CN et le nom et
 l'adresse en subjectAltName, sa clé est 0600 et à root.
 
+Les outils d'exploitation tournent ensuite dans l'invité, depuis son
+clone : backup.py create écrit une archive, backup.py restore --force la
+remet sur l'instance (sauvegarde de sûreté, base rechargée, trytond-admin
+--all -p), puis sao et la connexion doivent répondre comme avant, et
+doctor.py doit rendre 0. Ils viennent du commit publié comme le reste :
+le plan avertit quand il ne les porte pas.
+
 La relance du suivi (restart_cmd_for) doit laisser le serveur répondre ;
 « restart-relance-vraiment » compare le PID principal du serveur avant et
 après, et échoue quand la commande laisse le même processus ; en
@@ -192,6 +199,10 @@ DELAI_TRYTON = 600
 DELAI_RELANCE = 300
 DELAI_REDEMARRAGE = 900
 DELAI_CONTROLE = 180
+# Une sauvegarde ou une restauration de la base de démonstration, avec
+# trytond-admin --all, tient en quelques minutes ; le délai couvre un
+# disque lent.
+DELAI_SAUVEGARDE = 900
 DELAI_TUNNEL = 30
 
 UNITE_ENV = 'export XDG_RUNTIME_DIR="/run/user/$(id -u)"; '
@@ -301,6 +312,65 @@ def entree_suivi(nom, ip, utilisateur, identite, cmd, prod=False, acces=""):
 
 
 # ── Règles pures, éprouvées par test/test_longtest_install_tryton.py ─────
+
+
+def commande_outil(script, *args):
+    """La commande qui lance script/tryton/`script` avec `args` depuis le
+    clone de l'invité (pinned.cd_clone : celui du développement, sinon
+    celui de la production), comme la relance du suivi."""
+    from script.todo.qemu_erp import pinned, tryton
+
+    cd = pinned.cd_clone(_moniteur().EL_DIR, pinned.PROD_EL_DIR)
+    return cd + " ".join(
+        [tryton.PYTHON, f"script/tryton/{script}"]
+        + [shlex.quote(a) for a in args]
+    )
+
+
+def commande_sauvegarde():
+    from script.todo.qemu_erp import tryton
+
+    return commande_outil("backup.py", "create", "--instance", tryton.INSTANCE)
+
+
+def commande_restauration(archive):
+    from script.todo.qemu_erp import tryton
+
+    return commande_outil(
+        "backup.py",
+        "restore",
+        "--instance",
+        tryton.INSTANCE,
+        "--archive",
+        archive,
+        "--confirm",
+        tryton.INSTANCE,
+        "--force",
+    )
+
+
+def commande_bilan():
+    from script.todo.qemu_erp import tryton
+
+    return commande_outil("doctor.py", "--instance", tryton.INSTANCE)
+
+
+def archive_ecrite(sortie):
+    """Le chemin de l'archive que backup.py create annonce en dernier, ""
+    sans archive : le chemin se lit quelle que soit la langue du
+    message."""
+    trouves = re.findall(r"(/\S+\.tar\.gz)\s*$", sortie or "", re.M)
+    return trouves[-1] if trouves else ""
+
+
+def outils_publies(publie):
+    """Les outils d'exploitation que le commit `publie` ne porte pas,
+    parmi backup.py, restore.py et doctor.py."""
+    return [
+        f
+        for f in ("backup.py", "restore.py", "doctor.py")
+        if not _git("ls-tree", "--name-only", publie, f"script/tryton/{f}")
+    ]
 
 
 def nom_vm(cle, horodatage):
@@ -1125,6 +1195,34 @@ class VmEprouvee:
                 self.controler_demo(session)
         return True
 
+    # ── Sauvegarde, restauration, bilan ──
+
+    def controler_sauvegarde(self):
+        """backup.py create, puis backup.py restore --force de l'archive
+        écrite sur la même instance : la sonde, sao et la connexion
+        d'« admin » doivent répondre ensuite (le mot de passe de
+        secrets.env, que -p repose), et doctor.py rendre 0."""
+        code, sortie = self.invite(commande_sauvegarde(), DELAI_SAUVEGARDE)
+        archive = archive_ecrite(sortie)
+        if not self.noter(
+            "sauvegarde",
+            code == 0 and bool(archive),
+            archive or f"code {code}",
+        ):
+            return
+        code, _s = self.invite(
+            commande_restauration(archive), DELAI_SAUVEGARDE
+        )
+        self.noter("restauration", code == 0, f"code {code}")
+        self.attendre_sonde("sonde-apres-restauration")
+        self.par_le_web("-apres-restauration")
+        code, sortie = self.invite(commande_bilan())
+        self.noter(
+            "bilan-doctor",
+            code == 0,
+            " | ".join(sortie.splitlines()[-3:]) or f"code {code}",
+        )
+
     # ── Relance et redémarrage ──
 
     def relancer(self):
@@ -1254,6 +1352,7 @@ class VmEprouvee:
         self.lire_identifiants()
         self.controler_unite()
         self.par_le_web(complet=True)
+        self.controler_sauvegarde()
         self.relancer()
         self.redemarrer()
 
@@ -1263,6 +1362,7 @@ class VmEprouvee:
         self.controler_services()
         self.controler_https()
         self.par_le_web(complet=True)
+        self.controler_sauvegarde()
         self.relancer()
         self.redemarrer()
 
@@ -1333,6 +1433,18 @@ def annoncer(course, cibles, journal, mode_course):
                 f" {', '.join(ecarts.splitlines())}",
                 journal,
             )
+    dire(
+        "  par VM, après la page : backup.py create → backup.py restore"
+        " --force → doctor.py, depuis le clone de l'invité",
+        journal,
+    )
+    manquants = outils_publies(publie) if publie else []
+    if manquants:
+        dire(
+            "  ⚠ le commit publié ne porte pas script/tryton/"
+            f"{', '.join(manquants)} : la sauvegarde échouera dans l'invité",
+            journal,
+        )
     if any(not PRODUCTION[c.mode] for c in cibles):
         dire(
             f"  tunnel du suivi : 127.0.0.1:{app.tunnel_port} de l'hôte vers"

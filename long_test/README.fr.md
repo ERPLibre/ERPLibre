@@ -520,6 +520,13 @@ activées et actives (contrôles `trytond-*`, `trytond-cron-*`,
 porte le nom d'hôte en CN et le nom et l'adresse en subjectAltName, et sa
 clé est en 0600 et à root.
 
+Les outils d'exploitation tournent ensuite dans l'invité, depuis son
+clone : `backup.py create` écrit une archive (`sauvegarde`), `backup.py
+restore --force` la remet sur l'instance (`restauration`), puis la sonde,
+sao et la connexion doivent répondre comme avant, et `doctor.py` rendre 0
+(`bilan-doctor`). Ils viennent du commit publié comme le reste : le plan
+avertit quand il ne les porte pas.
+
 La relance du suivi doit laisser le serveur répondre, et
 `restart-relance-vraiment` compare le PID principal du serveur avant et
 après : il échoue quand la commande de relance laisse le même processus ;
