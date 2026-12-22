@@ -717,6 +717,10 @@ def launch_installs(
             entree["notes"] = list(vm["notes"])
         if vm.get("app"):
             entree["app"] = vm["app"]
+        # Une VM de production d'un ERP du registre : web_note_lines le
+        # transmet au web_note de son ERP.
+        if vm.get("prod"):
+            entree["prod"] = True
         # L'accès web d'une VM de production derrière nginx : web_target y
         # lit l'URL à ouvrir. Absent, la page se joint en direct.
         for cle in ("access", "domain"):
@@ -2281,13 +2285,14 @@ def browse_web(vm, browser, system=None, tunnel=None) -> tuple:
 def web_note_lines(vm) -> list:
     """Les lignes que browse_web écrit avant d'ouvrir `vm` : le web_note
     de son ERP quand web_target passe par le tunnel vers la boucle locale
-    de l'invité (guest_probe, sans accès nginx), sinon aucune."""
+    de l'invité (guest_probe, sans accès nginx), sinon aucune. La clé
+    « prod » de l'entrée dit au web_note que la VM est de production."""
     app = erp.app_for_entry(vm)
     ip = (vm or {}).get("ip") or ""
     par_nginx = erp.access.web_target((vm or {}).get("access"), ip)
     if not app.guest_probe or par_nginx:
         return []
-    return app.web_note(ip)
+    return app.web_note(ip, bool((vm or {}).get("prod")))
 
 
 def web_hint_lines(vm) -> list:

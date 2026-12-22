@@ -27,7 +27,7 @@ from test_qemu_deploy_form_tryton import (  # noqa: E402
 )
 from test_todo_deploy_form_parity import TEXTUAL  # noqa: E402
 
-from script.todo.qemu_erp import APP_ERPNEXT, APP_ODOO  # noqa: E402
+from script.todo.qemu_erp import APP_ERPNEXT, APP_ODOO, access  # noqa: E402
 from script.todo.qemu_erp import erpnext as en  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
@@ -57,7 +57,7 @@ def cases(app):
 
 @unittest.skipUnless(TEXTUAL, "Textual absent")
 class TestLesEcrans(unittest.TestCase):
-    def test_erpnext_16_is_offered_in_development_only(self):
+    def test_erpnext_16_is_offered_with_production_and_web_access(self):
         for nom in FORMES:
             with self.subTest(nom):
 
@@ -72,19 +72,25 @@ class TestLesEcrans(unittest.TestCase):
                     vu["grise"] = case.disabled
                     vu["note"] = app.query_one("#t_prod_note").display
                     vu["acces"] = app.query_one("#f_access").display
+                    vu["direct"] = dict(
+                        (v, str(l))
+                        for l, v in app.query_one("#f_access")._options
+                    ).get(access.DIRECT)
                     vu["erpnext"] = cases(app)
                     vu["install"] = app._form_values()["install"]
 
                 vu = scenario(nom, [DEBIAN_13], gestes)
                 self.assertEqual(["16"], [str(v) for v in vu["versions"]])
-                self.assertTrue(vu["grise"])
-                self.assertTrue(vu["note"])
-                self.assertFalse(vu["acces"])
+                self.assertFalse(vu["grise"])
+                self.assertFalse(vu["note"])
+                self.assertTrue(vu["acces"])
+                self.assertIn(":8000", vu["direct"])
                 for sel in CASES:
                     self.assertFalse(vu["odoo"][sel][0], sel)
                     self.assertEqual((True, False, False), vu["erpnext"][sel])
                 install = vu["install"]
-                self.assertFalse(install["prod"])
+                self.assertTrue(install["prod"])
+                self.assertEqual(access.SELF_SIGNED, install["access"])
                 self.assertEqual(
                     (CMD, APP_ERPNEXT, "16"),
                     tuple(install[k] for k in ("cmd", "app", "version")),

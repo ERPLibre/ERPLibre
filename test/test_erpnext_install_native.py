@@ -526,7 +526,7 @@ class TestRefus(Base):
             ["--instance", "demo", "--port", "80"],
             ["--instance", "demo", "--port", "63000"],
             ["--instance", "demo", "--apps", "helpdesk"],
-            ["--instance", "demo", "--mode", "prod"],
+            ["--instance", "demo", "--mode", "prod", "--web", "nginx"],
         ):
             with self.subTest(argv=argv):
                 with contextlib.redirect_stdout(io.StringIO()):

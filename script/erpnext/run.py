@@ -12,8 +12,13 @@
 Le serveur de développement d'une instance, « bench start », tourne dans
 une unité systemd --user qu'install_native.py a écrite et activée ; linger
 la relance au démarrage de la machine. start, restart et stop passent par
-systemctl --user, logs relit le fichier où l'unité écrit sa sortie, status
-croise l'état de l'unité et la réponse de /api/method/ping.
+systemctl --user, logs relit le fichier où l'unité écrit sa sortie.
+
+Une instance de production (--mode prod) a sept unités du système
+(gunicorn, socketio, deux ouvriers, le planificateur, deux redis), que sa
+fiche nomme dans « units » : start, restart et stop les mènent ensemble
+par sudo systemctl, logs relit le journal de gunicorn. Dans les deux
+modes, status croise l'état des unités et la réponse de /api/method/ping.
 
 start laisse en place un serveur qui répond déjà ; restart remplace
 toujours les processus, qu'ils tournent ou non, puis attend la réponse
@@ -61,27 +66,59 @@ def systemctl(*args):
     return native.user_systemctl(os.getuid(), *args)
 
 
+def system_systemctl(verb, *units):
+    """argv de systemctl pour les unités du système : sudo pour agir, rien
+    pour lire leur état."""
+    sudo = [] if verb == "is-active" else ["sudo"]
+    return [*sudo, "systemctl", verb, *units]
+
+
 def answers(body):
     """Vrai si `body` est la réponse de frappe.ping."""
     return PING_SIGNATURE in (body or "")
 
 
 class Instance:
-    """Une instance de développement, tirée du registre."""
+    """Une instance, tirée du registre. `units` nomme ses unités, celle du
+    serveur web d'abord ; `log` est le fichier de sortie d'une instance de
+    développement, None en production, dont la sortie va au journal."""
 
     def __init__(self, name, entry):
         self.name = name
         self.entry = entry
+        self.prod = entry.get("mode") == "prod"
         self.unit = entry["unit"]
+        self.units = list(entry.get("units") or [self.unit])
         self.url = entry["url"]
-        self.log = entry["log"]
+        self.log = None if self.prod else entry["log"]
         self.version = entry.get("version") or "?"
+
+    def systemctl(self, verb, *args):
+        """argv de systemctl `verb` sur toutes les unités de l'instance."""
+        if not self.prod:
+            return systemctl(verb, *args, self.unit)
+        return system_systemctl(verb, *args, *self.units)
+
+    def active(self, system):
+        """Vrai si chaque unité de l'instance tourne.
+
+        systemctl is-active rend 0 dès qu'UNE des unités nommées tourne :
+        chacune est donc lue à part, et une instance de production dont un
+        ouvrier ou un redis est tombé se dit arrêtée, que start relance."""
+        if not self.prod:
+            code, _out = system.call(
+                systemctl("is-active", "--quiet", self.unit)
+            )
+            return code == 0
+        return all(
+            system.call(system_systemctl("is-active", "--quiet", u))[0] == 0
+            for u in self.units
+        )
 
 
 def state(inst, system):
-    """running, starting ou stopped, selon l'unité puis le ping."""
-    code, _out = system.call(systemctl("is-active", "--quiet", inst.unit))
-    if code:
+    """running, starting ou stopped, selon les unités puis le ping."""
+    if not inst.active(system):
         return "stopped"
     if answers(system.http_get(inst.url + PING_PATH)):
         return "running"
@@ -96,15 +133,16 @@ def cmd_start(inst, system, sleep=time.sleep):
 
 
 def cmd_restart(inst, system, sleep=time.sleep):
-    """systemctl --user restart : de nouveaux processus, que l'unité tourne
-    ou non ; rend 0 quand le site répond ensuite."""
+    """systemctl restart (--user en développement) : de nouveaux
+    processus, que les unités tournent ou non ; rend 0 quand le site
+    répond ensuite."""
     return _launch(inst, system, "restart", sleep)
 
 
 def _launch(inst, system, verb, sleep):
     """Lance `verb` (start ou restart) sur l'unité, puis attend le ping
     START_TRIES fois au plus ; rend 0 quand il répond, 1 sinon."""
-    code, out = system.call(systemctl(verb, inst.unit))
+    code, out = system.call(inst.systemctl(verb))
     if code:
         print(t("The unit does not start:"))
         print(out.strip())
@@ -124,7 +162,7 @@ def _launch(inst, system, verb, sleep):
 
 
 def cmd_stop(inst, system):
-    code, out = system.call(systemctl("stop", inst.unit))
+    code, out = system.call(inst.systemctl("stop"))
     if code:
         print(out.strip())
         return 1
@@ -142,9 +180,24 @@ def cmd_status(instances, system):
     return 0
 
 
-def cmd_logs(inst, lines):
-    """La fin de la sortie de bench start, que l'unité écrit dans son
-    fichier."""
+def cmd_logs(inst, lines, system=None):
+    """La fin de la sortie du serveur : le fichier où l'unité --user écrit
+    celle de bench start en développement, le journal de gunicorn en
+    production."""
+    if inst.prod:
+        code, out = (system or System()).call(
+            [
+                "sudo",
+                "journalctl",
+                "-u",
+                inst.unit,
+                "-n",
+                str(lines),
+                "--no-pager",
+            ]
+        )
+        print(out.rstrip())
+        return 1 if code else 0
     content = tail_file(inst.log, lines)
     if content is None:
         print(t("No log yet: %s") % inst.log)
@@ -172,9 +225,9 @@ def build_parser():
 
 
 def _instances(root):
-    """Les instances de développement du registre."""
+    """Les instances de développement et de production du registre."""
     known = lib_erpnext.load_registry(root)
-    return {n: e for n, e in known.items() if e.get("mode") == "dev"}
+    return {n: e for n, e in known.items() if e.get("mode") in ("dev", "prod")}
 
 
 def main(argv=None, root=None, system=None, sleep=time.sleep):
@@ -199,7 +252,7 @@ def main(argv=None, root=None, system=None, sleep=time.sleep):
     if args.action == "status":
         return cmd_status([inst], system)
     if args.action == "logs":
-        return cmd_logs(inst, args.lines)
+        return cmd_logs(inst, args.lines, system)
     if args.action == "start":
         return cmd_start(inst, system, sleep)
     if args.action == "restart":

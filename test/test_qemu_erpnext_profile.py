@@ -25,6 +25,7 @@ from script.erpnext import install_native, lib_erpnext  # noqa: E402
 from script.qemu import cache_offline  # noqa: E402
 from script.todo import qemu_erp as erp  # noqa: E402
 from script.todo.deploy_form_lib import motifs_hors_ligne  # noqa: E402
+from script.todo.qemu_erp import access  # noqa: E402
 from script.todo.qemu_erp import erpnext as en  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.todo_i18n import TRANSLATIONS, t  # noqa: E402
@@ -71,12 +72,12 @@ class TestLeDescripteur(unittest.TestCase):
         )
         self.assertTrue(en.APP.guest_probe)
 
-    def test_production_is_refused_for_now(self):
-        self.assertTrue(en.APP.dev_only)
-        self.assertIn(en.PROD_NOTE, TRANSLATIONS)
-        self.assertEqual((), en.APP.access_modes)
-        self.assertIsNone(en.APP.prod_cmd)
-        self.assertIsNone(en.APP.nginx_site_args)
+    def test_production_is_offered_in_every_web_access(self):
+        self.assertFalse(en.APP.dev_only)
+        self.assertEqual(access.ALL_KEYS, en.APP.access_modes)
+        self.assertIs(en.prod_cmd, en.APP.prod_cmd)
+        self.assertEqual(en.NGINX_SITE_ARGS, en.APP.nginx_site_args)
+        self.assertEqual("/api/method/ping", en.APP.nginx_probe_path)
 
     def test_offline_is_accepted(self):
         self.assertIsNone(en.APP.offline_refusal)
@@ -174,10 +175,10 @@ class TestLaCommande(unittest.TestCase):
                     list(combi), lib_erpnext.parse_apps(args.apps, pin)
                 )
 
-    def test_a_production_web_mode_is_refused_for_now(self):
-        # La signature est celle de tryton.install_cmd(series, web) : tant
-        # que l'installateur n'a que --mode dev, un mode web lève au lieu
-        # de rendre une commande de développement.
+    def test_an_unknown_production_web_mode_is_refused(self):
+        # La signature est celle de tryton.install_cmd(series, web) : un
+        # mode que l'installateur ne connaît pas lève au lieu de rendre une
+        # commande qu'il refuserait.
         self.assertEqual(CMD, en.install_cmd("16", None))
         with self.assertRaises(ValueError):
             en.install_cmd("16", "https")
@@ -359,12 +360,13 @@ class TestLesRefus(unittest.TestCase):
         self.assertIn("ERPNext", refus)
         self.assertIn("mobile", refus)
 
-    def test_production_stays_development(self):
+    def test_production_applies_with_its_web_access(self):
         todo = TODO.__new__(TODO)
-        self.assertFalse(todo._qemu_effective_prod(True, TOUTES))
+        self.assertTrue(todo._qemu_effective_prod(True, TOUTES))
+        self.assertFalse(todo._qemu_effective_prod(False, TOUTES))
         vm = {"install_cmd": TOUTES}
         install = {"prod": True, "cmd": TOUTES, "access": "selfsigned"}
-        self.assertEqual(erp.access.DIRECT, erp.vm_access(vm, install))
+        self.assertEqual(erp.access.SELF_SIGNED, erp.vm_access(vm, install))
 
 
 class TestLeHorsLigne(unittest.TestCase):
@@ -544,18 +546,26 @@ class TestLaCommandeDistante(unittest.TestCase):
     def setUp(self):
         self.todo = TODO.__new__(TODO)
 
-    def test_it_runs_from_the_clone_in_home_even_for_production(self):
-        for prod in (False, True):
-            with self.subTest(prod=prod):
-                cmd = self.todo._qemu_erplibre_remote_cmd(
-                    "develop", TOUTES, prod
-                )
-                self.assertIn(f"cd ~/git/erplibre && {TOUTES}", cmd)
-                self.assertNotIn("/opt/erplibre", cmd)
-                self.assertNotIn("erplibre.service", cmd)
-                self.assertNotIn("nginx", cmd)
-                rc = subprocess.run(["bash", "-n", "-c", cmd]).returncode
-                self.assertEqual(0, rc)
+    def test_development_runs_from_the_clone_in_home(self):
+        cmd = self.todo._qemu_erplibre_remote_cmd("develop", TOUTES, False)
+        self.assertIn(f"cd ~/git/erplibre && {TOUTES}", cmd)
+        self.assertNotIn("/opt/erplibre", cmd)
+        self.assertNotIn("nginx", cmd)
+        rc = subprocess.run(["bash", "-n", "-c", cmd]).returncode
+        self.assertEqual(0, rc)
+
+    def test_production_runs_its_own_command_from_opt(self):
+        # Sans mode d'accès, la production vaut l'accès direct ; les
+        # applications optionnelles choisies restent.
+        cmd = self.todo._qemu_erplibre_remote_cmd("develop", TOUTES, True)
+        prod = en.install_cmd(
+            "16", lib_erpnext.WEB_DIRECT, lib_erpnext.OPTIONAL_APPS
+        )
+        self.assertIn(f"cd /opt/erplibre && {prod}", cmd)
+        self.assertNotIn("~/git/erplibre", cmd)
+        self.assertNotIn("erplibre.service", cmd)
+        rc = subprocess.run(["bash", "-n", "-c", cmd]).returncode
+        self.assertEqual(0, rc)
 
 
 def vm_de_test(**kw):
@@ -600,17 +610,23 @@ def spec_de_test(vm, cmd=TOUTES, prod=True):
 
 
 class TestLeGuideEtLeDisque(unittest.TestCase):
-    def test_the_guide_names_erpnext_in_the_home_clone(self):
-        vm = vm_de_test()
-        parts = TODO.__new__(TODO)._qemu_deploy_parts_for(
-            vm, spec_de_test(vm), dry_run=True
-        )
-        self.assertEqual("erpnext", parts[parts.index("--app") + 1])
-        self.assertNotEqual(
-            "/opt/erplibre", parts[parts.index("--erplibre-dir") + 1]
-        )
-        self.assertNotIn("--erplibre-make", parts)
-        self.assertNotIn("--web-access", parts)
+    def test_the_guide_names_erpnext_in_the_opt_clone_for_production(self):
+        for prod, clone in (
+            (True, "/opt/erplibre"),
+            (False, "~/git/erplibre"),
+        ):
+            with self.subTest(prod=prod):
+                vm = vm_de_test()
+                parts = TODO.__new__(TODO)._qemu_deploy_parts_for(
+                    vm, spec_de_test(vm, prod=prod), dry_run=True
+                )
+                self.assertEqual("erpnext", parts[parts.index("--app") + 1])
+                self.assertEqual(
+                    clone, parts[parts.index("--erplibre-dir") + 1]
+                )
+                self.assertNotIn("--erplibre-make", parts)
+                # Une spec sans clé « access » vaut l'accès direct.
+                self.assertNotIn("--web-access", parts)
 
     def test_the_disk_gets_the_erplibre_margin_and_erpnext_s(self):
         todo = TODO.__new__(TODO)
@@ -628,7 +644,7 @@ class TestLeGuideEtLeDisque(unittest.TestCase):
                 )
 
     def test_extra_disk_gb_reads_the_command(self):
-        self.assertEqual(10, en.EXTRA_DISK_GB)
+        self.assertEqual(15, en.EXTRA_DISK_GB)
         self.assertEqual(en.EXTRA_DISK_GB, erp.extra_disk_gb(AVEC_CRM))
         self.assertEqual(0, erp.extra_disk_gb(ODOO_18))
         self.assertEqual(0, erp.extra_disk_gb("make autre-chose"))

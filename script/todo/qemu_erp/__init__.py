@@ -79,7 +79,7 @@ def no_hint(_ssh, _el_dir):
     return []
 
 
-def no_note(_ip):
+def no_note(_ip, _prod=False):
     """Aucune ligne avant l'ouverture de la page par le tunnel du suivi."""
     return []
 
@@ -220,9 +220,10 @@ class ErpApp:
     # (préfixe ssh de la VM, clone de l'invité) -> lignes affichées quand
     # le navigateur sort en erreur.
     web_hint: Callable[[str, str], list] = no_hint
-    # (adresse de la VM) -> lignes affichées avant d'ouvrir la page par le
-    # tunnel d'une VM guest_probe sans accès nginx : ce que la page y perd.
-    web_note: Callable[[str], list] = no_note
+    # (adresse de la VM, VM de production) -> lignes affichées avant
+    # d'ouvrir la page par le tunnel d'une VM guest_probe sans accès
+    # nginx : ce que la page y perd.
+    web_note: Callable[[str, bool], list] = no_note
     # () -> les ErpVersion offertes, dans l'ordre d'affichage ; vide, l'ERP
     # n'apparaît pas au sélecteur ERP / Version.
     versions: Callable[[], tuple] = no_versions

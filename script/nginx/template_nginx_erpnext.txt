@@ -1,0 +1,98 @@
+# TODO replace SERVER_NAME by your server_name, example test_mysite_com
+# TODO replace DOMAIN by your hostname, example test.mysite.com
+# TODO replace PORT_HTTP by the port of gunicorn, example 8000
+# TODO replace PORT_WEBSOCKET by the port of the socketio server, example 9000
+# TODO replace SITES_PATH by the sites directory of the bench
+# TODO replace FRAPPE_SITE by the name of the frappe site
+# TODO RUN Certbot to update this file
+upstream erplibre_SERVER_NAME {
+  server 127.0.0.1:PORT_HTTP fail_timeout=0;
+}
+
+upstream erplibre_SERVER_NAME_socketio {
+  server 127.0.0.1:PORT_WEBSOCKET fail_timeout=0;
+}
+
+server {
+    listen 80;
+
+    server_name DOMAIN;
+
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-Content-Type-Options "nosniff";
+
+    # erplibre request log files
+    access_log /var/log/nginx/SERVER_NAME-access.log;
+    error_log /var/log/nginx/SERVER_NAME-error.log;
+
+    # Increase proxy buffer size
+    proxy_buffers 16 64k;
+    proxy_buffer_size 128k;
+
+    # gunicorn kills a request after 120 s (http_timeout of frappe-bench).
+    proxy_read_timeout 120s;
+    proxy_connect_timeout 120s;
+    proxy_send_timeout 120s;
+
+    # Enable data compression
+    gzip on;
+    gzip_min_length 1100;
+    gzip_buffers 4 32k;
+    gzip_types text/css text/plain text/xml application/xml application/json application/javascript;
+    gzip_vary on;
+    client_header_buffer_size 4k;
+    large_client_header_buffers 4 64k;
+    # The upload limit of the nginx site that frappe-bench generates.
+    client_max_body_size 50m;
+
+    # Headers of every request sent to gunicorn. frappe serves the site of
+    # X-Frappe-Site-Name, builds its absolute URLs from Host and from
+    # X-Forwarded-Proto, and takes the client address from the first entry
+    # of X-Forwarded-For, which is therefore replaced, never appended to.
+    # $http_host keeps the port of a tunnel.
+    proxy_http_version 1.1;
+    proxy_redirect off;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Frappe-Site-Name FRAPPE_SITE;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP $remote_addr;
+
+    # Static files come from the sites directory of the bench: the built
+    # assets, and the public files of the site. Private files stay with
+    # gunicorn, which checks the permissions of the user.
+    root SITES_PATH;
+
+    location /assets {
+        try_files $uri =404;
+        add_header Cache-Control "max-age=31536000";
+    }
+
+    location /files/ {
+        location ~* ^/files/.*\.(htm|html|svg|xml)$ {
+            add_header Content-Disposition "attachment";
+            try_files /FRAPPE_SITE/public$uri @webserver;
+        }
+        try_files /FRAPPE_SITE/public$uri @webserver;
+    }
+
+    # The socketio server of frappe checks that Origin and Host name the
+    # same host, and serves the namespace of X-Frappe-Site-Name.
+    location /socket.io {
+        proxy_pass http://erplibre_SERVER_NAME_socketio;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header X-Frappe-Site-Name FRAPPE_SITE;
+        proxy_set_header Origin $scheme://$http_host;
+        proxy_set_header Host $host;
+    }
+
+    location @webserver {
+        proxy_pass http://erplibre_SERVER_NAME;
+    }
+
+    location / {
+        proxy_pass http://erplibre_SERVER_NAME;
+    }
+
+}

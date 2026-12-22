@@ -4210,14 +4210,20 @@ ERPNEXT_SOCKETIO_PORT = 9000
 
 
 def erpnext_guide(
-    el_dir: str, *_options: str
+    el_dir: str,
+    _el_make: str = "",
+    _editor: str = "",
+    access: str = WEB_ACCESS_DIRECT,
+    domain: str = "",
 ) -> tuple[tuple[str, str, str], ...]:
-    """Commandes de l'instance ERPNext de développement de la VM.
+    """Commandes de l'instance ERPNext de la VM.
 
     `el_dir` : clone ERPLibre de la VM, d'où l'installateur a posé le
-    bench. Les autres arguments de la signature commune d'ErpGuide.rows
-    (cible make, éditeur, accès web, domaine) ne la concernent pas : elle
-    s'installe en développement, sans nginx. « bench start » tourne dans
+    bench ; TRYTON_PROD_EL_DIR, le clone de toute VM de production,
+    désigne celle d'ERPNext (erpnext_prod_guide), à qui vont `access` et
+    `domain`. La cible make et l'éditeur de la signature commune
+    d'ErpGuide.rows ne la concernent pas. En développement, sans nginx,
+    « bench start » tourne dans
     une unité systemd --user que linger relance au démarrage ; run.py la
     pilote. Le mot de passe de l'administrateur n'est jamais écrit dans le
     guide : il donne la commande qui le lit. « bench serve » écoute sur
@@ -4228,6 +4234,8 @@ def erpnext_guide(
     l'adresse directe le joint, et le tunnel d'un navigateur graphique de
     l'hôte porte les deux ports.
     """
+    if el_dir == TRYTON_PROD_EL_DIR:
+        return erpnext_prod_guide(el_dir, access, domain)
     port = ERP_GUIDE[APP_ERPNEXT].port
     socketio = ERPNEXT_SOCKETIO_PORT
     return (
@@ -4266,6 +4274,51 @@ def erpnext_guide(
             "depuis l'hôte : navigateur graphique, temps réel compris",
             "from the host: graphical browser, real time included",
         ),
+    )
+
+
+def erpnext_prod_guide(
+    el_dir: str, access: str = WEB_ACCESS_DIRECT, domain: str = ""
+) -> tuple[tuple[str, str, str], ...]:
+    """Commandes de l'instance ERPNext de production de la VM.
+
+    Sept services du système tournent sous le compte de l'instance :
+    gunicorn, socketio, deux ouvriers, le planificateur et les deux redis
+    du bench ; run.py les mène ensemble. `access` et `domain` donnent la
+    ligne de la page (web_access_rows) : nginx, ou gunicorn sur le port
+    d'ERP_GUIDE en accès direct, sans temps réel.
+    """
+    base = f"erplibre-erpnext-{ERPNEXT_INSTANCE}"
+    return (
+        (f"cd {el_dir}", "aller au dépôt", "go to the checkout"),
+        (
+            "python3 script/erpnext/run.py status",
+            "état de l'instance ERPNext",
+            "ERPNext instance state",
+        ),
+        (
+            "python3 script/erpnext/run.py restart --instance "
+            + ERPNEXT_INSTANCE,
+            "relancer ses sept services",
+            "restart its seven services",
+        ),
+        (
+            f"sudo journalctl -u {base} -f",
+            "suivre le journal de gunicorn",
+            "follow the gunicorn log",
+        ),
+        (
+            f"systemctl status '{base}*'",
+            "gunicorn, socketio, ouvriers, planificateur, redis",
+            "gunicorn, socketio, workers, scheduler, redis",
+        ),
+        (
+            "grep ADMIN_PASS ~/.local/share/ERPLibre/erpnext/"
+            f"{ERPNEXT_INSTANCE}/secrets.env",
+            "le mot de passe d'Administrator",
+            "the password of Administrator",
+        ),
+        *web_access_rows(access, domain, APP_ERPNEXT),
     )
 
 

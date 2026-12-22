@@ -584,10 +584,12 @@ class QemuDeployMixin:
                 # Une VM qui reçoit le profil d'un autre ERP qu'Odoo le dit
                 # au suivi, qui sonde et ouvre alors cet ERP au lieu d'Odoo.
                 # Sans clé, la VM reste Odoo, comme une entrée écrite avant
-                # elle.
+                # elle. « prod » dit au suivi qu'elle est de production.
                 app = erp.profile_app(cmd_map.get(name, cmd_def))
                 if branch_map.get(name, branch_def) and app != erp.APP_ODOO:
                     entry["app"] = app
+                    if prod:
+                        entry["prod"] = True
                 # Le mode d'accès web que la commande distante pose, calculé
                 # sur la même commande, défaut compris : le suivi ouvre la
                 # page là où nginx l'attend.

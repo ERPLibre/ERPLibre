@@ -5,7 +5,8 @@
 
     python3 script/erpnext/install_native.py --instance erpnext \\
         [--port 8000] [--series 16] [--apps hrms,crm,payments] \\
-        [--lang fr] [--mode dev] [--no-demo] [--yes] [--dry-run]
+        [--lang fr] [--mode dev|prod] [--web proxy|direct] \\
+        [--no-demo] [--yes] [--dry-run]
 
 Amorce légère : ce script ne demande que le python3 du système (Debian 13,
 Ubuntu 24.04 et suivantes, amd64), aucune dépendance hors de la
@@ -31,6 +32,18 @@ par conf/supported_version_erpnext.json :
   terminé : société en CAD, Canada, langue, exercice courant ; modèle de
   taxes TPS et TVQ sur deux comptes distincts).
 
+--mode prod installe la même instance en production (native_prod.py) :
+un compte système à son nom, son bench sous /opt/erplibre-erpnext, les
+outils partagés (uv et son Python, nvm et Node, frappe-bench) sous
+/opt/erplibre-erpnext aussi, son dossier personnel sous
+/var/lib/erplibre-erpnext ; chaque commande bench tourne sous ce compte.
+Les ressources sont construites une fois, en mode production ; sept
+services du système remplacent « bench start » : gunicorn, socketio, deux
+ouvriers, le planificateur et les deux redis du bench. --web proxy (défaut)
+lie gunicorn à 127.0.0.1 derrière un nginx qui sert /assets, /files et
+/socket.io ; --web direct le lie à toutes les interfaces, et gunicorn sert
+lui-même /assets et /files, sans temps réel.
+
 Chaque téléchargement passe par curl, uv, nvm, npm, yarn, git ou requests
 en HTTPS vers son adresse publique : le cache de téléchargement d'ERPLibre
 le sert, en ligne comme hors ligne, et ces outils approuvent son autorité
@@ -46,8 +59,7 @@ common_site_config.json, le temps de la commande seulement.
 Les étapes sont numérotées et chacune constate avant d'agir : relancer
 reprend là où une installation s'est arrêtée, et relancer une installation
 finie ne refait rien. La première qui échoue arrête tout et dit pourquoi ;
-rien n'est défait. --mode n'accepte encore que dev ; STEPS est la liste
-que la production remplacera par la sienne.
+rien n'est défait.
 """
 
 import argparse
@@ -227,6 +239,19 @@ def tools_dir():
 # ---------------------------------------------------------------------------
 
 
+# Variables d'autorité de certification que la commande distante exporte
+# (qemu_install._qemu_ca_exports) et que bench, git, pip, uv et Node lisent :
+# Context.account_env les transmet au compte de l'instance.
+FORWARDED_CA_VARS = (
+    "SSL_CERT_FILE",
+    "CURL_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "REQUESTS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "PIP_CERT",
+)
+
+
 class Context:
     """Ce que les étapes partagent. Rien ici n'est affiché tel quel."""
 
@@ -238,14 +263,33 @@ class Context:
         self.port = args.port
         self.ports = lib_erpnext.bench_ports(args.port)
         self.apps = ["erpnext", *args.apps]
+        self.prod = args.mode == "prod"
         self.state = state_dir(args.instance)
         self.tools = tools_dir()
+        self.bench = os.path.join(self.state, BENCH_DIR)
+        # Production : le compte système et son dossier personnel, les
+        # outils et le Python d'uv partagés sous /opt, le bench du compte,
+        # les unités du système, et l'adresse où gunicorn écoute.
+        self.user = None
+        self.home = None
+        self.code = None
+        self.python_dir = None
+        self.host = "127.0.0.1"
+        if self.prod:
+            layout = lib_erpnext.prod_layout(args.instance)
+            self.user = layout["user"]
+            self.home = layout["data"]
+            self.code = layout["code"]
+            self.tools = layout["tools"]
+            self.python_dir = layout["python"]
+            self.bench = layout["bench"]
+            if args.web == lib_erpnext.WEB_DIRECT:
+                self.host = "0.0.0.0"
         self.downloads = os.path.join(self.tools, "downloads")
         self.uv = os.path.join(self.tools, f"uv-{pin['uv_version']}", "uv")
         self.nvm_dir = os.path.join(self.tools, f"nvm-{pin['nvm_version']}")
         self.bench_cli = os.path.join(self.tools, f"bench-{pin['bench']}")
         self.bench_bin = os.path.join(self.bench_cli, "bin", "bench")
-        self.bench = os.path.join(self.state, BENCH_DIR)
         self.sites = os.path.join(self.bench, "sites")
         self.common_conf = os.path.join(self.sites, "common_site_config.json")
         self.bench_python = os.path.join(self.bench, "env", "bin", "python")
@@ -258,6 +302,12 @@ class Context:
         self.log = os.path.join(self.state, "bench.log")
         self.unit = units.unit_name(args.instance)
         self.unit_path = os.path.join(user_unit_dir(), self.unit)
+        self.units = (self.unit,)
+        if self.prod:
+            self.log = None
+            self.units = units.prod_unit_names(args.instance)
+            self.unit = self.units[0]
+            self.unit_path = None
         self.db_name = common_db.db_name(lib_erpnext.ERP, args.instance)
         self.db_admin = lib_erpnext.mariadb_admin(args.instance)
         self.url = f"http://127.0.0.1:{args.port}"
@@ -275,11 +325,8 @@ class Context:
         """PATH des commandes bench : Node et yarn, uv, frappe-bench, puis
         celui du système. bench appelle uv, yarn, node et honcho par leur
         nom."""
-        node_dir = self.node_dir or os.path.join(
-            self.nvm_dir, "versions", "node", f"v{self.pin['node']}", "bin"
-        )
         parts = [
-            node_dir,
+            self.node_bin_dir(),
             os.path.dirname(self.uv),
             os.path.join(self.bench_cli, "bin"),
             "/usr/local/bin",
@@ -287,6 +334,13 @@ class Context:
             "/bin",
         ]
         return ":".join(parts)
+
+    def node_bin_dir(self):
+        """Le dossier du binaire de Node, constaté par step_node ; à blanc,
+        celui que nvm donnerait à la version majeure épinglée."""
+        return self.node_dir or os.path.join(
+            self.nvm_dir, "versions", "node", f"v{self.pin['node']}", "bin"
+        )
 
     def env(self):
         """Environnement des commandes uv, nvm, npm, yarn et bench.
@@ -296,7 +350,10 @@ class Context:
         renvoient, REQUESTS_CA_BUNDLE fait de même pour requests, par qui
         frappe télécharge Chromium ; l'autorité du cache de téléchargement
         est ainsi approuvée comme par curl et git. L'audit de npm interroge
-        un service qu'aucun cache ne rejoue : il est coupé.
+        un service qu'aucun cache ne rejoue : il est coupé. En production,
+        uv pose son Python sous python_dir, que le compte de l'instance
+        traverse, et copie les fichiers dans les venvs au lieu de les lier
+        à son cache.
         """
         env = {
             "PATH": self.path(),
@@ -312,7 +369,70 @@ class Context:
                 env["NODE_EXTRA_CA_CERTS"] = SYSTEM_CA_BUNDLE
             if not os.environ.get("REQUESTS_CA_BUNDLE"):
                 env["REQUESTS_CA_BUNDLE"] = SYSTEM_CA_BUNDLE
+        if self.prod:
+            env["UV_PYTHON_INSTALL_DIR"] = self.python_dir
+            env["UV_LINK_MODE"] = "copy"
         return env
+
+    def as_account(self, argv, **env):
+        """`argv`, lancé sous le compte de l'instance en production, `env`
+        posé par env : sudo ne transmet pas l'environnement ; tel quel en
+        développement."""
+        if not self.prod:
+            return list(argv)
+        pairs = [f"{k}={v}" for k, v in sorted(env.items())]
+        return ["sudo", "-u", self.user, "env", *pairs, *argv]
+
+    def account_env(self):
+        """env() et HOME, le dossier personnel du compte de l'instance, où
+        uv, yarn et Chromium gardent leurs caches, plus les autorités de
+        certification que l'environnement de l'installateur nomme
+        (FORWARDED_CA_VARS) : sudo les retire, et un clone ou un
+        téléchargement à travers un cache qui les exige échouerait."""
+        env = {
+            k: os.environ[k] for k in FORWARDED_CA_VARS if os.environ.get(k)
+        }
+        env.update(self.env(), HOME=self.home)
+        return env
+
+    def run_bench(self, runner, *args, cwd=None):
+        """Lance la commande bench `args` dans `cwd` (le bench par défaut),
+        l'entrée standard vide (bench_argv) : sous le compte de l'instance
+        en production, sous celui qui installe en développement."""
+        argv = self.bench_argv(*args)
+        cwd = cwd or self.bench
+        if self.prod:
+            argv = self.as_account(argv, **self.account_env())
+            return runner.run(argv, input="", cwd=cwd)
+        return runner.run(argv, input="", cwd=cwd, env=self.env())
+
+    def read_json(self, runner, path):
+        """Le JSON de `path` (read_conf) ; en production, lu sous sudo : les
+        fichiers du bench appartiennent au compte de l'instance, et
+        common_site_config.json passe à 0600 le temps de bench new-site."""
+        if not self.prod:
+            return read_conf(path)
+        text = common_steps.sudo_read(runner, path)
+        try:
+            data = json.loads(text) if text else {}
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def write_json(self, runner, path, conf, mode):
+        """Écrit `conf` dans `path` au format de bench (write_conf) ; en
+        production, sous sudo, au compte de l'instance."""
+        if not self.prod:
+            write_conf(path, conf, mode)
+            return
+        runner.write(
+            path,
+            lib_erpnext.dump_conf(conf),
+            mode=mode,
+            sudo=True,
+            owner=self.user,
+            group=self.user,
+        )
 
     def bench_argv(self, *args):
         """argv d'une commande bench. Les étapes la lancent avec une entrée
@@ -326,11 +446,13 @@ class Context:
 # ---------------------------------------------------------------------------
 
 
-def git_head(runner, path):
-    """Le commit de HEAD du clone `path`, "" sans clone lisible."""
+def git_head(runner, path, prefix=()):
+    """Le commit de HEAD du clone `path`, "" sans clone lisible. `prefix`
+    lance git sous le compte propriétaire du clone (Context.as_account) :
+    git refuse un dépôt qui appartient à un autre compte."""
     if not os.path.isdir(os.path.join(path, ".git")):
         return ""
-    res = runner.probe(["git", "-C", path, "rev-parse", "HEAD"])
+    res = runner.probe([*prefix, "git", "-C", path, "rev-parse", "HEAD"])
     if not res or res[0]:
         return ""
     return res[1].strip()
@@ -369,8 +491,15 @@ def bench_apps(ctx):
 
 def site_python(ctx, runner, code, *args, input=None):
     """Lance `code` par le Python du bench depuis sites/, le site en
-    premier argument ; rend (code, sortie)."""
+    premier argument, sous le compte de l'instance en production, seul à
+    lire site_config.json ; rend (code, sortie)."""
     argv = [ctx.bench_python, "-c", code, ctx.site, *args]
+    if ctx.prod:
+        argv = ctx.as_account(argv)
+        if input is None:
+            res = runner.probe(argv, cwd=ctx.sites)
+            return res if res else (1, "")
+        return runner.run(argv, input=input, cwd=ctx.sites)
     if input is None:
         res = runner.probe(argv, cwd=ctx.sites)
         return res if res else (1, "")
@@ -432,10 +561,11 @@ def step_preflight(ctx, runner):
             t("ERPNext registry unreadable: %s") % e, resumable=False
         ) from e
     entry = known.get(ctx.instance)
-    if entry and (entry.get("mode") or "dev") != "dev":
+    mode = "prod" if ctx.prod else "dev"
+    if entry and (entry.get("mode") or "dev") != mode:
         raise StepError(
             t("Instance %s already exists in %s mode.")
-            % (ctx.instance, entry.get("mode")),
+            % (ctx.instance, entry.get("mode") or "dev"),
             resumable=False,
         )
     if entry and int(entry.get("port") or 0) != ctx.port:
@@ -492,9 +622,13 @@ def step_preflight(ctx, runner):
 
 
 def unit_active(ctx, runner):
-    """Vrai si l'unité systemd --user de l'instance tourne : les ports
-    qu'elle tient sont alors ceux de son propre bench, et relancer
-    l'installation les garde."""
+    """Vrai si l'unité de l'instance tourne : les ports qu'elle tient sont
+    alors ceux de son propre bench, et relancer l'installation les garde.
+    En développement, l'unité systemd --user ; en production, les unités
+    du système, dont l'une suffit à tenir un port."""
+    if ctx.prod:
+        res = runner.probe(["systemctl", "is-active", "--quiet", *ctx.units])
+        return bool(res) and res[0] == 0
     return native.user_unit_active(runner, ctx.facts["uid"], ctx.unit)
 
 
@@ -594,6 +728,10 @@ def step_uv(ctx, runner):
 def step_python(ctx, runner):
     python = ctx.pin["python"]
     find = [ctx.uv, "python", "find", "--managed-python", python]
+    if ctx.prod:
+        # Une sonde ne reçoit pas d'environnement : le dossier du Python
+        # d'uv passe par env.
+        find = ["env", f"UV_PYTHON_INSTALL_DIR={ctx.python_dir}", *find]
     res = runner.probe(find)
     if res and res[0] == 0 and res[1].strip():
         ctx.python_path = res[1].strip().splitlines()[-1]
@@ -704,7 +842,7 @@ def check_clone(ctx, runner, app):
     installation ne met pas à jour."""
     ref = lib_erpnext.app_ref(ctx.pin, app)
     path = os.path.join(ctx.bench, "apps", app)
-    head = git_head(runner, path)
+    head = git_head(runner, path, ctx.as_account([]))
     if not head:
         if os.path.exists(path):
             raise StepError(
@@ -733,7 +871,9 @@ def step_bench(ctx, runner):
     reprenable, la relance repartant d'un dossier absent. Un dossier
     présent sans clone de frappe ni
     Python (une initialisation tuée en cours de route) est refusé en le
-    nommant, faute de savoir ce qu'il porte."""
+    nommant, faute de savoir ce qu'il porte. En production, bench init
+    tourne dans le dossier du compte de l'instance, sans construire les
+    ressources : native_prod.step_assets les construit une fois."""
     if os.path.isdir(ctx.bench):
         complete = os.path.exists(ctx.bench_python) and "frappe" in bench_apps(
             ctx
@@ -747,7 +887,7 @@ def step_bench(ctx, runner):
         check_clone(ctx, runner, "frappe")
         return t("already done")
     python = ctx.python_path or ctx.pin["python"]
-    argv = ctx.bench_argv(
+    args = [
         "init",
         "--frappe-branch",
         ctx.pin["frappe"]["tag"],
@@ -755,9 +895,11 @@ def step_bench(ctx, runner):
         python,
         "--no-backups",
         "--rollback",
-        BENCH_DIR,
-    )
-    code, out = runner.run(argv, input="", cwd=ctx.state, env=ctx.env())
+    ]
+    if ctx.prod:
+        args.append("--skip-assets")
+    args.append(BENCH_DIR)
+    code, out = ctx.run_bench(runner, *args, cwd=ctx.code or ctx.state)
     if code:
         raise StepError(t("bench init failed."), tail(out))
     if not runner.dry_run and not check_clone(ctx, runner, "frappe"):
@@ -789,14 +931,14 @@ def step_get_apps(ctx, runner):
         if cloned and app in bench_apps(ctx):
             continue
         ref = lib_erpnext.app_ref(ctx.pin, app)
-        argv = ctx.bench_argv(
-            "get-app", "--branch", ref["tag"], lib_erpnext.app_url(app)
-        )
+        args = ["get-app", "--branch", ref["tag"], lib_erpnext.app_url(app)]
+        if ctx.prod:
+            args.insert(1, "--skip-assets")
         # Un clone que bench n'a pas inscrit (get-app interrompu) se
         # reprend par --overwrite, sans la question que get-app poserait.
         if cloned:
-            argv.append("--overwrite")
-        code, out = runner.run(argv, input="", cwd=ctx.bench, env=ctx.env())
+            args.append("--overwrite")
+        code, out = ctx.run_bench(runner, *args)
         if code:
             raise StepError(t("bench get-app %s failed.") % app, tail(out))
         if not runner.dry_run and not check_clone(ctx, runner, app):
@@ -811,10 +953,17 @@ def step_ports(ctx, runner):
     common_site_config.json ; s'ils changent, bench régénère la
     configuration de ses redis et son Procfile, qui les portent.
 
+    En production s'y ajoute webserver_host : le serveur socketio joint
+    alors frappe sur la boucle locale, au port de gunicorn, au lieu de
+    l'adresse de la page (l'en-tête Origin), qu'un certificat auto-signé
+    ou un mandataire TLS d'amont rendrait injoignable depuis la VM.
+
     Quand bench échoue, le fichier reprend ses anciens ports : la relance
     voit encore l'écart et régénère les deux."""
     wanted = lib_erpnext.ports_config(ctx.ports)
-    conf = read_conf(ctx.common_conf)
+    if ctx.prod:
+        wanted["webserver_host"] = "127.0.0.1"
+    conf = ctx.read_json(runner, ctx.common_conf)
     if all(conf.get(k) == v for k, v in wanted.items()):
         return t("already done")
     previous = dict(conf)
@@ -822,14 +971,12 @@ def step_ports(ctx, runner):
         runner.out(f"      [dry-run] ports {ctx.ports} -> {ctx.common_conf}")
     else:
         conf.update(wanted)
-        write_conf(ctx.common_conf, conf, 0o644)
+        ctx.write_json(runner, ctx.common_conf, conf, 0o644)
     for args in (("setup", "redis"), ("setup", "procfile", "--yes")):
-        code, out = runner.run(
-            ctx.bench_argv(*args), input="", cwd=ctx.bench, env=ctx.env()
-        )
+        code, out = ctx.run_bench(runner, *args)
         if code:
             if not runner.dry_run:
-                write_conf(ctx.common_conf, previous, 0o644)
+                ctx.write_json(runner, ctx.common_conf, previous, 0o644)
             raise StepError(t("bench %s failed.") % " ".join(args), tail(out))
     ctx.restart = True
     return t("ok")
@@ -846,12 +993,7 @@ def step_chromium(ctx, runner):
         if res and res[0] == 0:
             return t("already done")
     else:
-        code, out = runner.run(
-            ctx.bench_argv("setup-chrome"),
-            input="",
-            cwd=ctx.bench,
-            env=ctx.env(),
-        )
+        code, out = ctx.run_bench(runner, "setup-chrome")
         if code:
             raise StepError(t("bench setup-chrome failed."), tail(out))
     if runner.dry_run:
@@ -926,7 +1068,8 @@ def new_site_secrets(ctx, runner):
     le mot de passe d'administration de MariaDB et celui de
     l'administrateur du site, que bench new-site lit faute d'options. Le
     fichier passe à 0600 pendant ce temps ; ensuite, relu, il perd ces
-    seules clés et reprend son mode, même quand le bloc lève."""
+    seules clés et reprend son mode, même quand le bloc lève. En
+    production, il se lit et s'écrit sous sudo (Context.read_json)."""
     if runner.dry_run:
         runner.out(
             f"      [dry-run] secrets for new-site in {ctx.common_conf}"
@@ -938,19 +1081,21 @@ def new_site_secrets(ctx, runner):
     except OSError:
         mode = 0o644
     conf = lib_erpnext.with_temp_conf(
-        read_conf(ctx.common_conf),
+        ctx.read_json(runner, ctx.common_conf),
         {
             "root_login": ctx.db_admin,
             "root_password": ctx.secrets["DB_ROOT_PASSWORD"],
             "admin_password": ctx.secrets["ADMIN_PASSWORD"],
         },
     )
-    write_conf(ctx.common_conf, conf, 0o600)
+    ctx.write_json(runner, ctx.common_conf, conf, 0o600)
     try:
         yield
     finally:
-        clean = lib_erpnext.without_temp_conf(read_conf(ctx.common_conf))
-        write_conf(ctx.common_conf, clean, mode)
+        clean = lib_erpnext.without_temp_conf(
+            ctx.read_json(runner, ctx.common_conf)
+        )
+        ctx.write_json(runner, ctx.common_conf, clean, mode)
 
 
 def write_stamp(ctx, runner):
@@ -972,11 +1117,11 @@ def step_site(ctx, runner):
     if os.path.exists(ctx.site_stamp) and os.path.exists(ctx.site_config):
         harden_site_config(ctx, runner)
         return t("already done")
-    argv = ctx.bench_argv("new-site", ctx.site, "--db-name", ctx.db_name)
+    args = ["new-site", ctx.site, "--db-name", ctx.db_name]
     if os.path.isdir(os.path.dirname(ctx.site_config)):
-        argv.append("--force")
+        args.append("--force")
     with new_site_secrets(ctx, runner):
-        code, out = runner.run(argv, input="", cwd=ctx.bench, env=ctx.env())
+        code, out = ctx.run_bench(runner, *args)
     if code:
         raise StepError(t("bench new-site failed."), tail(out))
     harden_site_config(ctx, runner)
@@ -986,9 +1131,32 @@ def step_site(ctx, runner):
 
 
 def harden_site_config(ctx, runner):
+    """site_config.json en 0600. En production, sous sudo, et les dossiers
+    privés du site et les journaux en 0700 : nginx sert sites/ et ne doit
+    y lire que les ressources et les fichiers publics."""
     if runner.dry_run or not os.path.exists(ctx.site_config):
         return
-    os.chmod(ctx.site_config, 0o600)
+    if not ctx.prod:
+        os.chmod(ctx.site_config, 0o600)
+        return
+    site = os.path.dirname(ctx.site_config)
+    private = [
+        p
+        for p in (
+            os.path.join(site, "private"),
+            os.path.join(site, "logs"),
+            os.path.join(ctx.bench, "logs"),
+        )
+        if os.path.isdir(p)
+    ]
+    for argv in (
+        ["sudo", "chmod", "600", ctx.site_config],
+        ["sudo", "chmod", "700", *private] if private else None,
+    ):
+        if argv:
+            common_steps.run_or_fail(
+                runner, argv, t("Cannot set the permissions of %s.") % site
+            )
 
 
 def step_site_apps(ctx, runner):
@@ -996,7 +1164,8 @@ def step_site_apps(ctx, runner):
     n'a pas encore, dans l'ordre de ctx.apps."""
     if runner.dry_run:
         for app in ctx.apps:
-            runner.run(ctx.bench_argv("--site", ctx.site, "install-app", app))
+            argv = ctx.bench_argv("--site", ctx.site, "install-app", app)
+            runner.run(ctx.as_account(argv))
         return t("ok")
     installed = installed_site_apps(ctx, runner)
     if installed is None:
@@ -1005,11 +1174,8 @@ def step_site_apps(ctx, runner):
     for app in ctx.apps:
         if app in installed:
             continue
-        code, out = runner.run(
-            ctx.bench_argv("--site", ctx.site, "install-app", app),
-            input="",
-            cwd=ctx.bench,
-            env=ctx.env(),
+        code, out = ctx.run_bench(
+            runner, "--site", ctx.site, "install-app", app
         )
         if code:
             raise StepError(t("bench install-app %s failed.") % app, tail(out))
@@ -1023,14 +1189,9 @@ def step_site_apps(ctx, runner):
 def step_default_site(ctx, runner):
     """Le site désigné par défaut : « bench serve » le sert alors à toute
     requête, sans en-tête Host. Le serveur lit ce choix au démarrage."""
-    if read_conf(ctx.common_conf).get("default_site") == ctx.site:
+    if ctx.read_json(runner, ctx.common_conf).get("default_site") == ctx.site:
         return t("already done")
-    code, out = runner.run(
-        ctx.bench_argv("use", ctx.site),
-        input="",
-        cwd=ctx.bench,
-        env=ctx.env(),
-    )
+    code, out = ctx.run_bench(runner, "use", ctx.site)
     if code:
         raise StepError(t("bench use failed."), tail(out))
     ctx.restart = True
@@ -1069,10 +1230,29 @@ def demo_argv(ctx):
 
 def step_demo(ctx, runner):
     """Les données de démonstration de demo_data.py, lancé par le Python du
-    bench depuis sites/."""
+    bench depuis sites/. En production, le script tourne sous le compte de
+    l'instance et lui arrive par l'entrée standard, le clone ERPLibre
+    pouvant vivre dans un dossier personnel que ce compte ne traverse
+    pas."""
     if ctx.args.no_demo:
         return t("skipped")
-    code, out = runner.run(demo_argv(ctx), cwd=ctx.sites, env=ctx.env())
+    if ctx.prod:
+        with open(DEMO_SCRIPT, encoding="utf-8") as f:
+            script = f.read()
+        argv = ctx.as_account(
+            [
+                ctx.bench_python,
+                "-",
+                "--site",
+                ctx.site,
+                "--lang",
+                ctx.args.lang,
+            ],
+            HOME=ctx.home,
+        )
+        code, out = runner.run(argv, input=script, cwd=ctx.sites)
+    else:
+        code, out = runner.run(demo_argv(ctx), cwd=ctx.sites, env=ctx.env())
     if runner.dry_run:
         return t("ok")
     marker = [x for x in out.splitlines() if x.startswith(DEMO_MARKER)]
@@ -1135,12 +1315,18 @@ def step_check(ctx, runner):
     for app in ("frappe", *ctx.apps):
         if not check_clone(ctx, runner, app):
             raise StepError(t("%s is missing from the bench.") % app)
-    left = set(read_conf(ctx.common_conf)) & set(lib_erpnext.TEMP_CONF_KEYS)
+    conf = ctx.read_json(runner, ctx.common_conf)
+    left = set(conf) & set(lib_erpnext.TEMP_CONF_KEYS)
     if left:
         raise StepError(
             t("%s still holds %s: remove them, then run again.")
             % (ctx.common_conf, ", ".join(sorted(left))),
             resumable=False,
+        )
+    if ctx.prod and not page_answers(ctx):
+        raise StepError(
+            t("The services run, but %s does not answer.") % ctx.url,
+            t("See: %s") % f"sudo journalctl -u {ctx.unit} -n 40",
         )
     return "frappe %s, erpnext %s" % (
         ctx.pin["frappe"]["tag"],
@@ -1164,7 +1350,34 @@ def step_record(ctx, runner):
 
 
 def record_fields(ctx):
-    """La fiche du registre de l'instance de développement."""
+    """La fiche du registre de l'instance. En production, « units » nomme
+    les sept unités du système, le serveur web d'abord, et la sortie va au
+    journal : la fiche n'a pas de « log »."""
+    if ctx.prod:
+        return {
+            "mode": "prod",
+            "runtime": "native",
+            "db": "mariadb",
+            "db_name": ctx.db_name,
+            "host": "local",
+            "url": ctx.url,
+            "port": ctx.port,
+            "ports": dict(ctx.ports),
+            "web": ctx.args.web,
+            "bind": ctx.host,
+            "series": ctx.pin["series"],
+            "version": ctx.pin["erpnext"]["tag"],
+            "frappe_version": ctx.pin["frappe"]["tag"],
+            "apps": list(ctx.apps),
+            "site": ctx.site,
+            "bench": ctx.bench,
+            "state_dir": ctx.state,
+            "user": ctx.user,
+            "unit": ctx.unit,
+            "units": list(ctx.units),
+            "admin_login": lib_erpnext.ADMIN_LOGIN,
+            "secrets": f"file:{ctx.secrets_file}",
+        }
     return {
         "mode": "dev",
         "runtime": "native",
@@ -1246,8 +1459,16 @@ def host_facts():
 
 
 def run_steps(ctx, runner, steps=None):
-    """Joue les étapes STEPS ; rend 0, ou 1 à la première qui échoue."""
-    return common_steps.run_steps(ctx, runner, steps or STEPS)
+    """Joue les étapes, celles de native_prod.STEPS en production ; rend 0,
+    ou 1 à la première qui échoue."""
+    if steps is None:
+        if ctx.prod:
+            from script.erpnext import native_prod
+
+            steps = native_prod.STEPS
+        else:
+            steps = STEPS
+    return common_steps.run_steps(ctx, runner, steps)
 
 
 def build_parser():
@@ -1260,7 +1481,10 @@ def build_parser():
     parser.add_argument("--series", default=None)
     parser.add_argument("--apps", default="")
     parser.add_argument("--lang", choices=("fr", "en"), default=None)
-    parser.add_argument("--mode", choices=("dev",), default="dev")
+    parser.add_argument("--mode", choices=("dev", "prod"), default="dev")
+    parser.add_argument(
+        "--web", choices=lib_erpnext.WEB_MODES, default=lib_erpnext.WEB_PROXY
+    )
     parser.add_argument("--no-demo", action="store_true")
     parser.add_argument("--yes", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -1314,10 +1538,13 @@ def main(argv=None, facts=None, runner=None):
             t("Login: %s — password in %s")
             % (lib_erpnext.ADMIN_LOGIN, ctx.secrets_file)
         )
-        print(
-            t("Start it: %s")
-            % f"python3 script/erpnext/run.py start --instance {ctx.instance}"
-        )
+        if ctx.prod:
+            print(t("Services: %s") % ", ".join(ctx.units))
+        else:
+            print(
+                t("Start it: %s")
+                % f"python3 script/erpnext/run.py start --instance {ctx.instance}"
+            )
     return status
 
 

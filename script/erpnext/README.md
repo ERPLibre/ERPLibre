@@ -17,11 +17,12 @@ downloads from GitHub, and the `uv` and
 
 | Script | Role |
 |--------|------|
-| `install_native.py` | Installs a development instance: MariaDB, Python by uv, frappe-bench, Node and yarn by nvm, a bench on the pinned tags, the site, demo data, a systemd user unit running `bench start` |
+| `install_native.py` | Installs a development instance: MariaDB, Python by uv, frappe-bench, Node and yarn by nvm, a bench on the pinned tags, the site, demo data, a systemd user unit running `bench start`; with `--mode prod`, a production instance |
+| `native_prod.py` | The production steps: system account, directories under `/opt`, production assets, scheduler, seven system units |
 | `run.py` | `start`, `restart`, `stop`, `status`, `logs` of an instance; `start` leaves a server that already answers alone, `restart` always replaces the processes |
 | `demo_data.py` | Demo data through Frappe's API, run by the bench's own Python |
 | `lib_erpnext.py` | Pure decisions: pin, accepted systems, ports, MariaDB SQL and configuration |
-| `units.py` | Pure rendering of the systemd user unit |
+| `units.py` | Pure rendering of the systemd user unit, of the production system units and of the WSGI module gunicorn serves |
 
 ## Install
 
@@ -91,7 +92,8 @@ stopped, and does nothing on a finished one):
 
 Options: `--instance`, `--port` (8000), `--series`, `--apps` (any of `hrms`,
 `crm`, `payments`, comma separated), `--lang` (`fr` or `en`), `--no-demo`,
-`--mode` (`dev` only for now), `--yes`, `--dry-run`.
+`--mode` (`dev` or `prod`), `--web` (`proxy` or `direct`, production only),
+`--yes`, `--dry-run`.
 
 The admin login is `Administrator`. Its password comes from
 `EL_ERPNEXT_ADMIN_PASSWORD`, or is generated; it stays in
@@ -110,6 +112,10 @@ standard input.
 | `~/.local/share/ERPLibre/erpnext/.tools/` | `uv`, `nvm` and Node, `frappe-bench`, downloaded archives |
 | `~/.config/systemd/user/erplibre-erpnext-<instance>.service` | the server unit |
 | `private/erpnext/instances.json` | the instance registry, which git must ignore |
+| `/opt/erplibre-erpnext/<instance>/frappe-bench/` | production: the bench, owned by the account `erpnext_<instance>` |
+| `/opt/erplibre-erpnext/.tools/`, `/opt/erplibre-erpnext/.python/` | production: the shared tools and uv's Python, owned by the installing account, readable by all |
+| `/var/lib/erplibre-erpnext/<instance>/` | production: home of the instance account (uv, yarn and Chromium caches), 0700 |
+| `/etc/systemd/system/erplibre-erpnext-<instance>*.service` | production: the seven units |
 
 `bench start`'s web server listens on every interface, on port 8000 by
 default, with Werkzeug's interactive debugger turned on: it is protected by
@@ -117,6 +123,76 @@ a PIN, which the server writes to `bench.log`. socketio also listens on every
 interface, on 9000. Unlike Tryton's development server, bound to
 `127.0.0.1`, a development instance therefore belongs on a private or NATed
 machine only.
+
+## Production
+
+```bash
+python3 script/erpnext/install_native.py --instance erpnext --mode prod --web proxy --yes
+python3 script/erpnext/run.py status
+```
+
+`--mode prod` installs the same instance for production, with the same
+checks, packages, MariaDB, pinned tags, site and demo data, and these
+differences:
+
+- a system account `erpnext_<instance>`, without a shell, owns the bench in
+  `/opt/erplibre-erpnext/<instance>/frappe-bench`, and every `bench`
+  command, the site's Python probes and the demo data run under it (frappe
+  writes into `sites/`, `logs/` and `config/`). uv, its Python, nvm, Node,
+  yarn and frappe-bench live in `/opt/erplibre-erpnext/.tools` and
+  `.python`, owned by the installing account and readable by all;
+- `bench init` and `bench get-app` run with `--skip-assets`, then
+  `bench build --production --force` builds the assets once, in place
+  (`--force` builds frappe's assets instead of downloading them from
+  GitHub); they are rebuilt only when the apps or their tags change;
+- `webserver_host` is `127.0.0.1` in `common_site_config.json`: socketio
+  then reaches frappe over the loopback instead of the address of the page;
+- the site's scheduler is enabled (a new site has it off);
+- seven system units replace `bench start`, enabled at boot:
+  `erplibre-erpnext-<instance>.service` (gunicorn, 2 `gthread` workers of 4
+  threads, 120 s timeout, `--preload`, as frappe_docker runs it), `-socketio`
+  (`node apps/frappe/socketio.js`, held to the loopback, see below),
+  `-worker-short` (`short,default` queues), `-worker-long` (`long,default,short`), `-schedule`, and the
+  bench's two redis, `-redis-cache` and `-redis-queue`, which run the
+  distribution's `redis-server` on the bench's own `config/redis_*.conf`
+  (ports 13000 and 11000, bound to `127.0.0.1`) rather than the system
+  redis, so that two benches never share a cache or a queue;
+- gunicorn serves `frappe-bench/config/erplibre_wsgi.py`, which fixes the
+  site: any `Host` (the VM's address, a tunnel, a domain) reaches it.
+
+`--web proxy` (default) binds gunicorn to `127.0.0.1:8000`, behind nginx,
+which serves `/assets` and the site's public files straight from `sites/`,
+proxies `/socket.io` to socketio with the websocket upgrade, and sends
+everything else to gunicorn with `X-Frappe-Site-Name`, `Host`,
+`X-Forwarded-Proto` (from which frappe builds its absolute URLs) and
+`X-Forwarded-For` set to the client address, never appended to: frappe takes
+the first entry. Private files stay with gunicorn, which checks
+permissions, and the site's private and log directories are 0700. The site
+comes from `script/nginx/deploy_nginx_and_certbot.py --erp erpnext
+--sites_path <bench>/sites --frappe_site <site>`. `--web direct` binds
+gunicorn to every interface, serving `/assets` and `/files` itself, without
+real-time updates: the production desk asks the page's origin for
+`/socket.io`, which gunicorn does not serve.
+
+frappe's socketio server listens on every interface (`server.listen` is
+given a port and no address). In both web modes its unit carries
+`IPAddressDeny=any` and `IPAddressAllow=localhost`: systemd drops every
+packet to or from an address outside `127.0.0.0/8` and `::1`, so port 9000
+only answers on the loopback, where nginx reaches it, and socketio still
+reaches its redis and gunicorn there. The filter relies on the cgroup v2 eBPF support of the
+Debian 13 and Ubuntu 24.04 kernels; where it is missing, systemd ignores it
+and the port stays open.
+
+`host_name` stays unset in `site_config.json`. frappe then builds a link
+from the request (`Host` and `X-Forwarded-Proto`), and a link built outside
+any request (an email or a notification sent by a worker, a scheduled job)
+from the site name, `http://<instance>.localhost`. The installer knows no
+public name; with letsencrypt, set it, as the instance account, with
+`bench --site <site> set-config host_name https://<domain>`, then restart
+the services.
+
+`run.py` drives the seven units together through `sudo systemctl`; `status`
+reads each one, and `logs` reads gunicorn's journal.
 
 ## Offline
 
@@ -142,5 +218,10 @@ npm's audit, which no cache can replay, is turned off.
 
 ```bash
 python3 script/erpnext/install_native.py --instance erpnext --yes
+python3 script/erpnext/run.py status
+```
+
+```bash
+python3 script/erpnext/install_native.py --instance erpnext --mode prod --web proxy --yes
 python3 script/erpnext/run.py status
 ```

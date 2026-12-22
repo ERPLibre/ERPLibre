@@ -4,6 +4,7 @@
 import argparse
 import logging
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -107,12 +108,26 @@ def get_config():
     parser.add_argument(
         "--default_port_http",
         default=None,
-        help="The default port for http: 8069 for odoo, 8000 for tryton.",
+        help="The default port for http: 8069 for odoo, 8000 for tryton"
+        " and erpnext.",
     )
     parser.add_argument(
         "--default_port_websocket",
-        default=8072,
-        help="The default port for websocket (or longpolling)",
+        default=None,
+        help="The default port for websocket (or longpolling): 8072 for"
+        " odoo, 9000 (socketio) for erpnext.",
+    )
+    parser.add_argument(
+        "--sites_path",
+        default=None,
+        help="erpnext: the sites directory of the bench, from which nginx"
+        " serves /assets and the public files of the site.",
+    )
+    parser.add_argument(
+        "--frappe_site",
+        default=None,
+        help="erpnext: the frappe site that nginx names to gunicorn and to"
+        " socketio (X-Frappe-Site-Name).",
     )
 
     args = parser.parse_args()
@@ -120,7 +135,38 @@ def get_config():
 
 
 # Port HTTP de l'ERP derrière nginx, quand --default_port_http manque.
-DEFAULT_PORT_HTTP = {"odoo": 8069, "tryton": 8000}
+DEFAULT_PORT_HTTP = {"odoo": 8069, "tryton": 8000, "erpnext": 8000}
+# Port du websocket, quand --default_port_websocket manque : le longpolling
+# d'Odoo, le serveur socketio du premier bench de frappe-bench. Tryton n'en
+# a pas, et 8072 n'apparaît dans aucun de ses gabarits.
+DEFAULT_PORT_WEBSOCKET = {"erpnext": 9000}
+PORT_WEBSOCKET_FALLBACK = 8072
+
+# Valeurs reçues par --sites_path et --frappe_site, écrites telles quelles
+# dans le site nginx : un chemin absolu et un nom de site frappe, sans
+# espace, point-virgule ni accolade qui y ouvriraient une directive.
+_SITES_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]+$")
+_FRAPPE_SITE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def erp_values(template, sites_path, frappe_site):
+    """{marque: valeur} des marques SITES_PATH et FRAPPE_SITE que porte le
+    gabarit `template` (celui d'ERPNext). Lève ValueError pour une marque
+    sans valeur ou une valeur que _SITES_PATH_RE ou _FRAPPE_SITE_RE
+    refuse ; {} pour un gabarit sans ces marques."""
+    values = {}
+    for mark, value, pattern, option in (
+        ("SITES_PATH", sites_path, _SITES_PATH_RE, "--sites_path"),
+        ("FRAPPE_SITE", frappe_site, _FRAPPE_SITE_RE, "--frappe_site"),
+    ):
+        if mark not in template:
+            continue
+        if not value:
+            raise ValueError(f"This template needs {option}.")
+        if not pattern.match(value):
+            raise ValueError(f"Invalid {option}: {value!r}")
+        values[mark] = value
+    return values
 
 
 def template_path(erp, odoo_version, ssl):
@@ -233,6 +279,9 @@ def main():
         config.erp, config.odoo_version, config.ssl_exist
     )
     port_http = config.default_port_http or DEFAULT_PORT_HTTP[config.erp]
+    port_websocket = config.default_port_websocket or (
+        DEFAULT_PORT_WEBSOCKET.get(config.erp, PORT_WEBSOCKET_FALLBACK)
+    )
     if not os.path.exists(template_name):
         raise ValueError(f"Cannot find template path '{template_name}'")
 
@@ -246,6 +295,7 @@ def main():
 
         with open(template_name, "r") as template:
             content = template.read()
+        erp_marks = erp_values(content, config.sites_path, config.frappe_site)
         cmd_lst_domain = " ".join(lst_domain)
         if config.force_ssl_dir:
             content = content.replace(
@@ -256,9 +306,12 @@ def main():
             content.replace("DOMAIN", cmd_lst_domain)
             .replace("SERVER_NAME", main_domain_name)
             .replace("8069", str(port_http))
-            .replace("8072", str(config.default_port_websocket))
+            .replace("8072", str(port_websocket))
             .replace("PORT_HTTP", str(port_http))
+            .replace("PORT_WEBSOCKET", str(port_websocket))
         )
+        for mark, value in erp_marks.items():
+            content = content.replace(mark, value)
         content = adapt_template(
             content,
             config.default_server,

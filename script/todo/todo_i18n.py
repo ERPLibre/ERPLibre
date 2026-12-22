@@ -28208,9 +28208,33 @@ TRANSLATIONS = {
         "fr": "ERPNext %s (MariaDB)",
         "en": "ERPNext %s (MariaDB)",
     },
-    "ERPNext installs in development only for now: production does not apply.": {
-        "fr": "ERPNext ne s'installe encore qu'en développement : la production ne s'applique pas.",
-        "en": "ERPNext installs in development only for now: production does not apply.",
+    "The services run, but %s does not answer.": {
+        "fr": "Les services tournent, mais %s ne répond pas.",
+        "en": "The services run, but %s does not answer.",
+    },
+    "bench build failed.": {
+        "fr": "bench build a échoué.",
+        "en": "bench build failed.",
+    },
+    "bench enable-scheduler failed.": {
+        "fr": "bench enable-scheduler a échoué.",
+        "en": "bench enable-scheduler failed.",
+    },
+    "Tool permissions": {
+        "fr": "Droits des outils",
+        "en": "Tool permissions",
+    },
+    "redis services": {
+        "fr": "Services redis",
+        "en": "redis services",
+    },
+    "Production assets": {
+        "fr": "Ressources de production",
+        "en": "Production assets",
+    },
+    "Scheduler": {
+        "fr": "Planificateur",
+        "en": "Scheduler",
     },
     "human resources and payroll": {
         "fr": "ressources humaines et paie",
@@ -28257,6 +28281,17 @@ TRANSLATIONS = {
         " ssh -L %d -L %d du guide de connexion.",
         "en": "With them: http://%s:%d on a private network, or the tunnel"
         " ssh -L %d -L %d of the login guide.",
+    },
+    "Without nginx the ERPNext desk has no real-time updates:"
+    " gunicorn does not serve /socket.io.": {
+        "fr": "Sans nginx, le bureau d'ERPNext n'a pas de mises à jour en"
+        " temps réel : gunicorn ne sert pas /socket.io.",
+        "en": "Without nginx the ERPNext desk has no real-time updates:"
+        " gunicorn does not serve /socket.io.",
+    },
+    "Real-time updates need an nginx web access mode.": {
+        "fr": "Le temps réel demande un mode d'accès web par nginx.",
+        "en": "Real-time updates need an nginx web access mode.",
     },
     "%s optional apps:": {
         "fr": "Applications optionnelles de %s :",

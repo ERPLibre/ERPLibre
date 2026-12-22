@@ -114,6 +114,27 @@ REFUSE_SYSTEM = (
 RAM_MIN_MB = 4096
 RAM_RECOMMENDED_MB = 6144
 
+# Racines d'une instance de production (prod_layout) : le code et le bench
+# sous /opt, le dossier personnel du compte de l'instance sous /var/lib. Les
+# outils (uv, nvm et Node, frappe-bench, archives) et le Python d'uv sont
+# partagés par les instances, sous PROD_TOOLS_DIR et PROD_PYTHON_DIR de la
+# racine du code : les services du compte de l'instance lancent Node et le
+# Python du bench, qu'un dossier personnel de l'installateur cacherait.
+PROD_ROOTS = {
+    "code": "/opt/erplibre-erpnext",
+    "data": "/var/lib/erplibre-erpnext",
+}
+PROD_TOOLS_DIR = ".tools"
+PROD_PYTHON_DIR = ".python"
+
+# Accès web d'une instance de production : « proxy », gunicorn sur la
+# boucle locale derrière nginx, qui sert les ressources et le temps réel ;
+# « direct », gunicorn sur toutes les interfaces, qui sert lui-même /assets
+# et /files, sans mandataire ni temps réel.
+WEB_PROXY = "proxy"
+WEB_DIRECT = "direct"
+WEB_MODES = (WEB_PROXY, WEB_DIRECT)
+
 # Clés que bench new-site lit dans common_site_config.json faute
 # d'options : le compte d'administration de MariaDB et son mot de passe
 # (frappe.database.mariadb.setup_db.get_root_connection), et le mot de
@@ -417,6 +438,31 @@ def site_name(instance):
     """Nom du site frappe de l'instance : « <instance>.localhost », qu'un
     navigateur résout sur la boucle locale sans DNS."""
     return f"{instance}.localhost"
+
+
+def prod_layout(instance, roots=None):
+    """Chemins et compte d'une instance de production `instance`.
+
+    Clés : user, le compte système qui fait tourner les services, du même
+    nom que la base ; code, son dossier sous /opt, à ce compte ; bench, le
+    bench frappe qu'il porte, à ce compte aussi, frappe écrivant dans
+    sites/, logs/ et config/ ; sites ; tools et python, les outils et le
+    Python d'uv partagés, au compte qui installe et lisibles de tous ;
+    data, le dossier personnel du compte (caches d'uv, de yarn et de
+    Chromium), à lui seul. `roots` vaut PROD_ROOTS par défaut.
+    """
+    roots = roots or PROD_ROOTS
+    code = os.path.join(roots["code"], instance)
+    bench = os.path.join(code, "frappe-bench")
+    return {
+        "user": db_name(ERP, instance),
+        "code": code,
+        "bench": bench,
+        "sites": os.path.join(bench, "sites"),
+        "tools": os.path.join(roots["code"], PROD_TOOLS_DIR),
+        "python": os.path.join(roots["code"], PROD_PYTHON_DIR),
+        "data": os.path.join(roots["data"], instance),
+    }
 
 
 def mariadb_admin(instance):
