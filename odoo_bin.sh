@@ -2,13 +2,14 @@
 # Pendant une migration, Odoo tourne sans réseau sortant : le pilote pose
 # ERPLIBRE_NETNS, et ce script se relance dans un espace de noms réseau à
 # lui, boucle locale montée — PostgreSQL reste joint par son socket. Déjà
-# dedans (ERPLIBRE_IN_NETNS), rien n'est relancé. PGUSER garde le vrai
-# utilisateur, que l'espace montre comme root. Voir
-# script/odoo/outbound_guard/netns.py.
+# dedans (ERPLIBRE_IN_NETNS), rien n'est relancé. La commande vient de
+# script/odoo/outbound_guard/netns.py (--enter), la même que pour les
+# lancements directs : Odoo y tourne sous le vrai utilisateur.
 if [ "${ERPLIBRE_NETNS:-}" = "1" ] && [ -z "${ERPLIBRE_IN_NETNS:-}" ]; then
-  exec unshare --user --map-root-user --net \
-    env ERPLIBRE_IN_NETNS=1 PGUSER="${PGUSER:-$(id -un)}" \
-    bash -c 'ip link set lo up && exec "$0" "$@"' "$0" "$@"
+  netns_python=./.venv.erplibre/bin/python
+  [ -x "${netns_python}" ] || netns_python=python3
+  exec "${netns_python}" -I ./script/odoo/outbound_guard/netns.py \
+    --enter -- "$0" "$@"
 fi
 
 # This is required to change environment for the running Odoo

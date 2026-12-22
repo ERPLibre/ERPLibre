@@ -4,13 +4,17 @@
 
 """Les processus Odoo d'une migration, sans réseau sortant.
 
-Les commandes construites sont vérifiées sans rien lancer ; le passage
-réel par l'espace de noms a été éprouvé à part : shell Odoo 18 sans réseau
-mais joignant sa base, et test de fumée entier dans l'espace.
+Les commandes construites sont vérifiées sans rien lancer ;
+TestRealNamespace passe réellement par l'espace de noms quand le noyau
+permet les espaces utilisateur sans privilège, et s'efface sinon.
 """
 
+import io
 import os
+import shlex
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +46,74 @@ class TestWrap(unittest.TestCase):
         self.assertEqual(argv[-3:], ["odoo-bin", "-d", "x_base"])
         self.assertIn("ip link set lo up", " ".join(argv))
 
+    def test_every_wrapper_uses_the_same_body(self):
+        # Boucle montée en root de l'espace, puis redescente au vrai
+        # uid/gid, relevés hors de l'espace, avant la commande.
+        corps = netns.body()
+        self.assertTrue(corps.startswith("ip link set lo up && exec "))
+        self.assertIn(" --drop %d %d --" % (os.getuid(), os.getgid()), corps)
+        self.assertIn(shlex.quote(netns.tooling_python()) + " -I ", corps)
+        self.assertIn(os.path.abspath(netns.__file__), corps)
+        argv = netns.wrap_argv(["odoo-bin"], DEMANDE)
+        self.assertEqual(argv[argv.index("-c") + 1], corps + ' "$@"')
+        self.assertIn(shlex.quote(corps + ' "$@"'), netns.shell_prefix(DEMANDE))
+        enveloppe = shlex.split(
+            netns.wrap_command("python3 report_migration.py", DEMANDE)
+        )
+        self.assertEqual(
+            enveloppe[-1], corps + " bash -c 'python3 report_migration.py'"
+        )
+        self.assertIn("--drop 7 8 --", netns.body(7, 8))
+
+    def test_enter_executes_the_wrapped_argv(self):
+        with mock.patch.dict(os.environ, DEMANDE), mock.patch.object(
+            netns.os, "execvp"
+        ) as execvp:
+            netns.main(["--enter", "--", "x_cmd", "a"])
+        commande = netns.wrap_argv(["x_cmd", "a"], DEMANDE)
+        execvp.assert_called_once_with(commande[0], commande)
+
+    def test_drop_writes_the_maps_then_executes(self):
+        ecrits = {}
+
+        class Fichier(io.StringIO):
+            def __init__(self, chemin):
+                super().__init__()
+                self.chemin = chemin
+
+            def close(self):
+                ecrits[self.chemin] = self.getvalue()
+                super().close()
+
+        with mock.patch.object(
+            netns.os, "unshare", create=True
+        ) as unshare, mock.patch(
+            "builtins.open", lambda chemin, mode="r": Fichier(chemin)
+        ), mock.patch.object(
+            netns.os, "execvp"
+        ) as execvp:
+            netns.main(["--drop", "1234", "5678", "--", "x_cmd", "a"])
+        unshare.assert_called_once_with(netns.CLONE_NEWUSER)
+        self.assertEqual(
+            ecrits,
+            {
+                "/proc/self/setgroups": "deny",
+                "/proc/self/uid_map": "1234 0 1",
+                "/proc/self/gid_map": "5678 0 1",
+            },
+        )
+        execvp.assert_called_once_with("x_cmd", ["x_cmd", "a"])
+
+    def test_bad_calls_and_refusals_return_an_error(self):
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(netns.main([]), 2)
+            self.assertEqual(netns.main(["--drop", "1", "2", "x_cmd"]), 2)
+            self.assertEqual(netns.main(["--drop", "x", "2", "--", "x_cmd"]), 1)
+            with mock.patch.object(
+                netns, "drop_to", side_effect=PermissionError("x_refused")
+            ):
+                self.assertEqual(netns.main(["--drop", "1", "2", "--", "x_cmd"]), 1)
+
     def test_only_http_tools_are_wrapped_whole(self):
         outil = "python3 ./script/odoo/migration/smoke_public_url.py -d x_base"
         enveloppe = netns.wrap_command(outil, DEMANDE)
@@ -58,10 +130,12 @@ class TestWrap(unittest.TestCase):
     def test_a_wrapped_command_really_runs(self):
         # La syntaxe produite s'exécute ; sans unshare ici, on remplace
         # le préfixe par « env » pour n'éprouver que les guillemets.
-        with mock.patch.object(netns, "prefix", return_value=["env"]):
+        with mock.patch.object(
+            netns, "prefix", return_value=["env"]
+        ), mock.patch.object(netns, "body", return_value="exec env --"):
             commande = netns.wrap_command(
                 "echo 'a b' && echo report_migration.py", DEMANDE
-            ).replace("ip link set lo up && ", "")
+            )
             sortie = subprocess.run(
                 commande, shell=True, capture_output=True, text=True
             )
@@ -83,6 +157,150 @@ class TestAvailable(unittest.TestCase):
             ok, raison = netns.available({}, "/x_none", run=lambda *a, **k: refus)
         self.assertFalse(ok)
         self.assertIn("not permitted", raison)
+
+    def _available(self, run):
+        with mock.patch.object(netns.shutil, "which", return_value="/usr/bin/x"):
+            return netns.available({}, "/x_none", run=run)
+
+    def test_the_probe_runs_the_whole_body(self):
+        appels = []
+
+        def run(argv, **kw):
+            appels.append(argv)
+            return subprocess.CompletedProcess(argv, 0, "%d\n" % os.getuid(), "")
+
+        self.assertEqual(self._available(run), (True, ""))
+        self.assertEqual(
+            appels[0][:4], ["unshare", "--user", "--map-root-user", "--net"]
+        )
+        self.assertEqual(appels[0][-1], netns.body() + " id -u")
+
+    def test_root_after_the_drop_refuses(self):
+        rendu = subprocess.CompletedProcess([], 0, "0\n", "")
+        ok, raison = self._available(lambda *a, **k: rendu)
+        self.assertFalse(ok)
+        self.assertIn("uid 0 instead of %d" % os.getuid(), raison)
+
+    def test_drop_refused_is_reported(self):
+        refus = subprocess.CompletedProcess(
+            [], 1, "", "netns: [Errno 1] Operation not permitted"
+        )
+        ok, raison = self._available(lambda *a, **k: refus)
+        self.assertFalse(ok)
+        self.assertIn("netns:", raison)
+
+    def test_an_uid_without_account_still_answers(self):
+        # Sans entrée dans la base des comptes, PGUSER n'est pas posé et
+        # la sonde rend une réponse au lieu de lever KeyError.
+        with mock.patch.object(netns.pwd, "getpwuid", side_effect=KeyError(1)):
+            self.assertFalse(any(a.startswith("PGUSER=") for a in netns.prefix({})))
+            rendu = subprocess.CompletedProcess([], 0, "%d\n" % os.getuid(), "")
+            self.assertEqual(self._available(lambda *a, **k: rendu), (True, ""))
+
+    def test_missing_tool_and_timeout_are_reported(self):
+        with mock.patch.object(netns.shutil, "which", return_value=None):
+            self.assertEqual(
+                netns.available({}, "/x_none"), (False, "unshare not found")
+            )
+
+        def lent(*a, **k):
+            raise subprocess.TimeoutExpired("unshare", 30)
+
+        ok, raison = self._available(lent)
+        self.assertFalse(ok)
+        self.assertIn("timed out", raison)
+
+
+def namespaces_permitted():
+    """Vrai quand le noyau crée ici un espace utilisateur et réseau sans
+    privilège, et que « ip » y monte la boucle. La sonde n'emprunte pas la
+    redescente : une redescente cassée fait échouer TestRealNamespace au
+    lieu de l'effacer."""
+    if not shutil.which("ip"):
+        return False
+    try:
+        return (
+            subprocess.run(
+                ["unshare", "--user", "--map-root-user", "--net"]
+                + ["ip", "link", "set", "lo", "up"],
+                capture_output=True,
+                timeout=30,
+                stdin=subprocess.DEVNULL,
+            ).returncode
+            == 0
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+@unittest.skipUnless(
+    namespaces_permitted(),
+    "unprivileged user and network namespaces are unavailable",
+)
+class TestRealNamespace(unittest.TestCase):
+    """Le passage réel par l'espace : vrai utilisateur, aucun réseau."""
+
+    SONDE = (
+        "import os, pwd, socket, time\n"
+        "print(os.getuid(), os.getgid(), pwd.getpwuid(os.getuid())[0])\n"
+        "s = socket.socket()\n"
+        "s.settimeout(10)\n"
+        "debut = time.time()\n"
+        "try:\n"
+        "    s.connect(('192.0.2.1', 9))\n"
+        "    print('connected')\n"
+        "except OSError:\n"
+        "    print('refused', time.time() - debut < 5)\n"
+    )
+
+    def _run(self, argv):
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+        )
+
+    def test_the_command_runs_as_the_real_user_without_network(self):
+        fait = self._run(
+            netns.wrap_argv([sys.executable, "-I", "-c", self.SONDE], DEMANDE)
+        )
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertEqual(
+            fait.stdout.splitlines(),
+            [
+                "%d %d %s" % (os.getuid(), os.getgid(), netns.real_user()),
+                "refused True",
+            ],
+        )
+
+    def test_the_ctypes_fallback_drops_too(self):
+        # Un Python sans os.unshare passe par libc.unshare.
+        appel = (
+            "import os, sys; os.__dict__.pop('unshare', None); sys.path.insert(0, %r);"
+            " import netns; sys.exit(netns.main(sys.argv[1:]))"
+            % os.path.dirname(os.path.abspath(netns.__file__))
+        )
+        argv = netns.prefix(DEMANDE) + [
+            "bash",
+            "-c",
+            'ip link set lo up && exec "$@"',
+            "netns",
+            sys.executable,
+            "-I",
+            "-c",
+            appel,
+            "--drop",
+            str(os.getuid()),
+            str(os.getgid()),
+            "--",
+            "id",
+            "-u",
+        ]
+        fait = self._run(argv)
+        self.assertEqual(fait.returncode, 0, fait.stderr)
+        self.assertEqual(fait.stdout.strip(), str(os.getuid()))
 
 
 class TestBrowserWithoutNetwork(unittest.TestCase):
@@ -116,7 +334,10 @@ class TestWiring(unittest.TestCase):
         texte = (RACINE / "odoo_bin.sh").read_text()
         garde = texte.index('if [ "${ERPLIBRE_NETNS:-}" = "1" ]')
         self.assertLess(garde, texte.index("source ./.venv."))
-        self.assertIn("ERPLIBRE_IN_NETNS=1", texte)
+        # La commande vient de netns.py, la même que les lancements directs.
+        self.assertIn("outbound_guard/netns.py", texte)
+        self.assertIn('--enter -- "$0" "$@"', texte)
+        self.assertNotIn("map-root-user", texte)
 
     def test_direct_odoo_launches_are_wrapped(self):
         with mock.patch.dict(os.environ, DEMANDE):
