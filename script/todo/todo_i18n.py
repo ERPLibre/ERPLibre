@@ -4386,6 +4386,54 @@ TRANSLATIONS = {
         "fr": "Hooks git de l'application mobile non installés.",
         "en": "Mobile app git hooks not installed.",
     },
+    "Mobile app npm dependencies": {
+        "fr": "Dépendances npm de l'application mobile",
+        "en": "Mobile app npm dependencies",
+    },
+    "Mobile app npm dependencies not installed: no node_modules": {
+        "fr": "Dépendances npm de l'application mobile non installées : pas de node_modules",
+        "en": "Mobile app npm dependencies not installed: no node_modules",
+    },
+    "Mobile app npm dependencies match the lock": {
+        "fr": "Dépendances npm de l'application mobile conformes au verrou",
+        "en": "Mobile app npm dependencies match the lock",
+    },
+    "Mobile app npm dependencies differ from the lock ({count}): {packages}": {
+        "fr": "Dépendances npm de l'application mobile différentes du verrou ({count}) : {packages}",
+        "en": "Mobile app npm dependencies differ from the lock ({count}): {packages}",
+    },
+    "{name} missing": {
+        "fr": "{name} absent",
+        "en": "{name} missing",
+    },
+    "{name} {installed} instead of {locked}": {
+        "fr": "{name} {installed} au lieu de {locked}",
+        "en": "{name} {installed} instead of {locked}",
+    },
+    "Install the mobile app's npm dependencies": {
+        "fr": "Installer les dépendances npm de l'application mobile",
+        "en": "Install the mobile app's npm dependencies",
+    },
+    "no mobile app, or no package-lock.json in it": {
+        "fr": "pas d'application mobile, ou pas de package-lock.json dedans",
+        "en": "no mobile app, or no package-lock.json in it",
+    },
+    "npm ci, in the mobile app, rebuilds node_modules exactly from the package-lock.json of the branch checked out; it runs after a yes.": {
+        "fr": "npm ci, dans l'application mobile, rebâtit node_modules exactement depuis le package-lock.json de la branche extraite ; il tourne après un oui.",
+        "en": "npm ci, in the mobile app, rebuilds node_modules exactly from the package-lock.json of the branch checked out; it runs after a yes.",
+    },
+    "npm ci deletes node_modules and rebuilds it from the package-lock.json of the branch checked out in the mobile app: a process using it at that moment, a running vite or vitest, can be disturbed.": {
+        "fr": "npm ci supprime node_modules et le rebâtit depuis le package-lock.json de la branche extraite dans l'application mobile : un processus qui s'en sert à ce moment, un vite ou un vitest lancé, peut en être perturbé.",
+        "en": "npm ci deletes node_modules and rebuilds it from the package-lock.json of the branch checked out in the mobile app: a process using it at that moment, a running vite or vitest, can be disturbed.",
+    },
+    "Run npm ci in the mobile app now? (y/N): ": {
+        "fr": "Lancer npm ci dans l'application mobile maintenant ? (o/N) : ",
+        "en": "Run npm ci in the mobile app now? (y/N): ",
+    },
+    "Mobile app npm dependencies installed!": {
+        "fr": "Dépendances npm de l'application mobile installées!",
+        "en": "Mobile app npm dependencies installed!",
+    },
     "no mobile app, or its branch has no git hooks": {
         "fr": "pas d'application mobile, ou sa branche n'a pas de hooks git",
         "en": "no mobile app, or its branch has no git hooks",
@@ -35635,9 +35683,9 @@ TRANSLATIONS = {
         "fr": "Aucun script typecheck dans {path} : application mobile non clonée, ou sa branche précède la vérification des types.",
         "en": "No typecheck script in {path}: mobile app not cloned, or its branch predates the type check.",
     },
-    "node_modules is missing in {path}: run npm ci in the mobile app first.": {
-        "fr": "node_modules manque dans {path} : lancer d'abord npm ci dans l'application mobile.",
-        "en": "node_modules is missing in {path}: run npm ci in the mobile app first.",
+    "tsc is missing from {path}: the mobile app's npm dependencies do not match its lock.": {
+        "fr": "tsc manque dans {path} : les dépendances npm de l'application mobile ne suivent pas son verrou.",
+        "en": "tsc is missing from {path}: the mobile app's npm dependencies do not match its lock.",
     },
     "Checks the types of the app and its tests in strict mode; nothing is built or installed.": {
         "fr": "Vérifie les types de l'application et de ses tests en mode strict ; rien n'est construit ni installé.",

@@ -30,6 +30,15 @@ CHEMIN_HOOKS_GIT = os.path.join("script", "git", "hooks")
 APP_MOBILE = str(mobile_uia.APP_MOBILE)
 CHEMIN_HOOKS_MOBILE = ".githooks"
 
+# Les dépendances npm de l'application, relatives à son dépôt : le verrou
+# décrit chaque paquet installé par sa clé « node_modules/<nom> », imbriquée
+# (« node_modules/a/node_modules/b ») pour un paquet qui n'est pas au premier
+# niveau. La ligne du bilan nomme au plus PAQUETS_NOMMES écarts.
+PACKAGE_JSON = "package.json"
+LOCK_NPM = "package-lock.json"
+NODE_MODULES = "node_modules"
+PAQUETS_NOMMES = 3
+
 # Les versions d'Odoo installées et leur Python : l'état d'ERPLibre d'abord,
 # la liste de .repo/ à défaut ; le catalogue donne le Python d'une version que
 # ni l'un ni l'autre ne précise.
@@ -347,16 +356,105 @@ def installer_hooks_mobile(racine, noter=None):
     )
 
 
+def _paquets_du_lock(app):
+    """Les paquets que le package-lock.json de `app` installe au premier
+    niveau de node_modules, [(nom, version)] dans l'ordre du verrou ; la
+    version est None pour une entrée qui n'en porte pas (un lien).
+
+    Un paquet marqué "optional" est écarté : npm ne l'installe que sur la
+    plateforme qu'il vise. None quand package.json ou le verrou manque, ou
+    que le verrou ne porte pas de table "packages" (lockfileVersion 1)."""
+    if not os.path.isfile(os.path.join(app, PACKAGE_JSON)):
+        return None
+    try:
+        with open(os.path.join(app, LOCK_NPM), encoding="utf-8") as fichier:
+            paquets = json.load(fichier).get("packages")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(paquets, dict):
+        return None
+    prefixe = NODE_MODULES + "/"
+    retenus = []
+    for cle, entree in paquets.items():
+        if not cle.startswith(prefixe) or f"/{prefixe}" in cle:
+            continue
+        if not isinstance(entree, dict) or entree.get("optional") is True:
+            continue
+        retenus.append((cle[len(prefixe) :], entree.get("version")))
+    return retenus
+
+
+def _version_installee(node_modules, nom):
+    """La version du paquet `nom` installé dans `node_modules`, lue dans
+    son package.json ; None quand il manque ou ne se lit pas."""
+    chemin = os.path.join(node_modules, nom, PACKAGE_JSON)
+    try:
+        with open(chemin, encoding="utf-8") as fichier:
+            version = json.load(fichier).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return version if isinstance(version, str) else None
+
+
+def ligne_deps_mobile(racine):
+    """L'état des dépendances npm de l'application mobile face à son
+    package-lock.json, une ligne avec son icône.
+
+    Une alerte quand node_modules manque, ou qu'un paquet que le verrou
+    installe au premier niveau (_paquets_du_lock) y manque ou porte une
+    autre version ; elle nomme les PAQUETS_NOMMES premiers écarts et leur
+    nombre. Un npm install lancé sur une autre branche de l'application
+    retire les paquets que seul le verrou de la branche extraite demande.
+    Rien que des lectures de fichiers, sans processus npm : une lecture par
+    paquet retenu. "" quand l'application, son package.json ou son verrou
+    est absent : la question ne se pose pas."""
+    app = os.path.join(racine, APP_MOBILE)
+    paquets = _paquets_du_lock(app)
+    if paquets is None:
+        return ""
+    node_modules = os.path.join(app, NODE_MODULES)
+    if not os.path.isdir(node_modules):
+        return f"{ALERTE} {t('Mobile app npm dependencies not installed: no node_modules')}"
+    ecarts = []
+    for nom, verrouillee in paquets:
+        installee = _version_installee(node_modules, nom)
+        if installee is None:
+            ecarts.append(t("{name} missing").format(name=nom))
+        elif verrouillee and installee != verrouillee:
+            ecarts.append(
+                t("{name} {installed} instead of {locked}").format(
+                    name=nom, installed=installee, locked=verrouillee
+                )
+            )
+    if not ecarts:
+        return f"{OK} {t('Mobile app npm dependencies match the lock')}"
+    noms = ", ".join(ecarts[:PAQUETS_NOMMES])
+    if len(ecarts) > PAQUETS_NOMMES:
+        noms += ", …"
+    message = t(
+        "Mobile app npm dependencies differ from the lock ({count}): {packages}"
+    )
+    return f"{ALERTE} {message.format(count=len(ecarts), packages=noms)}"
+
+
 def bilan(racine):
     """Les lignes du bilan d'ouverture, dans l'ordre d'affichage. Une
     alerte des hooks nomme la résolution du bilan de santé, qui les
-    installe d'un choix, que le chemin soit absent, autre ou inerte."""
+    installe d'un choix, que le chemin soit absent, autre ou inerte ; une
+    alerte des dépendances npm de l'application, celle qui les réinstalle
+    depuis le verrou."""
     resolutions = {
         ligne_hooks_git: t("Install the git hooks"),
         ligne_hooks_mobile: t("Install the mobile app git hooks"),
+        ligne_deps_mobile: t("Install the mobile app's npm dependencies"),
     }
     lignes = []
-    for verification in (lignes_versions, ligne_hooks_git, ligne_hooks_mobile):
+    for verification in (
+        lignes_versions,
+        ligne_hooks_git,
+        ligne_hooks_mobile,
+        ligne_deps_mobile,
+    ):
         try:
             sortie = verification(racine)
         except Exception:
