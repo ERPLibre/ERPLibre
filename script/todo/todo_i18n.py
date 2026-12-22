@@ -4229,6 +4229,22 @@ TRANSLATIONS = {
         "fr": "Hooks git non exécutables : ",
         "en": "Git hooks not executable: ",
     },
+    "Mobile app git hooks installed": {
+        "fr": "Hooks git de l'application mobile installés",
+        "en": "Mobile app git hooks installed",
+    },
+    "Mobile app git hooks missing": {
+        "fr": "Hooks git de l'application mobile manquants",
+        "en": "Mobile app git hooks missing",
+    },
+    "Mobile app git hooks point elsewhere: ": {
+        "fr": "Les hooks git de l'application mobile pointent ailleurs : ",
+        "en": "Mobile app git hooks point elsewhere: ",
+    },
+    "Mobile app git hooks not executable: ": {
+        "fr": "Hooks git de l'application mobile non exécutables : ",
+        "en": "Mobile app git hooks not executable: ",
+    },
     # Healthcheck (menu principal [4])
     "Healthcheck": {
         "fr": "🩺 Bilan de santé",
@@ -4353,6 +4369,26 @@ TRANSLATIONS = {
     "Git hooks not installed.": {
         "fr": "Hooks git non installés.",
         "en": "Git hooks not installed.",
+    },
+    "Install the mobile app git hooks": {
+        "fr": "Installer les hooks git de l'application mobile",
+        "en": "Install the mobile app git hooks",
+    },
+    "core.hooksPath of the mobile app's repository points at its .githooks, and each hook gets its execution bit; ERPLibre's own settings are not touched.": {
+        "fr": "Le core.hooksPath du dépôt de l'application mobile pointe sur son .githooks et chaque hook reçoit son bit d'exécution ; la configuration d'ERPLibre n'est pas touchée.",
+        "en": "core.hooksPath of the mobile app's repository points at its .githooks, and each hook gets its execution bit; ERPLibre's own settings are not touched.",
+    },
+    "Mobile app git hooks installed!": {
+        "fr": "Hooks git de l'application mobile installés!",
+        "en": "Mobile app git hooks installed!",
+    },
+    "Mobile app git hooks not installed.": {
+        "fr": "Hooks git de l'application mobile non installés.",
+        "en": "Mobile app git hooks not installed.",
+    },
+    "no mobile app, or its branch has no git hooks": {
+        "fr": "pas d'application mobile, ou sa branche n'a pas de hooks git",
+        "en": "no mobile app, or its branch has no git hooks",
     },
     "Deploy the Claude commands:": {
         "fr": "Déployer les commandes Claude :",
@@ -11064,6 +11100,10 @@ TRANSLATIONS = {
     "no swap could be added; build may run short": {
         "fr": "swap impossible à ajouter ; la compilation peut manquer de mémoire",
         "en": "no swap could be added; build may run short",
+    },
+    "mobile app: git hooks not set": {
+        "fr": "application mobile : hooks git non posés",
+        "en": "mobile app: git hooks not set",
     },
     "memory:": {"fr": "mémoire :", "en": "memory:"},
     "manifest repos not bundled (ZIP entry limit)": {
@@ -17838,6 +17878,10 @@ TRANSLATIONS = {
     "Git hooks": {
         "fr": "Hooks git",
         "en": "Git hooks",
+    },
+    "Mobile app git hooks": {
+        "fr": "Hooks git de l'application mobile",
+        "en": "Mobile app git hooks",
     },
     "missing": {
         "fr": "absent",
@@ -35581,6 +35625,35 @@ TRANSLATIONS = {
     "Simulate network and battery on an emulator": {
         "fr": "📶 Simuler réseau et batterie sur un émulateur",
         "en": "📶 Simulate network and battery on an emulator",
+    },
+    # Mobile : vérification des types de l'application
+    "Mobile - Check the types (npm run typecheck)": {
+        "fr": "🔎 Mobile - Vérifier les types (npm run typecheck)",
+        "en": "🔎 Mobile - Check the types (npm run typecheck)",
+    },
+    "No typecheck script in {path}: mobile app not cloned, or its branch predates the type check.": {
+        "fr": "Aucun script typecheck dans {path} : application mobile non clonée, ou sa branche précède la vérification des types.",
+        "en": "No typecheck script in {path}: mobile app not cloned, or its branch predates the type check.",
+    },
+    "node_modules is missing in {path}: run npm ci in the mobile app first.": {
+        "fr": "node_modules manque dans {path} : lancer d'abord npm ci dans l'application mobile.",
+        "en": "node_modules is missing in {path}: run npm ci in the mobile app first.",
+    },
+    "Checks the types of the app and its tests in strict mode; nothing is built or installed.": {
+        "fr": "Vérifie les types de l'application et de ses tests en mode strict ; rien n'est construit ni installé.",
+        "en": "Checks the types of the app and its tests in strict mode; nothing is built or installed.",
+    },
+    "Type check interrupted (Ctrl+C).": {
+        "fr": "Vérification des types interrompue (Ctrl+C).",
+        "en": "Type check interrupted (Ctrl+C).",
+    },
+    "No type error in the app or its tests.": {
+        "fr": "Aucune erreur de type dans l'application ni dans ses tests.",
+        "en": "No type error in the app or its tests.",
+    },
+    "Type check failed with code {code}: each error above names its file and line.": {
+        "fr": "La vérification des types a échoué avec le code {code} : chaque erreur ci-dessus nomme son fichier et sa ligne.",
+        "en": "Type check failed with code {code}: each error above names its file and line.",
     },
     "The snapshots could not be read:": {
         "fr": "Les instantanés n'ont pas pu être lus :",

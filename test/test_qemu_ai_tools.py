@@ -357,6 +357,68 @@ class LeComplementApresClone(unittest.TestCase):
         self.assertIn("⚠", cmd)
 
 
+class LesHooksDeLApplicationMobile(unittest.TestCase):
+    """core.hooksPath posé dans le dépôt de l'application mobile, après son
+    npm ci, quand sa branche porte un dossier .githooks."""
+
+    def setUp(self):
+        self.todo = TODO.__new__(TODO)
+
+    def test_it_follows_npm_ci_in_the_build(self):
+        steps = self.todo._qemu_mobile_build_steps("/tmp/el")
+        pose = (
+            "git -C /tmp/el/mobile/erplibre_home_mobile config core.hooksPath .githooks"
+        )
+        self.assertIn(pose, steps)
+        self.assertLess(steps.index("npm ci"), steps.index(pose))
+        self.assertLess(steps.index(pose), steps.index("npm run build"))
+
+    def test_it_reaches_the_full_remote_command(self):
+        cmd = self.todo._qemu_mobile_remote_cmd()
+        self.assertIn(
+            "mobile/erplibre_home_mobile config core.hooksPath .githooks", cmd
+        )
+
+    @unittest.skipUnless(shutil.which("git"), "git absent")
+    def test_it_writes_into_the_app_repository_only_when_it_has_hooks(self):
+        """Joué pour de vrai : le réglage atterrit dans le dépôt de
+        l'application, jamais dans celui d'ERPLibre, et une branche sans
+        .githooks ne reçoit rien. Le bloc rend 0 dans les deux cas."""
+        import os
+        import tempfile
+
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+        def lire(depot):
+            return subprocess.run(
+                ["git", "-C", depot, "config", "--get", "core.hooksPath"],
+                capture_output=True,
+                text=True,
+                env=env,
+            ).stdout.strip()
+
+        for avec_hooks in (True, False):
+            with (
+                self.subTest(avec_hooks=avec_hooks),
+                tempfile.TemporaryDirectory() as el,
+            ):
+                app = Path(el) / "mobile/erplibre_home_mobile"
+                app.mkdir(parents=True)
+                for depot in (el, str(app)):
+                    subprocess.run(["git", "init", "-q", depot], check=True, env=env)
+                if avec_hooks:
+                    (app / ".githooks").mkdir()
+                fini = subprocess.run(
+                    ["bash", "-c", self.todo._qemu_mobile_hooks_cmd(el)],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+                self.assertEqual(0, fini.returncode, fini.stderr)
+                self.assertEqual(".githooks" if avec_hooks else "", lire(str(app)))
+                self.assertEqual("", lire(el))
+
+
 class LIdentiteGit(unittest.TestCase):
     """Le formulaire montre l'identité de l'hôte et permet de la changer."""
 

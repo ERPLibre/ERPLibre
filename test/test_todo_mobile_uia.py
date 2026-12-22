@@ -36,11 +36,15 @@ Ce que ces tests gardent :
 - une écriture interrompue laisse l'ancien fichier entier ;
 - le rapport Gradle : sa ligne de commande dans `android/`, gradlew absent
   dit en une ligne, Ctrl+C revient au menu, le code de sortie a sa ligne
-  et les usages situés se comptent par fichier.
+  et les usages situés se comptent par fichier ;
+- la vérification des types : `npm run typecheck` dans le dépôt de
+  l'application, rien ne part sans le script dans package.json ni sans
+  node_modules, Ctrl+C revient au menu, le code de sortie a sa ligne.
 """
 
 import contextlib
 import io
+import json
 import os
 import shlex
 import stat
@@ -1226,6 +1230,8 @@ class LeMenu(Base):
                     "[17] 🔧 Avertissements de dépréciation Gradle",
                     "── Banc d'essai ──",
                     "[20] 🧪 Banc d'essai mobile (TUI)",
+                    "── Vérifications du code ──",
+                    "[36] 🔎 Mobile - Vérifier les types (npm run typecheck)",
                 ),
             ),
             (
@@ -1248,6 +1254,8 @@ class LeMenu(Base):
                     "[17] 🔧 Gradle deprecation warnings (before a Gradle upgrade)",
                     "── Test bench ──",
                     "[20] 🧪 Mobile test bench (TUI)",
+                    "── Code checks ──",
+                    "[36] 🔎 Mobile - Check the types (npm run typecheck)",
                 ),
             ),
         ):
@@ -1257,7 +1265,7 @@ class LeMenu(Base):
                     mock.patch.object(
                         mobile_menu.click,
                         "prompt",
-                        side_effect=["7", "14", "16", "17", "20", "0"],
+                        side_effect=["7", "14", "16", "17", "20", "36", "0"],
                     ) as invite,
                     mock.patch.object(TODO, "_menu_header", return_value=""),
                     mock.patch.object(TODO, "_mobile_call_probe_build") as sonde,
@@ -1265,6 +1273,7 @@ class LeMenu(Base):
                     mock.patch.object(TODO, "_mobile_uia_list") as lister,
                     mock.patch.object(TODO, "_mobile_gradle_warnings") as gradle,
                     mock.patch.object(TODO, "_mobile_bench_tui") as banc,
+                    mock.patch.object(TODO, "_mobile_typecheck") as types,
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
                     self.assertIs(False, self.todo.prompt_execute_mobile())
@@ -1273,6 +1282,7 @@ class LeMenu(Base):
                 lister.assert_called_once_with()
                 gradle.assert_called_once_with()
                 banc.assert_called_once_with()
+                types.assert_called_once_with()
                 menu = invite.call_args_list[0][0][0]
                 for ligne in lignes:
                     self.assertIn(ligne, menu)
@@ -1425,6 +1435,82 @@ class LeRapportGradle(Base):
                 self.racine,
             ),
         )
+
+
+class LaVerificationDesTypes(Base):
+    def poser_app(self, scripts=None, node_modules=True):
+        """Le dépôt de l'application, son package.json déclarant `scripts`
+        (typecheck par défaut), et node_modules quand demandé."""
+        app = self.racine / mobile_uia.APP_MOBILE
+        app.mkdir(parents=True)
+        if scripts is None:
+            scripts = {"typecheck": "tsc -b"}
+        (app / "package.json").write_text(json.dumps({"scripts": scripts}))
+        if node_modules:
+            (app / "node_modules").mkdir()
+        return app
+
+    def test_the_command_runs_npm_typecheck_in_the_app(self):
+        app = self.poser_app()
+        self.todo.execute = FauxExecuteSortie(0, [])
+        sortie = self.jouer("_mobile_typecheck")
+        ((commande, kw),) = self.todo.execute.commandes
+        self.assertEqual(f"cd {shlex.quote(str(app))} && npm run typecheck", commande)
+        self.assertIs(False, kw.get("source_erplibre"))
+        self.assertIs(True, kw.get("return_status_and_output"))
+        self.assertIn("rien n'est construit ni installé", sortie)
+        self.assertIn(
+            "✓ Aucune erreur de type dans l'application ni dans ses tests.",
+            sortie,
+        )
+
+    def test_the_exit_code_is_returned(self):
+        self.poser_app()
+        self.todo.execute = FauxExecuteSortie(0, [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, self.todo._mobile_typecheck())
+        self.todo.execute = FauxExecuteSortie(2, [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(2, self.todo._mobile_typecheck())
+
+    def test_a_failure_names_its_code(self):
+        self.poser_app()
+        self.todo.execute = FauxExecuteSortie(2, [])
+        sortie = self.jouer("_mobile_typecheck")
+        self.assertIn("⚠ La vérification des types a échoué avec le code 2", sortie)
+        self.assertNotIn("Aucune erreur de type", sortie)
+
+    def test_a_branch_without_the_script_runs_nothing(self):
+        self.poser_app(scripts={"build": "vite build"})
+        sortie = self.jouer("_mobile_typecheck")
+        self.assertIn("⚠ Aucun script typecheck", sortie)
+        self.assertIn("erplibre_home_mobile/package.json", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_a_missing_app_runs_nothing(self):
+        sortie = self.jouer("_mobile_typecheck")
+        self.assertIn("⚠ Aucun script typecheck", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_missing_node_modules_runs_nothing(self):
+        self.poser_app(node_modules=False)
+        sortie = self.jouer("_mobile_typecheck")
+        self.assertIn("⚠ node_modules manque", sortie)
+        self.assertIn("npm ci", sortie)
+        self.assertEqual([], self.todo.execute.commandes)
+
+    def test_ctrl_c_returns_to_the_menu(self):
+        self.poser_app()
+
+        def interrompre(commande, **kw):
+            raise KeyboardInterrupt
+
+        self.todo.execute.exec_command_live = interrompre
+        with contextlib.redirect_stdout(io.StringIO()) as sortie:
+            self.assertIsNone(self.todo._mobile_typecheck())
+        self.assertIn("Vérification des types interrompue (Ctrl+C)", sortie.getvalue())
+        self.assertNotIn("Aucune erreur de type", sortie.getvalue())
+        self.assertNotIn("a échoué", sortie.getvalue())
 
 
 if __name__ == "__main__":

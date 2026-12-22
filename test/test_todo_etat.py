@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Le bilan d'ouverture du TODO : versions et hooks git."""
+"""Le bilan d'ouverture du TODO : versions, hooks git d'ERPLibre et de
+l'application mobile."""
 
 import json
 import os
@@ -255,6 +256,144 @@ class TestBilan(unittest.TestCase):
             lignes = todo_etat.bilan(self.racine)
         self.assertEqual(len(lignes), 1)
         self.assertTrue(lignes[0].startswith(todo_etat.ALERTE))
+
+
+@unittest.skipUnless(shutil.which("git"), "git absent")
+class TestHooksMobile(unittest.TestCase):
+    """Les hooks de l'application mobile, lus et posés dans SON dépôt,
+    imbriqué sous la racine d'ERPLibre."""
+
+    def setUp(self):
+        self.racine = tempfile.mkdtemp(prefix="todo_etat_mobile_")
+        self.addCleanup(shutil.rmtree, self.racine)
+        env = mock.patch.dict(
+            os.environ,
+            {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        git(self.racine, "init", "-q")
+        self.app = os.path.join(self.racine, todo_etat.APP_MOBILE)
+        self.hooks = os.path.join(self.app, todo_etat.CHEMIN_HOOKS_MOBILE)
+
+    def poser_app(self, hooks=True):
+        os.makedirs(self.app)
+        git(self.app, "init", "-q")
+        if hooks:
+            os.makedirs(self.hooks)
+            chemin = os.path.join(self.hooks, "pre-commit")
+            with open(chemin, "w") as fh:
+                fh.write("#!/bin/sh\n")
+            os.chmod(chemin, 0o755)
+
+    def hooks_path(self, depot):
+        return subprocess.run(
+            ["git", "-C", depot, "config", "--get", "core.hooksPath"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def test_without_the_app_nothing_is_shown(self):
+        self.assertEqual(todo_etat.ligne_hooks_mobile(self.racine), "")
+
+    def test_a_branch_without_hooks_shows_nothing(self):
+        self.poser_app(hooks=False)
+        self.assertEqual(todo_etat.ligne_hooks_mobile(self.racine), "")
+
+    def test_a_hooks_directory_outside_an_app_repository_is_ignored(self):
+        """Sans dépôt propre, « git -C » lirait la configuration
+        d'ERPLibre : la ligne se tait plutôt que de mentir."""
+        os.makedirs(self.hooks)
+        self.assertEqual(todo_etat.ligne_hooks_mobile(self.racine), "")
+
+    def test_missing_hooks_warn(self):
+        self.poser_app()
+        ligne = todo_etat.ligne_hooks_mobile(self.racine)
+        self.assertEqual(
+            ligne, f"{todo_etat.ALERTE} {t('Mobile app git hooks missing')}"
+        )
+
+    def test_the_erplibre_setting_does_not_count(self):
+        """Le réglage d'ERPLibre n'est pas celui de l'application."""
+        self.poser_app()
+        git(self.racine, "config", "core.hooksPath", "script/git/hooks")
+        self.assertTrue(
+            todo_etat.ligne_hooks_mobile(self.racine).startswith(todo_etat.ALERTE)
+        )
+
+    def test_hooks_pointing_elsewhere_warn(self):
+        self.poser_app()
+        git(self.app, "config", "core.hooksPath", "ailleurs/hooks")
+        ligne = todo_etat.ligne_hooks_mobile(self.racine)
+        self.assertTrue(ligne.startswith(todo_etat.ALERTE))
+        self.assertIn(t("Mobile app git hooks point elsewhere: "), ligne)
+        self.assertTrue(ligne.endswith("ailleurs/hooks"))
+
+    def test_a_hook_without_exec_bit_warns(self):
+        self.poser_app()
+        git(self.app, "config", "core.hooksPath", ".githooks")
+        os.chmod(os.path.join(self.hooks, "pre-commit"), 0o644)
+        ligne = todo_etat.ligne_hooks_mobile(self.racine)
+        self.assertTrue(ligne.startswith(todo_etat.ALERTE))
+        self.assertIn(t("Mobile app git hooks not executable: "), ligne)
+        self.assertTrue(ligne.endswith("pre-commit"))
+
+    def test_installed_hooks_get_the_check_mark(self):
+        self.poser_app()
+        git(self.app, "config", "core.hooksPath", ".githooks")
+        self.assertEqual(
+            todo_etat.ligne_hooks_mobile(self.racine),
+            f"{todo_etat.OK} {t('Mobile app git hooks installed')}",
+        )
+
+    def test_installing_writes_into_the_app_repository_only(self):
+        self.poser_app()
+        os.chmod(os.path.join(self.hooks, "pre-commit"), 0o644)
+        notees = []
+        reussi, lignes = todo_etat.installer_hooks_mobile(
+            self.racine, noter=notees.append
+        )
+        self.assertTrue(reussi, lignes)
+        self.assertEqual(self.hooks_path(self.app), ".githooks")
+        self.assertEqual(self.hooks_path(self.racine), "")
+        self.assertEqual(
+            notees,
+            [
+                "chmod +x mobile/erplibre_home_mobile/.githooks/pre-commit",
+                f"git -C {self.app} config core.hooksPath .githooks",
+            ],
+        )
+        self.assertEqual(lignes, [f"{t('Execution bit added: ')}pre-commit"])
+        self.assertEqual(
+            todo_etat.ligne_hooks_mobile(self.racine),
+            f"{todo_etat.OK} {t('Mobile app git hooks installed')}",
+        )
+
+    def test_installing_without_hooks_fails_and_writes_nothing(self):
+        self.poser_app(hooks=False)
+        reussi, lignes = todo_etat.installer_hooks_mobile(self.racine)
+        self.assertFalse(reussi)
+        self.assertTrue(lignes[-1].startswith(t("Hooks directory is missing: ")))
+        self.assertEqual(self.hooks_path(self.app), "")
+        self.assertEqual(self.hooks_path(self.racine), "")
+
+    def test_the_opening_summary_names_the_healthcheck_fix(self):
+        self.poser_app()
+        ligne = next(
+            x
+            for x in todo_etat.bilan(self.racine)
+            if t("Mobile app git hooks missing") in x
+        )
+        self.assertTrue(
+            ligne.endswith(
+                f"→ {t('Healthcheck')} › {t('Install the mobile app git hooks')}"
+            )
+        )
+        git(self.app, "config", "core.hooksPath", ".githooks")
+        self.assertIn(
+            f"{todo_etat.OK} {t('Mobile app git hooks installed')}",
+            todo_etat.bilan(self.racine),
+        )
 
 
 class Terminal:

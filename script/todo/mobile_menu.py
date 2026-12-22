@@ -298,6 +298,8 @@ class MobileMenuMixin:
             {"section": t("Snapshots and simulation")},
             {"prompt_description": t("Snapshots of an emulator")},
             {"prompt_description": t("Simulate network and battery on an emulator")},
+            {"section": t("Code checks")},
+            {"prompt_description": t("Mobile - Check the types (npm run typecheck)")},
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -375,6 +377,8 @@ class MobileMenuMixin:
                 self._mobile_emulator_snapshots()
             elif status == "35":
                 self._mobile_emulator_simulate()
+            elif status == "36":
+                self._mobile_typecheck()
             else:
                 print(t("Command not found !"))
 
@@ -3077,6 +3081,56 @@ class MobileMenuMixin:
         print(f"  {message.format(count=total, files=len(fichiers))}")
         for fichier, n in fichiers:
             print(f"    {n:>4}  {fichier}")
+
+    def _mobile_typecheck(self):
+        """Lance `npm run typecheck` dans le dépôt de l'application, sortie
+        affichée au fil de l'eau, et rend son code de sortie ; None quand
+        le script manque, que node_modules manque ou que Ctrl+C l'a arrêté.
+
+        Le script est celui du package.json de l'application : une branche
+        qui ne le déclare pas est nommée et rien ne part. Il vérifie les
+        types de l'application et de ses tests en mode strict, sans rien
+        construire ni installer."""
+        app = mobile_uia.app_dir(RACINE)
+        try:
+            with open(app / "package.json", encoding="utf-8") as fichier:
+                scripts = json.load(fichier).get("scripts") or {}
+        except (OSError, ValueError, AttributeError):
+            scripts = {}
+        if "typecheck" not in scripts:
+            message = t(
+                "No typecheck script in {path}: mobile app not cloned, or its branch predates the type check."
+            )
+            chemin = mobile_uia.APP_MOBILE / "package.json"
+            print(f"  ⚠ {message.format(path=chemin)}")
+            return None
+        if not (app / "node_modules").is_dir():
+            message = t(
+                "node_modules is missing in {path}: run npm ci in the mobile app first."
+            )
+            print(f"  ⚠ {message.format(path=mobile_uia.APP_MOBILE)}")
+            return None
+        print(
+            f"  {t('Checks the types of the app and its tests in strict mode; nothing is built or installed.')}"
+        )
+        try:
+            code, _lignes = self.execute.exec_command_live(
+                f"cd {shlex.quote(str(app))} && npm run typecheck",
+                source_erplibre=False,
+                return_status_and_output=True,
+            )
+        except KeyboardInterrupt:
+            print()
+            print(f"  ⚠ {t('Type check interrupted (Ctrl+C).')}")
+            return None
+        if code == 0:
+            print(f"  ✓ {t('No type error in the app or its tests.')}")
+        else:
+            message = t(
+                "Type check failed with code {code}: each error above names its file and line."
+            )
+            print(f"  ⚠ {message.format(code=code)}")
+        return code
 
     def _mobile_app_top(self):
         """Le classement des applications d'un appareil prêt par mémoire
