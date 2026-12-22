@@ -401,6 +401,18 @@ class TestTheModules(unittest.TestCase):
                 report.successors("12.0", "16.0", racine)["a"], "c"
             )
 
+    def test_the_successors_read_merges_written_as_pairs(self):
+        """OpenUpgrade 8 à 10 écrivent merged_modules en liste de couples."""
+        with tempfile.TemporaryDirectory() as racine:
+            dossier = os.path.join(racine, "odoo9.0", "OCA_OpenUpgrade", "x")
+            os.makedirs(dossier)
+            with open(os.path.join(dossier, "apriori.py"), "w") as f:
+                f.write("merged_modules = [('x_ancien', 'x_nouveau')]")
+            self.assertEqual(
+                report.successors("8.0", "9.0", racine),
+                {"x_ancien": "x_nouveau"},
+            )
+
 
 class TestTheServer(unittest.TestCase):
     def layout(self, racine, version, executable="odoo-bin"):

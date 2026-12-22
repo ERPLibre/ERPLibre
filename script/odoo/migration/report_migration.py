@@ -1706,8 +1706,10 @@ def successors(source_version, target_version, racine="."):
                     exec(fichier.read(), donnees)  # noqa: S102
             except Exception:
                 continue
+            # Jusqu'à OpenUpgrade 10.0, merged_modules est une liste de
+            # couples (ancien, nouveau) ; dict() lit les deux formes.
             for cle in ("renamed_modules", "merged_modules"):
-                for ancien, nouveau in (donnees.get(cle) or {}).items():
+                for ancien, nouveau in dict(donnees.get(cle) or {}).items():
                     suite.setdefault(ancien, nouveau)
             break
     # Suivre la chaîne : a → b en 13, b → c en 15 donne a → c.
