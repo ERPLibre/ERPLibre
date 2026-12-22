@@ -41,6 +41,9 @@ Ce que ces tests gardent :
 - `--call-probe` passe CALL_SPIKE=1 à la seule compilation web et
   `-PcallSpike` à gradle, construit par gradle même sans série, et se
   combine avec `--bench` ; un argument inconnu arrête le script ;
+- CALL_VOICE=1 from the environment requires --bench, reaches the web
+  build only, beside CALL_SPIKE, and turns it into `npm run build:dev`;
+  any other value builds without voice calls, by `npm run build`;
 - la réponse au débogage passe VITE_DEBUG_DEV=true ou false par
   l'environnement de la commande, livereload compris, et
   `src/.env.production`, suivi par le git de l'application, n'est jamais
@@ -862,13 +865,14 @@ class LeFichierDeLApplication(unittest.TestCase):
 
 
 # Le bouchon note son nom et ses arguments, suivis de « [CALL_SPIKE=…] »
-# quand la variable lui parvient. Sur `--list`, il rend BOUCHON_LISTE : la
-# liste des cibles que
+# quand la variable lui parvient, puis de « [CALL_VOICE=…] » de même. Sur
+# `--list`, il rend BOUCHON_LISTE : la liste des cibles que
 # `npx cap run android --list --json` imprime. La commande qui commence par
 # BOUCHON_ECHEC écrit BOUCHON_SORTIE sur l'erreur standard, comme adb dit
 # son refus, et sort en 3.
 BOUCHON = """#!/usr/bin/env bash
-echo "$(basename "$0") $*${{CALL_SPIKE:+ [CALL_SPIKE=$CALL_SPIKE]}}" >> "{journal}"
+echo "$(basename "$0") $*${{CALL_SPIKE:+ [CALL_SPIKE=$CALL_SPIKE]}}\
+${{CALL_VOICE:+ [CALL_VOICE=$CALL_VOICE]}}" >> "{journal}"
 if [[ "$(basename "$0") $1" == "npx vite" && -n "${{BOUCHON_VITE:-}}" ]]; then
   exec python3 "$BOUCHON_VITE" "{journal}" "$@"
 fi
@@ -975,6 +979,7 @@ class BancDeScript(unittest.TestCase):
                     "LIVERELOAD_WAIT",
                     "ALL_ABIS",
                     "CALL_SPIKE",
+                    "CALL_VOICE",
                 )
             }
             environ.update(env)
@@ -1218,6 +1223,74 @@ class LeScriptDeCompilation(BancDeScript):
         self.assertIn("npm run build", lignes)
         self.assertFalse(any("CALL_SPIKE" in ligne for ligne in lignes))
         self.assertFalse(any("-PcallSpike" in ligne for ligne in lignes))
+
+    def test_call_voice_reaches_the_web_build_only(self):
+        """CALL_VOICE=1 from the environment: the web build alone gets it,
+        in development mode (build:dev, which keeps the [call] lines), npm
+        install and gradle do not, and the output says so."""
+        lignes, sortie = self._lancer(
+            {
+                "BUNDLE_SKIP_REPOS": "1",
+                "CAP_TARGET": SERIE_USB,
+                "CALL_VOICE": "1",
+            },
+            ["--bench"],
+        )
+        self.assertEqual(
+            ["npm run build:dev [CALL_VOICE=1]"],
+            [ligne for ligne in lignes if "CALL_VOICE" in ligne],
+        )
+        self.assertNotIn("npm run build", lignes)
+        self.assertIn("npm install", lignes)
+        self.assertIn("CALL_VOICE=1", sortie)
+        self.assertIn("npm run build:dev", sortie)
+        self.assertFalse(any("-PcallSpike" in ligne for ligne in lignes))
+
+    def test_call_voice_without_bench_stops_before_npm(self):
+        """CALL_VOICE=1 left in the environment of an ordinary build, or of
+        the demo APK, stops the script before npm runs: voice calls on are
+        for a bench build only."""
+        for arguments in ([], ["--lan-cleartext"], ["--call-probe"]):
+            with self.subTest(arguments=arguments):
+                lignes, sortie = self._lancer(
+                    {
+                        "BUNDLE_SKIP_REPOS": "1",
+                        "CAP_TARGET": SERIE_USB,
+                        "CALL_VOICE": "1",
+                    },
+                    arguments,
+                    code=1,
+                )
+                self.assertEqual([], lignes)
+                self.assertIn("--bench", sortie)
+
+    def test_call_voice_combines_with_the_call_probe(self):
+        lignes, _ = self._lancer(
+            {
+                "BUNDLE_SKIP_REPOS": "1",
+                "CAP_TARGET": SERIE_USB,
+                "CALL_VOICE": "1",
+            },
+            ["--bench", "--call-probe"],
+        )
+        self.assertIn("npm run build:dev [CALL_SPIKE=1] [CALL_VOICE=1]", lignes)
+
+    def test_another_call_voice_value_builds_without_voice(self):
+        for valeur in ("0", "yes", ""):
+            with self.subTest(valeur=valeur):
+                lignes, sortie = self._lancer(
+                    {
+                        "BUNDLE_SKIP_REPOS": "1",
+                        "CAP_TARGET": SERIE_USB,
+                        "CALL_VOICE": valeur,
+                    },
+                    ["--bench"],
+                )
+                self.assertIn("npm run build", lignes)
+                self.assertFalse(
+                    any("CALL_VOICE" in ligne for ligne in lignes)
+                )
+                self.assertNotIn("CALL_VOICE=1", sortie)
 
     def test_an_unknown_argument_stops_before_any_build(self):
         """Une faute de frappe sur l'option produirait sinon un APK sans

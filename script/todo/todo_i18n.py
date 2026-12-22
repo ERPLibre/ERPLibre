@@ -35025,6 +35025,38 @@ TRANSLATIONS = {
         "fr": "Que faire de la sonde d'appel :",
         "en": "What to do with the call probe:",
     },
+    "Which call bench to build:": {
+        "fr": "Quel banc d'appel compiler :",
+        "en": "Which call bench to build:",
+    },
+    "The call probe of phase 0 (default)": {
+        "fr": "La sonde d'appel de la phase 0 (défaut)",
+        "en": "The call probe of phase 0 (default)",
+    },
+    "The real app with voice calls on (CALL_VOICE=1, for m5 --app call)": {
+        "fr": "La vraie application aux appels vocaux allumés (CALL_VOICE=1, pour m5 --app call)",
+        "en": "The real app with voice calls on (CALL_VOICE=1, for m5 --app call)",
+    },
+    "Bench, Enter for 1, 0 to cancel: ": {
+        "fr": "Banc, Entrée pour 1, 0 pour annuler : ",
+        "en": "Bench, Enter for 1, 0 to cancel: ",
+    },
+    "No checkout of the mobile app reads CALL_VOICE: its vite.config.ts must turn voice calls on under CALL_VOICE=1.": {
+        "fr": "Aucun dépôt de l'application mobile ne lit CALL_VOICE : son vite.config.ts doit allumer les appels vocaux sous CALL_VOICE=1.",
+        "en": "No checkout of the mobile app reads CALL_VOICE: its vite.config.ts must turn voice calls on under CALL_VOICE=1.",
+    },
+    "App checkouts that turn voice calls on with CALL_VOICE=1:": {
+        "fr": "Dépôts de l'application qui allument les appels vocaux sous CALL_VOICE=1 :",
+        "en": "App checkouts that turn voice calls on with CALL_VOICE=1:",
+    },
+    "Building the bench APK of the app with voice calls on (CALL_VOICE=1): cleartext HTTP and trust in the user CAs; a bench build, never a release.": {
+        "fr": "Compilation de l'APK du banc de l'application aux appels vocaux allumés (CALL_VOICE=1) : HTTP en clair et confiance dans les autorités de l'utilisateur ; une compilation de banc, jamais une version publiée.",
+        "en": "Building the bench APK of the app with voice calls on (CALL_VOICE=1): cleartext HTTP and trust in the user CAs; a bench build, never a release.",
+    },
+    "To measure the cold start of a call: long_test/mobile_bench_calls_spike.py --serial {serial} --measure m5 --app call": {
+        "fr": "Pour mesurer le démarrage à froid d'un appel : long_test/mobile_bench_calls_spike.py --serial {serial} --measure m5 --app call",
+        "en": "To measure the cold start of a call: long_test/mobile_bench_calls_spike.py --serial {serial} --measure m5 --app call",
+    },
     "Build and install the bench APK with the probe (default)": {
         "fr": "Compiler et installer l'APK du banc avec la sonde (défaut)",
         "en": "Build and install the bench APK with the probe (default)",

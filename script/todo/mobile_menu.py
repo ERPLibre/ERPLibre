@@ -2367,14 +2367,27 @@ class MobileMenuMixin:
         installe ; [2] vérifie sur l'appareil qu'un lancement du banc est
         ignoré (_mobile_call_probe_check), sans rien compiler. Rend le code
         de la compilation, le Verdict de l'épreuve, ou None quand rien ne
-        part."""
+        part.
+
+        The first question picks the bench (_mobile_call_bench_kind): [1],
+        Enter, the call probe as above; [2] the real app with voice calls
+        on (_mobile_call_voice_build)."""
         if not mobile_uia.app_dir(RACINE).is_dir():
             message = t("The mobile app is not cloned: {path} is missing.")
             print(f"  ⚠ {message.format(path=mobile_uia.APP_MOBILE)}")
             return None
+        banc = self._mobile_call_bench_kind()
+        if banc is None:
+            print(t("Cancelled."))
+            return None
         racine = os.path.realpath(RACINE)
+        porcelain = mobile_call_probe.worktree_porcelain(
+            mobile_uia.app_dir(RACINE)
+        )
+        if banc == "2":
+            return self._mobile_call_voice_build(racine, porcelain)
         depots = mobile_call_probe.candidates(
-            mobile_call_probe.worktree_porcelain(mobile_uia.app_dir(RACINE)),
+            porcelain,
             racine,
             lambda chemin: os.path.isdir(os.path.join(racine, chemin)),
         )
@@ -2413,6 +2426,81 @@ class MobileMenuMixin:
                     " Call probe (bench), in developer mode; it takes effect"
                     " at the next app start."
                 )
+            )
+        return code
+
+    @staticmethod
+    def _mobile_call_bench_kind():
+        """"1" (the call probe, Enter's default), "2" (the real app with
+        voice calls on), or None on 0. Another answer asks again."""
+        print(t("Which call bench to build:"))
+        print(f"  [1] {t('The call probe of phase 0 (default)')}")
+        print(
+            "  [2] "
+            + t("The real app with voice calls on (CALL_VOICE=1, for m5 --app call)")
+        )
+        while True:
+            reponse = input(t("Bench, Enter for 1, 0 to cancel: ")).strip()
+            reponse = reponse or "1"
+            if reponse == "0":
+                return None
+            if reponse in ("1", "2"):
+                return reponse
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+
+    def _mobile_call_voice_build(self, racine, porcelain):
+        """The bench APK of the real app with voice calls on:
+        `CALL_VOICE=1 compile_and_run.sh --bench`, without repos nor the
+        workspace root in the APK, on a ready device (a serial required, as
+        for the probe).
+
+        Only the app checkouts whose vite.config.ts reads CALL_VOICE are
+        offered (mobile_call_probe.carries_voice): another would build an
+        APK without voice calls, with no error. `racine` is the ERPLibre
+        root without symlinks, `porcelain` the app's `git worktree list
+        --porcelain`. After a build that succeeds, one line gives the m5
+        command on that device. Returns the build's code, or None when
+        nothing runs."""
+        depots = mobile_call_probe.candidates(
+            porcelain,
+            racine,
+            lambda chemin: os.path.isdir(os.path.join(racine, chemin)),
+            carries=lambda chemin: mobile_call_probe.carries_voice(
+                chemin, mobile_call_probe.read_text
+            ),
+        )
+        if not depots:
+            print(
+                f"  {t('No checkout of the mobile app reads CALL_VOICE: its vite.config.ts must turn voice calls on under CALL_VOICE=1.')}"
+            )
+            return None
+        depot = self._mobile_call_probe_choose(
+            depots, t("App checkouts that turn voice calls on with CALL_VOICE=1:")
+        )
+        if depot is None:
+            print(t("Build cancelled."))
+            return None
+        cible, poursuivre = self._ask_mobile_build_target(serial_required=True)
+        if not poursuivre:
+            return None
+        print(
+            t(
+                "Building the bench APK of the app with voice calls on"
+                " (CALL_VOICE=1): cleartext HTTP and trust in the user CAs; a"
+                " bench build, never a release."
+            )
+        )
+        code = self.execute.exec_command_live(
+            mobile_call_probe.build_command(depot.path, cible, voice=True),
+            source_erplibre=False,
+        )
+        if code == 0:
+            print(
+                t(
+                    "To measure the cold start of a call:"
+                    " long_test/mobile_bench_calls_spike.py --serial {serial}"
+                    " --measure m5 --app call"
+                ).format(serial=cible)
             )
         return code
 
@@ -2540,11 +2628,12 @@ class MobileMenuMixin:
             etat = t("outside git")
         return f"{depot.path} ({etat})"
 
-    def _mobile_call_probe_choose(self, depots):
+    def _mobile_call_probe_choose(self, depots, titre=None):
         """Le dépôt choisi parmi `depots`, par son numéro ; 0 rend None.
         Entrée prend le dépôt principal quand il est parmi eux, et repose la
-        question sinon, comme une réponse hors liste."""
-        print(t("App checkouts that carry the call probe:"))
+        question sinon, comme une réponse hors liste. `titre`, already
+        translated, heads the list instead of the probe's."""
+        print(titre or t("App checkouts that carry the call probe:"))
         for i, depot in enumerate(depots, 1):
             print(f"  [{i}] {self._mobile_call_probe_label(depot)}")
         defaut = "1" if depots[0].main else ""

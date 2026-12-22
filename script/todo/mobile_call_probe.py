@@ -29,10 +29,17 @@ L'arrêt rend le démarrage toujours froid : la page lit la valeur gardée
 dès ce lancement, là où une application déjà ouverte la garderait sans
 rien écrire jusqu'au prochain démarrage de la page.
 
+The same entry builds the real app with voice calls on instead, the
+bench APK that m5 of long_test/mobile_bench_calls_spike.py measures with
+`--app call`: its candidates are the checkouts whose vite.config.ts reads
+CALL_VOICE (carries_voice), and its command runs compile_and_run.sh
+`--bench` under CALL_VOICE=1.
+
 Les fonctions travaillent sur des chaînes, sans I/O, sauf
-`worktree_porcelain`, mince enveloppe autour de git, et `check_launch`,
-qui passe par mobile_adb et son exécuteur injectable ; le disque se lit
-par le prédicat `is_dir` que reçoit `candidates`. Aucune phrase affichée :
+`worktree_porcelain`, mince enveloppe autour de git, `read_text`, which
+reads one file, et `check_launch`, qui passe par mobile_adb et son
+exécuteur injectable ; le disque se lit par le prédicat `is_dir` que
+reçoit `candidates`, ou par `carries`. Aucune phrase affichée :
 mobile_menu traduit.
 """
 
@@ -57,6 +64,16 @@ PROBE_DIRS = (
 #: La compilation : l'APK du banc (HTTP en clair, autorités de
 #: l'utilisateur) avec la sonde.
 COMMAND = "./mobile/compile_and_run.sh --bench --call-probe"
+
+#: The file of the app checkout that reads CALL_VOICE, and the name it
+#: must carry: vite.config.ts turns voice calls on under CALL_VOICE=1.
+VOICE_FILE = "vite.config.ts"
+VOICE_SWITCH = "CALL_VOICE"
+
+#: The build of the real app with voice calls on: the bench APK
+#: (cleartext HTTP, user CAs) under CALL_VOICE=1, the APK that m5 of
+#: long_test/mobile_bench_calls_spike.py measures with --app call.
+VOICE_COMMAND = "CALL_VOICE=1 ./mobile/compile_and_run.sh --bench"
 
 
 @dataclass(frozen=True)
@@ -101,7 +118,25 @@ def carries_probe(path, is_dir):
     return all(is_dir(os.path.join(path, d)) for d in PROBE_DIRS)
 
 
-def candidates(porcelain, root, is_dir, main_dir=APP_MOBILE):
+def carries_voice(path, read_text):
+    """True when the checkout `path` reads CALL_VOICE: its VOICE_FILE,
+    read by `read_text` (a path to its text, None when unreadable), names
+    VOICE_SWITCH. A checkout that does not read it would build an APK
+    without voice calls, with no error."""
+    texte = read_text(os.path.join(path, VOICE_FILE))
+    return texte is not None and VOICE_SWITCH in texte
+
+
+def read_text(path):
+    """The text of the file `path`, or None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as fichier:
+            return fichier.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def candidates(porcelain, root, is_dir, main_dir=APP_MOBILE, carries=None):
     """Les dépôts qui portent la sonde : le principal d'abord, puis les
     worktrees, en Checkout.
 
@@ -113,7 +148,14 @@ def candidates(porcelain, root, is_dir, main_dir=APP_MOBILE):
     nomme ce dossier-là à la place du dépôt : ce premier bloc n'est alors
     pas un autre dépôt, et ne devient pas un candidat. Un bloc `bare`, ou
     dont le dossier ne porte pas la sonde, est écarté ; `is_dir` reçoit des
-    chemins sous `root` ou absolus."""
+    chemins sous `root` ou absolus. `carries`, a predicate on an absolute
+    checkout path, replaces the probe test: carries_voice picks the
+    checkouts that read CALL_VOICE."""
+    if carries is None:
+
+        def carries(chemin):
+            return carries_probe(chemin, is_dir)
+
     blocs = parse_worktrees(porcelain)
     principal_abs = os.path.normpath(os.path.join(root, main_dir))
     principal = next(
@@ -121,7 +163,7 @@ def candidates(porcelain, root, is_dir, main_dir=APP_MOBILE):
         blocs[0] if blocs else None,
     )
     rendus = []
-    if carries_probe(principal_abs, is_dir):
+    if carries(principal_abs):
         rendus.append(
             Checkout(
                 main_dir,
@@ -133,18 +175,19 @@ def candidates(porcelain, root, is_dir, main_dir=APP_MOBILE):
     for bloc in blocs:
         if bloc is principal or bloc["bare"]:
             continue
-        if carries_probe(bloc["path"], is_dir):
+        if carries(bloc["path"]):
             rendus.append(Checkout(bloc["path"], bloc["branch"], bloc["head"], False))
     return rendus
 
 
-def build_command(app_dir, target):
+def build_command(app_dir, target, voice=False):
     """La ligne de commande de la compilation : MOBILE_APP_DIR=`app_dir`,
     sans dépôt ni racine du workspace dans l'APK (mobile_build.NONE), sur
     l'appareil `target` (une série adb, ou None pour laisser compile_and_run
-    poser par `adb` sans série)."""
+    poser par `adb` sans série). With `voice`, the real app with voice
+    calls on (VOICE_COMMAND) instead of the probe."""
     prefixe = mobile_build.env_prefix(mobile_build.NONE, target=target, app_dir=app_dir)
-    return f"{prefixe}{COMMAND}"
+    return f"{prefixe}{VOICE_COMMAND if voice else COMMAND}"
 
 
 def worktree_porcelain(app_path):
