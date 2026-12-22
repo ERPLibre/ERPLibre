@@ -18,6 +18,8 @@ données. run.py les démarre, les arrête et les lit.
 
 import re
 
+from script.erp_common import prod as common_prod
+
 # Processus gunicorn de production. Chacun charge les modules et la base
 # (TRYTOND_DATABASE_NAMES) avant de servir, et traite une requête à la
 # fois : deux tiennent dans la RAM minimale de la VM.
@@ -76,30 +78,15 @@ def _no_space(*paths):
 def _system_unit(description, user, data, environment, exec_start):
     """Une unité système : sous `user`, après PostgreSQL, confinée en
     écriture à `data`, relancée sur échec."""
-    env = "".join(f"Environment={line}\n" for line in environment)
-    return (
-        "[Unit]\n"
-        f"Description={description}\n"
-        "Wants=postgresql.service\n"
-        "After=network-online.target postgresql.service\n"
-        "\n"
-        "[Service]\n"
-        "Type=simple\n"
-        f"User={user}\n"
-        f"Group={user}\n"
-        f"{env}"
-        f"WorkingDirectory={data}\n"
-        f"ExecStart={exec_start}\n"
-        "Restart=on-failure\n"
-        "RestartSec=5\n"
-        "NoNewPrivileges=yes\n"
-        "ProtectSystem=strict\n"
-        "ProtectHome=yes\n"
-        "PrivateTmp=yes\n"
-        f"ReadWritePaths={data}\n"
-        "\n"
-        "[Install]\n"
-        "WantedBy=multi-user.target\n"
+    return common_prod.render_system_unit(
+        description,
+        user,
+        data,
+        exec_start,
+        wants=("postgresql.service",),
+        after=("postgresql.service",),
+        environment=environment,
+        read_write=(data,),
     )
 
 

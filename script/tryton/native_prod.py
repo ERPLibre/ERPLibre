@@ -29,6 +29,7 @@ trytond.conf et écrit dans les données.
 
 import os
 
+from script.erp_common import prod as common_prod
 from script.erp_common import steps as common_steps
 from script.erp_common.steps import t
 from script.tryton import install_native, units
@@ -39,35 +40,12 @@ _run = common_steps.run_or_fail
 SYSTEMD_DIR = "/etc/systemd/system"
 
 
-def nologin():
-    """Le shell de refus de la distribution."""
-    for path in ("/usr/sbin/nologin", "/usr/bin/nologin", "/sbin/nologin"):
-        if os.path.exists(path):
-            return path
-    return "/bin/false"
+# Le shell de refus de la distribution (erp_common.prod.nologin).
+nologin = common_prod.nologin
 
 
 def step_user(ctx, runner):
-    res = runner.probe(["id", "-u", ctx.user])
-    if res and res[0] == 0:
-        return t("already done")
-    _run(
-        runner,
-        [
-            "sudo",
-            "useradd",
-            "--system",
-            "--user-group",
-            "--no-create-home",
-            "--home-dir",
-            ctx.data,
-            "--shell",
-            nologin(),
-            ctx.user,
-        ],
-        t("Cannot create the system account."),
-    )
-    return ctx.user
+    return common_prod.ensure_system_user(runner, ctx.user, ctx.data)
 
 
 def step_dirs(ctx, runner):
@@ -121,26 +99,9 @@ def step_units(ctx, runner):
         ctx.host,
         ctx.port,
     )
-    changed = False
-    for name, text in texts.items():
-        path = unit_path(name)
-        if common_steps.sudo_read(runner, path) == text:
-            continue
-        runner.write(
-            path, text, mode=0o644, sudo=True, owner="root", group="root"
-        )
-        changed = True
-    verb = "restart" if (changed or ctx.restart) else "start"
-    for argv in (
-        ["sudo", "systemctl", "daemon-reload"],
-        ["sudo", "systemctl", "enable", *ctx.units],
-        ["sudo", "systemctl", verb, *ctx.units],
-    ):
-        _run(
-            runner,
-            argv,
-            t("systemctl does not answer: %s") % " ".join(argv),
-        )
+    common_prod.install_system_units(
+        runner, SYSTEMD_DIR, texts, ctx.restart, start=ctx.units
+    )
     return ", ".join(ctx.units)
 
 
