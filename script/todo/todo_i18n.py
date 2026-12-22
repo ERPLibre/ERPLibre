@@ -34113,6 +34113,15 @@ TRANSLATIONS = {
         "fr": "Compilation annulée.",
         "en": "Build cancelled.",
     },
+    # Mobile : renommage de l'application
+    "Renaming the app needs these missing tools: ": {
+        "fr": "Le renommage de l'application exige ces outils absents : ",
+        "en": "Renaming the app needs these missing tools: ",
+    },
+    "Still missing, the app is left as it is: ": {
+        "fr": "Toujours absents, l'application reste telle quelle : ",
+        "en": "Still missing, the app is left as it is: ",
+    },
     "Use Capacitor livereload — the script starts a Vite dev server on this machine and the phone WebView loads src/ from it, hot-reload on every TS/SCSS save; Ctrl+C stops it. Over USB through adb reverse by default, Wi-Fi only with LIVERELOAD_HOST (same network). Native (Java/Gradle/migrations) changes still need a regular rebuild. default No (Y) : ": {
         "fr": (
             "Utiliser le livereload de Capacitor — le script démarre un"

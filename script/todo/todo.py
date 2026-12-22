@@ -8148,6 +8148,11 @@ class TODO(
         do_livereload = default_livereload
         do_change_picture_menu = False
 
+        # Le renommage tourne avec ou sans personnalisation : ses outils se
+        # vérifient avant la première question, quand rien n'a encore tourné.
+        if not self._mobile_rename_preflight():
+            return
+
         do_personalize = self._is_yes(
             input("Do you want to personalize the mobile application (Y) : ")
         )
@@ -8312,6 +8317,44 @@ class TODO(
         status = self.execute.exec_command_live(
             f"{env_prefix}{commande}", source_erplibre=False
         )
+
+    # Les binaires qu'appelle rename_android.sh hors de coreutils : perl
+    # réécrit les fichiers, rsync déplace le paquet Java. Le paquet porte le
+    # nom du binaire dans les quatre familles de todo_install.
+    MOBILE_RENAME_TOOLS = ("rsync", "perl")
+
+    def _mobile_rename_preflight(self):
+        """True quand les outils de rename_android.sh sont présents.
+
+        Un outil absent se propose à l'installation, la commande affichée
+        avant la question (todo_install). Refusée, en échec ou sans
+        gestionnaire de paquets, l'installation laisse l'outil absent : False,
+        et l'appelant s'arrête avant d'avoir rien lancé. Sans ce contrôle, le
+        script échoue au milieu, le dépôt de l'application à demi renommé.
+        """
+        manquants = [
+            b for b in self.MOBILE_RENAME_TOOLS if shutil.which(b) is None
+        ]
+        if not manquants:
+            return True
+        print(
+            f"⚠ {t('Renaming the app needs these missing tools: ')}"
+            f"{', '.join(manquants)}"
+        )
+        todo_install.ask_and_install(
+            self.execute,
+            todo_install.install_steps(manquants),
+            t("Install them? (y/N): "),
+            self._is_yes,
+        )
+        encore = [b for b in manquants if shutil.which(b) is None]
+        if not encore:
+            return True
+        print(
+            f"❌ {t('Still missing, the app is left as it is: ')}"
+            f"{', '.join(encore)}"
+        )
+        return False
 
     def _ask_mobile_sources(self, workspace="."):
         """Demande les sources du code que l'APK embarque, et rend
