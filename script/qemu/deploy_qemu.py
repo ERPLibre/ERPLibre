@@ -4092,11 +4092,14 @@ def dolibarr_guide(
     )
 
 
-# Instance Tryton que pose le profil « Tryton » de todo.py, et clone
-# ERPLibre d'une VM de production ; les mêmes valeurs que
-# script/todo/qemu_erp/tryton.py.
+# Clone ERPLibre de toute VM de production, quel que soit son ERP : le
+# guide de Tryton et celui d'ERPNext le reconnaissent à ce chemin ; la même
+# valeur que script/todo/qemu_erp/pinned.py.
+PROD_EL_DIR = "/opt/erplibre"
+
+# Instance Tryton que pose le profil « Tryton » de todo.py ; la même valeur
+# que script/todo/qemu_erp/tryton.py.
 TRYTON_INSTANCE = "tryton"
-TRYTON_PROD_EL_DIR = "/opt/erplibre"
 
 
 def tryton_guide(
@@ -4109,7 +4112,7 @@ def tryton_guide(
     """Commandes de l'instance Tryton de la VM.
 
     `el_dir` : clone ERPLibre de la VM, d'où l'installateur a posé
-    l'instance ; TRYTON_PROD_EL_DIR désigne une VM de production
+    l'instance ; PROD_EL_DIR désigne une VM de production
     (tryton_prod_guide). La cible make et l'éditeur de la signature commune
     d'ErpGuide.rows ne la concernent pas. En développement, le serveur
     tourne dans une unité systemd --user que linger relance au démarrage ;
@@ -4118,7 +4121,7 @@ def tryton_guide(
     L'instance écoute sur 127.0.0.1, au port d'ERP_GUIDE : on l'ouvre
     depuis l'hôte par le tunnel du suivi.
     """
-    if el_dir == TRYTON_PROD_EL_DIR:
+    if el_dir == PROD_EL_DIR:
         return tryton_prod_guide(el_dir, access, domain)
     port = ERP_GUIDE[APP_TRYTON].port
     return (
@@ -4219,22 +4222,24 @@ def erpnext_guide(
     """Commandes de l'instance ERPNext de la VM.
 
     `el_dir` : clone ERPLibre de la VM, d'où l'installateur a posé le
-    bench ; TRYTON_PROD_EL_DIR, le clone de toute VM de production,
-    désigne celle d'ERPNext (erpnext_prod_guide), à qui vont `access` et
-    `domain`. La cible make et l'éditeur de la signature commune
-    d'ErpGuide.rows ne la concernent pas. En développement, sans nginx,
-    « bench start » tourne dans
-    une unité systemd --user que linger relance au démarrage ; run.py la
-    pilote. Le mot de passe de l'administrateur n'est jamais écrit dans le
-    guide : il donne la commande qui le lit. « bench serve » écoute sur
+    bench ; PROD_EL_DIR, le clone de toute VM de production, désigne
+    celle d'ERPNext (erpnext_prod_guide), à qui vont `access` et `domain`.
+    La cible make et l'éditeur de la signature commune d'ErpGuide.rows ne
+    la concernent pas. En développement, sans nginx, « bench start » tourne
+    dans une unité systemd --user que linger relance au démarrage ; run.py
+    la pilote. Le mot de passe de l'administrateur n'est jamais écrit dans
+    le guide : il donne la commande qui le lit. « bench serve » écoute sur
     toutes les interfaces de la VM, au port d'ERP_GUIDE, débogueur Werkzeug
     compris (frappe.app.serve : run_simple("0.0.0.0")), et le serveur
-    socketio aussi : la ligne de l'adresse directe le dit. Sous « bench
-    start », le client de frappe demande socketio sur l'hôte de la page ;
-    l'adresse directe le joint, et le tunnel d'un navigateur graphique de
-    l'hôte porte les deux ports.
+    socketio aussi. Sous « bench start », le client de frappe joint
+    socketio au port ERPNEXT_SOCKETIO_PORT du nom d'hôte de la page, et
+    socketio sert le site par défaut à une connexion venue de 127.0.0.1 :
+    le tunnel d'un navigateur graphique de l'hôte mène les deux ports, au
+    même port local, et le temps réel y passe. À l'adresse directe,
+    socketio nomme le site d'après l'hôte de la page et le refuse : la
+    ligne le dit.
     """
-    if el_dir == TRYTON_PROD_EL_DIR:
+    if el_dir == PROD_EL_DIR:
         return erpnext_prod_guide(el_dir, access, domain)
     port = ERP_GUIDE[APP_ERPNEXT].port
     socketio = ERPNEXT_SOCKETIO_PORT
@@ -4265,8 +4270,10 @@ def erpnext_guide(
         ),
         (
             f"http://<ip>:{port}",
-            "toutes les interfaces, débogueur Werkzeug compris : réseau privé",
-            "every interface, Werkzeug debugger included: private network",
+            "toutes interfaces, débogueur Werkzeug, sans temps réel : réseau"
+            " privé",
+            "every interface, Werkzeug debugger, no real time: private"
+            " network",
         ),
         (
             f"ssh -L {port}:127.0.0.1:{port}"

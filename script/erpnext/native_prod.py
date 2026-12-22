@@ -101,14 +101,25 @@ def step_permissions(ctx, runner):
 def step_redis(ctx, runner):
     """Les deux redis du bench, en unités du système, démarrés (relancés
     quand leur unité ou les ports ont changé) : bench new-site et les
-    services de frappe les demandent."""
+    services de frappe les demandent. Quand l'un ne répond pas, l'aide
+    nomme le journal de chaque unité dont le port reste libre."""
     texts = units.render_redis_units(ctx.instance, ctx.user, ctx.bench)
     common_prod.install_system_units(runner, SYSTEMD_DIR, texts, ctx.restart)
     if not runner.dry_run and not base.wait_redis(ctx):
+        # redis_unit_names rend (cache, file), l'ordre d'units.REDIS_CONFS.
+        ports = (ctx.ports["redis_cache"], ctx.ports["redis_queue"])
+        muettes = [
+            unit
+            for unit, port in zip(texts, ports)
+            if ctx.facts["port_free"](port)
+        ] or list(texts)
         raise StepError(
             t("The redis of the bench do not answer on ports %s and %s.")
             % (ctx.ports["redis_queue"], ctx.ports["redis_cache"]),
-            t("See: %s") % f"sudo journalctl -u {list(texts)[0]} -n 40",
+            "\n".join(
+                t("See: %s") % f"sudo journalctl -u {unit} -n 40"
+                for unit in muettes
+            ),
         )
     return ", ".join(texts)
 

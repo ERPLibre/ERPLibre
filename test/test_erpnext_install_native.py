@@ -110,6 +110,43 @@ class Systeme:
         self.get_app_sans_clone = False
         # Appelé après demo_data.py, pour défaire ce qu'une étape a posé.
         self.apres_demo = None
+        # Vrai : bench use écrit « Site … does not exist » et sort en 0
+        # sans rien changer, comme frappe le fait d'un site sans
+        # site_config.json.
+        self.use_sans_effet = False
+        # Vrai : le fichier de MariaDB se lit sans sudo, comme son mode
+        # 0644 le permet.
+        self.conf_lisible = False
+        # Faux : le compte de l'instance n'a plus ses droits.
+        self.compte_droits = True
+        # Les fichiers d'options vus par le client mariadb sans sudo.
+        self.options_vues = []
+
+    def client_mariadb(self, argv):
+        """Le client mariadb sans sudo : il lit compte et mot de passe dans
+        son fichier d'options et se connecte quand le dernier SQL de
+        « sudo mariadb » a posé ce mot de passe sur les deux hôtes."""
+        chemin = argv[1].split("=", 1)[1]
+        self.options_vues.append((chemin, os.stat(chemin).st_mode & 0o777))
+        lu = dict(
+            ligne.split("=", 1)
+            for ligne in Path(chemin).read_text().splitlines()
+            if "=" in ligne
+        )
+        compte, mdp = lu.get("user"), lu.get("password")
+        sql = self.sql[-1] if self.sql else ""
+        if not all(
+            f"ALTER USER '{compte}'@'{hote}' IDENTIFIED BY '{mdp}';" in sql
+            for hote in ("localhost", "127.0.0.1")
+        ):
+            return 1, "ERROR 1045 (28000): Access denied"
+        droits = (
+            f"GRANT ALL PRIVILEGES ON *.* TO `{compte}`@`127.0.0.1`"
+            " IDENTIFIED BY PASSWORD '*X' WITH GRANT OPTION"
+            if self.compte_droits
+            else f"GRANT USAGE ON *.* TO `{compte}`@`127.0.0.1`"
+        )
+        return 0, f"{self.version_mariadb}\n{droits}\n"
 
     # -- aides -------------------------------------------------------------
 
@@ -156,6 +193,8 @@ class Systeme:
         if argv == ["sudo", "mariadb"]:
             self.sql.append(stdin)
             return 0, ""
+        if argv[0] == install_native.MARIADB_CLIENT:
+            return self.client_mariadb(argv)
         if argv[0] == "curl":
             dest, url = argv[argv.index("-o") + 1], argv[-1]
             if url not in self.urls:
@@ -290,6 +329,8 @@ class Systeme:
             self.site_apps.append(args[3])
             return 0, ""
         if args[0] == "use":
+            if self.use_sans_effet:
+                return 0, f"Site {args[1]} does not exist"
             conf = json.loads(conf_path.read_text())
             conf["default_site"] = args[1]
             conf_path.write_text(json.dumps(conf))
@@ -387,6 +428,11 @@ class Base(unittest.TestCase):
                 '{"message":"pong"}' if self.systeme.unite_active else ""
             ),
             "sleep": lambda s: None,
+            "read_text": lambda chemin: (
+                self.systeme.sudo_fichiers.get(chemin)
+                if self.systeme.conf_lisible
+                else None
+            ),
         }
         faits.update(extra)
         return faits
@@ -824,6 +870,7 @@ class TestInstallation(Base):
             self.bench("sites", "common_site_config.json").read_text()
         )
         self.assertEqual(conf["webserver_port"], 8001)
+        self.assertEqual(conf["webserver_host"], "127.0.0.1")
         self.assertEqual(conf["socketio_port"], 9001)
         self.assertEqual(conf["redis_queue"], "redis://127.0.0.1:11001")
         self.assertEqual(conf["redis_cache"], "redis://127.0.0.1:13001")
@@ -892,6 +939,38 @@ class TestEchecsReprenables(Base):
         code, runner = self.installer(*extra)
         self.assertEqual(code, 0, self.texte)
         return runner
+
+    def test_bench_use_sans_effet(self):
+        """bench use qui sort en 0 sans poser default_site arrête
+        l'installation sur son nom, au lieu d'un « fait » trompeur."""
+        self.systeme.use_sans_effet = True
+        code, _runner = self.installer()
+        self.assertEqual(code, 1)
+        self.assertIn(
+            self.message(
+                "bench use did not make %s the default site.",
+                "demo.localhost",
+            ),
+            self.texte,
+        )
+        self.assertIn("does not exist", self.texte)
+        self.systeme.use_sans_effet = False
+        code, _runner = self.installer()
+        self.assertEqual(code, 0, self.texte)
+
+    def test_default_site_sans_site_config_se_repose(self):
+        """default_site nommé mais site_config.json illisible n'est pas
+        « déjà fait » : bench use repasse."""
+        code, _runner = self.installer()
+        self.assertEqual(code, 0, self.texte)
+        conf = self.bench("sites", "demo.localhost", "site_config.json")
+        sauve = conf.read_text()
+        conf.write_text("")
+        self.systeme.use_sans_effet = True
+        code, _runner = self.installer()
+        self.assertEqual(code, 1)
+        conf.write_text(sauve)
+        self.systeme.use_sans_effet = False
 
     def test_mariadb_qui_ne_demarre_pas(self):
         self.systeme.mariadb_actif = False
@@ -1125,6 +1204,87 @@ class TestEchecsReprenables(Base):
         self.assertEqual(code, 0, self.texte)
         (get_app,) = [c for c in self.commandes(runner) if "get-app" in c]
         self.assertNotIn("--overwrite", get_app)
+
+
+class TestMariadbSansSudo(Base):
+    """Une installation finie juge MariaDB sans sudo."""
+
+    def etape(self, runner):
+        return next(x for x in runner.sortie if x.startswith("[4/22]"))
+
+    def sudo_mariadb(self, runner):
+        return [
+            c
+            for c in self.commandes(runner)
+            if c.startswith("sudo mariadb")
+            or c == f"sudo cat {install_native.MARIADB_CONF}"
+        ]
+
+    def test_relance_sans_sudo(self):
+        self.assertEqual(self.installer()[0], 0, self.texte)
+        self.systeme.conf_lisible = True
+        code, runner = self.installer()
+        self.assertEqual(code, 0, self.texte)
+        self.assertTrue(
+            self.etape(runner).endswith(install_native.t("already done"))
+        )
+        self.assertEqual([], self.sudo_mariadb(runner))
+        self.assertNotIn(install_native.MARIADB_VERSION, runner.sondes)
+        # Les deux voies, par un fichier d'options 0600, retiré ensuite ;
+        # le mot de passe ne passe jamais par la ligne de commande.
+        self.assertEqual(2, len(self.systeme.options_vues))
+        for chemin, mode in self.systeme.options_vues:
+            self.assertEqual(0o600, mode)
+            self.assertFalse(os.path.exists(chemin))
+        mdp = self.secrets()["DB_ROOT_PASSWORD"]
+        for argv in runner.sondes + [a for a, _i, _e in runner.lances]:
+            self.assertFalse(any(mdp in a for a in argv), argv)
+        routes = [
+            a for a in runner.sondes if a[0] == install_native.MARIADB_CLIENT
+        ]
+        self.assertIn("--protocol=socket", routes[0])
+        self.assertIn("--host=127.0.0.1", routes[1])
+
+    def test_compte_sans_ses_droits_repasse_par_sudo(self):
+        self.assertEqual(self.installer()[0], 0, self.texte)
+        self.systeme.conf_lisible = True
+        self.systeme.compte_droits = False
+        code, runner = self.installer()
+        self.assertEqual(code, 0, self.texte)
+        self.assertIn("sudo mariadb", self.commandes(runner))
+
+    def test_mot_de_passe_ecarte_repasse_par_sudo(self):
+        self.assertEqual(self.installer()[0], 0, self.texte)
+        self.systeme.conf_lisible = True
+        self.systeme.sql.append("-- un autre mot de passe\n")
+        code, runner = self.installer()
+        self.assertEqual(code, 0, self.texte)
+        self.assertIn("sudo mariadb", self.commandes(runner))
+        self.assertFalse(self.etape(runner).endswith(t_deja()))
+
+    def test_fichier_ecarte_repasse_par_sudo(self):
+        self.assertEqual(self.installer()[0], 0, self.texte)
+        self.systeme.conf_lisible = True
+        self.systeme.sudo_fichiers[install_native.MARIADB_CONF] = "[x]\n"
+        code, runner = self.installer()
+        self.assertEqual(code, 0, self.texte)
+        commandes = self.commandes(runner)
+        self.assertIn("sudo systemctl restart mariadb", commandes)
+        self.assertIn("sudo mariadb", commandes)
+
+    def test_version_ancienne_avertit_sans_sudo(self):
+        self.systeme.version_mariadb = "10.11.7-MariaDB-2ubuntu2"
+        faits = {"os_id": "ubuntu", "version_id": "24.04"}
+        self.assertEqual(self.installer(faits=faits)[0], 0, self.texte)
+        self.systeme.conf_lisible = True
+        code, runner = self.installer(faits=faits)
+        self.assertEqual(code, 0, self.texte)
+        self.assertEqual([], self.sudo_mariadb(runner))
+        self.assertIn("10.11.7-MariaDB-2ubuntu2", self.texte)
+
+
+def t_deja():
+    return install_native.t("already done")
 
 
 class TestVersionMariadb(Base):

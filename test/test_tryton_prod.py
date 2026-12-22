@@ -940,7 +940,7 @@ class TestLeSuiviEtLeGuide(unittest.TestCase):
         dev = self._motd("~/git/erplibre")
         self.assertIn("listens in the VM only: monitor key w", dev)
         self.assertNotIn("trytond.conf", dev)
-        self.assertEqual(tq.PROD_EL_DIR, dq.TRYTON_PROD_EL_DIR)
+        self.assertEqual(tq.PROD_EL_DIR, dq.PROD_EL_DIR)
 
     def test_the_direct_label_names_the_port_of_the_erp(self):
         m = access.get(access.DIRECT)

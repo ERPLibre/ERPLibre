@@ -32,18 +32,15 @@ dise avant de déployer.
 """
 
 import functools
-import json
-import sys
 from pathlib import Path
 
 from script.todo.qemu_erp import (
     APP_TRYTON,
     ErpApp,
-    ErpVersion,
     access,
     odoo_actions_refusal,
+    pinned,
     secrets_credentials_cmd,
-    t,
 )
 from script.tryton import lib_tryton
 
@@ -62,7 +59,7 @@ ADMIN_LOGIN = lib_tryton.ADMIN_LOGIN
 SECRETS_FILE = f"$HOME/.local/share/ERPLibre/tryton/{INSTANCE}/secrets.env"
 PYTHON = lib_tryton.PYTHON
 # Clone ERPLibre d'une VM de production, où vit le registre des instances.
-PROD_EL_DIR = "/opt/erplibre"
+PROD_EL_DIR = pinned.PROD_EL_DIR
 # Le site nginx de Tryton : son gabarit, et gunicorn sur PORT.
 NGINX_SITE_ARGS = f"--erp tryton --default_port_http {PORT}"
 
@@ -110,85 +107,38 @@ def prod_cmd(cmd, mode):
 @functools.lru_cache(maxsize=1)
 def _pins():
     """{série: épinglage à plat (lib_tryton.parse_pin)} des séries valides,
-    et la série par défaut, lus une fois.
-
-    Un fichier illisible rend ({}, "") et le dit une fois sur stderr : sans
-    lui, Tryton disparaîtrait du sélecteur sans raison visible. Une série
-    que parse_pin refuse est écartée de même, et nommée."""
-    chemin = RACINE / lib_tryton.PIN_JSON
-    try:
-        data = json.loads(chemin.read_text(encoding="utf-8"))
-        series = list((data.get("series") or {}).keys())
-        defaut = data.get("default") or ""
-    except (OSError, ValueError, AttributeError) as e:
-        print(
-            t("%s unreadable (%s): Tryton is not offered.")
-            % (lib_tryton.PIN_JSON, str(e) or type(e).__name__),
-            file=sys.stderr,
-        )
-        return {}, ""
-    pins = {}
-    for serie in series:
-        try:
-            pins[serie] = lib_tryton.parse_pin(data, serie)
-        except lib_tryton.PinError as e:
-            print(t("Tryton series not offered: %s") % e, file=sys.stderr)
-    return pins, defaut
+    et la série par défaut, lus une fois sous RACINE (pinned.read_series)."""
+    return pinned.read_series(
+        RACINE,
+        lib_tryton,
+        "%s unreadable (%s): Tryton is not offered.",
+        "Tryton series not offered: %s",
+    )
 
 
 def versions():
     """Une version par série valide de l'épinglage, dans l'ordre du
     fichier ; celle de « default » est le défaut du sélecteur."""
-    pins, defaut = _pins()
-    return tuple(
-        ErpVersion(
-            key=serie,
-            label=serie,
-            cmd=install_cmd(serie),
-            profile_label=t(PROFILE_LABEL) % serie,
-            default=serie == defaut,
-        )
-        for serie in pins
-    )
+    return pinned.series_versions(*_pins(), install_cmd, PROFILE_LABEL)
 
 
 def distro_refusal(distro, version="", arch=""):
-    """La raison traduite du refus de `distro`, `version`, `arch` (clés du
-    catalogue DISTROS et architecture générique amd64, arm64, s390x), ou
-    une chaîne vide.
-
-    Une version vide n'est pas jugée : seul le système et l'architecture le
-    sont, et install_native.py juge la version dans l'invité avant toute
-    action. Une architecture vide vaut amd64, celle du catalogue par
-    défaut."""
-    bornes = lib_tryton.SUPPORTED_SYSTEMS.get(distro or "")
-    if not version and bornes:
-        version = ".".join(str(p) for p in bornes[0])
-    ok, raison = lib_tryton.system_support(
-        distro or "", version, arch or "amd64"
-    )
-    return "" if ok else lib_tryton.refusal_text(raison, t)
-
-
-def _cd(el_dir):
-    """Shell qui se place dans le clone ERPLibre de l'invité : `el_dir`,
-    celui du développement, sinon PROD_EL_DIR, celui de la production ;
-    sort en 1 sans l'un ni l'autre. Le tilde d'`el_dir` s'étend : il n'est
-    pas cité."""
-    return f"cd {el_dir} 2>/dev/null || cd {PROD_EL_DIR} || exit 1; "
+    """La raison traduite du refus de `distro`, `version`, `arch` par
+    lib_tryton.system_support (pinned.distro_refusal), ou une chaîne
+    vide."""
+    return pinned.distro_refusal(lib_tryton, distro, version, arch)
 
 
 def restart_cmd(el_dir):
-    """Relance l'instance depuis le clone de l'invité (_cd).
+    """Relance l'instance depuis le clone de l'invité (pinned.cd_clone).
 
     Sans clone, la commande échoue sans rien lancer. run.py restart passe
     par systemctl restart, --user en développement, sudo pour les trois
     services de production : un nouveau processus principal même quand le
     serveur répond déjà, et l'instance survit à la fin de la session SSH.
     La commande rend 0 quand la page de sao répond ensuite."""
-    return (
-        _cd(el_dir)
-        + f"{PYTHON} script/tryton/run.py restart --instance {INSTANCE}"
+    return pinned.cd_clone(el_dir, PROD_EL_DIR) + pinned.run_cmd(
+        PYTHON, "tryton", "restart", INSTANCE
     )
 
 
@@ -203,10 +153,14 @@ action_refusal = odoo_actions_refusal("Tryton")
 def web_hint(ssh, el_dir):
     """Les lignes qui disent où vérifier l'instance quand le navigateur
     sort en erreur : `ssh` entre dans la VM, `el_dir` est son clone."""
-    return [
-        t("Tryton does not answer in the VM. Check it there:"),
-        f"   {ssh} '{_cd(el_dir)}{PYTHON} script/tryton/run.py status'",
-    ]
+    return pinned.status_hint(
+        "Tryton does not answer in the VM. Check it there:",
+        PYTHON,
+        "tryton",
+        ssh,
+        el_dir,
+        PROD_EL_DIR,
+    )
 
 
 def offline_files(version=""):

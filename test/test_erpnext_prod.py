@@ -40,6 +40,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -202,6 +203,55 @@ class TestLesUnites(unittest.TestCase):
         self.assertIn(f"{helper} frappe schedule\n", textes[noms[4]])
         self.assertIn("TimeoutStopSec=1560\n", textes[noms[3]])
 
+    def test_gunicorn_trusts_the_proto_of_nginx_on_the_loopback(self):
+        """Le cookie de session porte Secure en https : gunicorn croit le
+        X-Forwarded-Proto venu de 127.0.0.1, sa liste par défaut, que ni
+        la commande ni l'environnement ne changent ; nginx l'y envoie."""
+        web = self.rendu()[units.prod_unit_names("demo")[0]]
+        self.assertNotIn("forwarded-allow-ips", web)
+        self.assertNotIn("FORWARDED_ALLOW_IPS", web)
+        code, texte = site(*ERPNEXT, *SSL_AUTO)
+        self.assertEqual(0, code, texte)
+        self.assertIn("server 127.0.0.1:8000 fail_timeout=0;", texte)
+        self.assertIn("proxy_set_header X-Forwarded-Proto $scheme;", texte)
+
+    def test_a_stop_is_a_warm_shutdown(self):
+        """gunicorn et les ouvriers reçoivent SIGTERM sur leur seul
+        processus principal (KillMode=mixed), qui finit le travail en
+        cours dans le délai d'arrêt de frappe-bench (stopwaitsecs) ; le
+        reste du groupe ne reçoit SIGKILL qu'à son échéance. Les autres
+        unités gardent le mode par défaut."""
+        noms = units.prod_unit_names("demo")
+        textes = self.rendu()
+        attendus = {noms[0]: 40, noms[2]: 360, noms[3]: 1560}
+        for nom, texte in textes.items():
+            service = texte.split("[Service]\n", 1)[1].split("[Install]")[0]
+            modes = [
+                ligne
+                for ligne in service.splitlines()
+                if ligne.startswith("KillMode=")
+            ]
+            arrets = [
+                ligne
+                for ligne in service.splitlines()
+                if ligne.startswith("TimeoutStopSec=")
+            ]
+            with self.subTest(unit=nom):
+                if nom in attendus:
+                    self.assertEqual(["KillMode=mixed"], modes)
+                    self.assertEqual(
+                        [f"TimeoutStopSec={attendus[nom]}"], arrets
+                    )
+                else:
+                    self.assertEqual([], modes)
+                    self.assertEqual([], arrets)
+        # Le délai d'arrêt de gunicorn reste sous celui de systemd : ses
+        # processus finissent avant le SIGKILL du groupe.
+        self.assertLess(units.GUNICORN_GRACEFUL, units.WEB_STOP_SEC)
+        self.assertEqual(
+            [360, 1560], [arret for _s, _q, arret in units.WORKERS]
+        )
+
     def test_only_socketio_is_held_to_the_loopback(self):
         """socketio.js écoute sur toutes les interfaces : son unité, et elle
         seule, filtre tout trafic hors de la boucle locale, dans les deux
@@ -272,10 +322,14 @@ class SystemeProd(Systeme):
         self.demarrages = []
         self.planificateur = False
         self.builds = 0
+        # Ports redis qui ne répondent jamais, unités actives ou non.
+        self.redis_muets = set()
 
     def port_libre(self, port):
         if port in self.ports_pris:
             return False
+        if port in self.redis_muets:
+            return True
         redis = {13000, 11000}
         return not (port in redis and self.actives)
 
@@ -422,6 +476,22 @@ class BaseProd(Base):
 
 
 class TestLInstallationDeProduction(BaseProd):
+    def test_a_silent_redis_names_its_own_journal(self):
+        """L'aide nomme le journal du redis qui ne répond pas, et lui
+        seul."""
+        cache, file = units.redis_unit_names("demo")
+        for port, muette, parlante in (
+            (11000, file, cache),
+            (13000, cache, file),
+        ):
+            with self.subTest(muette):
+                self.systeme.redis_muets = {port}
+                code, _runner = self.installer_prod()
+                self.assertEqual(1, code)
+                self.assertIn(f"sudo journalctl -u {muette} -n 40", self.texte)
+                self.assertNotIn(f"journalctl -u {parlante}", self.texte)
+        self.systeme.redis_muets = set()
+
     def test_production_complete(self):
         code, runner = self.installer_prod()
         self.assertEqual(0, code, self.texte)
@@ -814,7 +884,6 @@ class TestLeSiteNginx(unittest.TestCase):
                     "location /socket.io {",
                     'proxy_set_header Connection "upgrade";',
                     "proxy_set_header X-Frappe-Site-Name erpnext.localhost;",
-                    "proxy_set_header X-Forwarded-For $remote_addr;",
                     "client_max_body_size 50m;",
                     "listen 80 default_server;",
                 ):
@@ -838,10 +907,94 @@ class TestLeSiteNginx(unittest.TestCase):
         )
         self.assertNotIn("letsencrypt", texte)
         self.assertIn("X-Forwarded-Proto $scheme;", texte)
+        self.assertIn(ngx.FORWARDED_FOR_REMOTE, texte)
+        self.assertNotIn("erplibre_forwarded_for", texte)
         code, texte = site(*ERPNEXT, "--behind_tls_proxy")
         self.assertTrue(texte.startswith(ngx.FORWARDED_PROTO_MAP))
         self.assertIn("X-Forwarded-Proto $erplibre_forwarded_proto;", texte)
         self.assertNotIn("X-Forwarded-Proto $scheme;", texte)
+
+    def test_behind_a_tls_proxy_the_client_address_passes_through(self):
+        """frappe prend la première entrée de X-Forwarded-For : derrière
+        un proxy TLS, nginx y met la dernière entrée reçue, l'adresse que
+        le proxy a vue, au lieu de la sienne ; sans en-tête, $remote_addr.
+        Les deux maps précèdent le site, une fois chacune."""
+        code, texte = site(*ERPNEXT, "--behind_tls_proxy")
+        self.assertEqual(0, code, texte)
+        self.assertNotIn(ngx.FORWARDED_FOR_REMOTE, texte)
+        self.assertEqual(
+            1,
+            texte.count(
+                "proxy_set_header X-Forwarded-For $erplibre_forwarded_for;"
+            ),
+        )
+        self.assertEqual(1, texte.count(ngx.FORWARDED_FOR_MAP))
+        self.assertEqual(1, texte.count(ngx.FORWARDED_PROTO_MAP))
+        self.assertLess(
+            texte.index(ngx.FORWARDED_FOR_MAP), texte.index("upstream ")
+        )
+        cle = re.search(r'"~(.*)" \$erplibre_last_for;', texte).group(1)
+        motif = re.compile(cle.replace("?<", "?P<"))
+        for recu, client in (
+            ("203.0.113.5", "203.0.113.5"),
+            ("198.51.100.1, 203.0.113.5", "203.0.113.5"),
+            ("198.51.100.1,203.0.113.5", "203.0.113.5"),
+        ):
+            with self.subTest(recu):
+                self.assertEqual(
+                    client, motif.search(recu).group("erplibre_last_for")
+                )
+
+    def test_every_location_keeps_the_security_headers(self):
+        """Une location qui pose son propre add_header n'hérite d'aucun de
+        ceux du serveur : /assets et les fichiers html les répètent."""
+        for options, entetes in (
+            (("--behind_tls_proxy",), 2),
+            (SSL_AUTO, 3),
+            ((), 2),
+        ):
+            with self.subTest(options):
+                code, texte = site(*ERPNEXT, *options)
+                self.assertEqual(0, code, texte)
+                serveur = texte.split("server {", 1)[1]
+                communs = [
+                    ligne.strip()
+                    for ligne in serveur.split("\n    location ", 1)[
+                        0
+                    ].splitlines()
+                    if ligne.strip().startswith("add_header")
+                ]
+                self.assertEqual(entetes, len(communs), communs)
+                blocs = re.findall(r"location [^{]*\{([^{}]*)\}", serveur)
+                for bloc in blocs:
+                    if "add_header" not in bloc:
+                        continue
+                    for entete in communs:
+                        self.assertIn(entete, bloc)
+
+    def test_a_refused_option_writes_and_announces_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = os.path.join(tmp, "site")
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    NGX_PY,
+                    "--generate_nginx",
+                    "--nginx_conf",
+                    conf,
+                    "--domain",
+                    DOMAINE,
+                    "--erp",
+                    "erpnext",
+                ],
+                cwd=RACINE,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(0, r.returncode)
+            self.assertIn("--sites_path", r.stderr)
+            self.assertNotIn("Create file", r.stdout)
+            self.assertFalse(os.path.exists(conf))
 
     def test_the_ports_follow_the_options(self):
         code, texte = site(
@@ -1163,7 +1316,7 @@ class TestLeSuiviEtLeGuide(unittest.TestCase):
         dev = self._motd("~/git/erplibre")
         self.assertIn("Werkzeug", dev)
         self.assertNotIn("journalctl", dev)
-        self.assertEqual(en.PROD_EL_DIR, dq.TRYTON_PROD_EL_DIR)
+        self.assertEqual(en.PROD_EL_DIR, dq.PROD_EL_DIR)
         self.assertEqual(
             units.prod_unit_names(en.INSTANCE)[0],
             f"erplibre-erpnext-{dq.ERPNEXT_INSTANCE}.service",

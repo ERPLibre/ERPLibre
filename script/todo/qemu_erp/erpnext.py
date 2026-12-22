@@ -17,9 +17,11 @@ interfaces de la VM au port 8000, débogueur Werkzeug compris
 (frappe.app.serve : run_simple("0.0.0.0")), et son serveur socketio de
 même au port 9000 ; le suivi sonde le site et l'ouvre par 127.0.0.1, dans
 un tunnel SSH. Le client de frappe sous « bench start » joint socketio
-sur le port 9000 de l'hôte de la page : le tunnel du suivi n'y mène pas,
-le bureau s'y ouvre sans mises à jour en temps réel, et web_note le dit
-avant d'ouvrir la page.
+au port 9000 du nom d'hôte de la page : le tunnel mène aussi le port 9000
+de l'hôte à celui de l'invité (tunnel_extra_ports), et socketio, qui
+authentifie par la boucle locale de la VM (webserver_host), sert le site
+par défaut à une connexion venue de 127.0.0.1. À l'adresse de la VM,
+socketio refuse le site ; web_note le dit avant d'ouvrir la page.
 
 En production, le clone vit dans /opt/erplibre et l'installateur reçoit
 --mode prod (prod_cmd) : gunicorn, socketio, deux ouvriers, le
@@ -49,8 +51,6 @@ miroir, pour que le pré-vol le dise avant de déployer.
 """
 
 import functools
-import json
-import sys
 from pathlib import Path
 
 from script.erpnext import lib_erpnext
@@ -58,9 +58,9 @@ from script.todo.qemu_erp import (
     APP_ERPNEXT,
     AppOption,
     ErpApp,
-    ErpVersion,
     access,
     odoo_actions_refusal,
+    pinned,
     secrets_credentials_cmd,
     t,
 )
@@ -84,7 +84,7 @@ ADMIN_LOGIN = lib_erpnext.ADMIN_LOGIN
 SECRETS_FILE = f"$HOME/.local/share/ERPLibre/erpnext/{INSTANCE}/secrets.env"
 PYTHON = lib_erpnext.PYTHON
 # Clone ERPLibre d'une VM de production, où vit le registre des instances.
-PROD_EL_DIR = "/opt/erplibre"
+PROD_EL_DIR = pinned.PROD_EL_DIR
 # Le site nginx d'ERPNext : son gabarit, gunicorn sur PORT, socketio sur
 # SOCKETIO_PORT, le dossier sites/ du bench de production et son site.
 NGINX_SITE_ARGS = (
@@ -127,12 +127,15 @@ EXTRA_DISK_GB = 15
 
 def install_cmd(series, web=None, apps=()):
     """La commande du profil de la série `series`, lancée depuis le clone
-    ERPLibre de l'invité ; `apps`, des clés d'APP_OPTIONS, ajoute
-    « --apps » dans l'ordre reçu.
+    ERPLibre de l'invité ; `apps`, des clés d'APP_OPTIONS dans n'importe
+    quel ordre, ajoute « --apps » dans l'ordre d'APP_OPTIONS : une même
+    sélection rend toujours la même commande, que matches() et parse_cmd
+    reconnaissent par égalité.
 
     `web`, un mode de lib_erpnext.WEB_MODES, en fait celle de la
-    production ; toute autre valeur que None lève ValueError plutôt que de
-    rendre une commande que l'installateur refuserait.
+    production ; toute autre valeur que None lève ValueError, comme une
+    application hors d'APP_OPTIONS, plutôt que de rendre une commande que
+    l'installateur refuserait.
 
     L'installateur ne demande que le python3 du système. --yes évite la
     confirmation des paquets, qui bloquerait sous « ssh -n » ; -u rend sa
@@ -143,6 +146,11 @@ def install_cmd(series, web=None, apps=()):
     """
     if web is not None and web not in lib_erpnext.WEB_MODES:
         raise ValueError(f"ERPNext: unknown production web mode {web!r}")
+    cles = tuple(o.key for o in APP_OPTIONS)
+    inconnues = sorted(set(apps or ()) - set(cles))
+    if inconnues:
+        raise ValueError(f"ERPNext: unknown optional apps {inconnues}")
+    apps = tuple(k for k in cles if k in set(apps or ()))
     choisies = f" --apps {','.join(apps)}" if apps else ""
     prod = f" --mode prod --web {web}" if web else ""
     return (
@@ -155,46 +163,20 @@ def install_cmd(series, web=None, apps=()):
 @functools.lru_cache(maxsize=1)
 def _pins():
     """{série: épinglage à plat (lib_erpnext.parse_pin)} des séries
-    valides, et la série par défaut, lus une fois.
-
-    Un fichier illisible rend ({}, "") et le dit une fois sur stderr : sans
-    lui, ERPNext disparaîtrait du sélecteur sans raison visible. Une série
-    que parse_pin refuse est écartée de même, et nommée."""
-    chemin = RACINE / lib_erpnext.PIN_JSON
-    try:
-        data = json.loads(chemin.read_text(encoding="utf-8"))
-        series = list((data.get("series") or {}).keys())
-        defaut = data.get("default") or ""
-    except (OSError, ValueError, AttributeError) as e:
-        print(
-            t("%s unreadable (%s): ERPNext is not offered.")
-            % (lib_erpnext.PIN_JSON, str(e) or type(e).__name__),
-            file=sys.stderr,
-        )
-        return {}, ""
-    pins = {}
-    for serie in series:
-        try:
-            pins[serie] = lib_erpnext.parse_pin(data, serie)
-        except lib_erpnext.PinError as e:
-            print(t("ERPNext series not offered: %s") % e, file=sys.stderr)
-    return pins, defaut
+    valides, et la série par défaut, lus une fois sous RACINE
+    (pinned.read_series)."""
+    return pinned.read_series(
+        RACINE,
+        lib_erpnext,
+        "%s unreadable (%s): ERPNext is not offered.",
+        "ERPNext series not offered: %s",
+    )
 
 
 def versions():
     """Une version par série valide de l'épinglage, dans l'ordre du
     fichier ; celle de « default » est le défaut du sélecteur."""
-    pins, defaut = _pins()
-    return tuple(
-        ErpVersion(
-            key=serie,
-            label=serie,
-            cmd=install_cmd(serie),
-            profile_label=t(PROFILE_LABEL) % serie,
-            default=serie == defaut,
-        )
-        for serie in pins
-    )
+    return pinned.series_versions(*_pins(), install_cmd, PROFILE_LABEL)
 
 
 def prod_cmd(cmd, mode):
@@ -223,42 +205,22 @@ def options_cmd(series, apps):
 
 
 def distro_refusal(distro, version="", arch=""):
-    """La raison traduite du refus de `distro`, `version`, `arch` (clés du
-    catalogue DISTROS et architecture générique amd64, arm64, s390x), ou
-    une chaîne vide.
-
-    Une version vide n'est pas jugée : seul le système et l'architecture le
-    sont, et install_native.py juge la version dans l'invité avant toute
-    action. Une architecture vide vaut amd64, celle du catalogue par
-    défaut."""
-    bornes = lib_erpnext.SUPPORTED_SYSTEMS.get(distro or "")
-    if not version and bornes:
-        version = ".".join(str(p) for p in bornes[0])
-    ok, raison = lib_erpnext.system_support(
-        distro or "", version, arch or "amd64"
-    )
-    return "" if ok else lib_erpnext.refusal_text(raison, t)
-
-
-def _cd(el_dir):
-    """Shell qui se place dans le clone ERPLibre de l'invité : `el_dir`,
-    celui du développement, sinon PROD_EL_DIR, celui de la production ;
-    sort en 1 sans l'un ni l'autre. Le tilde d'`el_dir` s'étend : il n'est
-    pas cité."""
-    return f"cd {el_dir} 2>/dev/null || cd {PROD_EL_DIR} || exit 1; "
+    """La raison traduite du refus de `distro`, `version`, `arch` par
+    lib_erpnext.system_support (pinned.distro_refusal), ou une chaîne
+    vide."""
+    return pinned.distro_refusal(lib_erpnext, distro, version, arch)
 
 
 def restart_cmd(el_dir):
-    """Relance l'instance depuis le clone de l'invité (_cd).
+    """Relance l'instance depuis le clone de l'invité (pinned.cd_clone).
 
     Sans clone, la commande échoue sans rien lancer. run.py restart passe
     par systemctl restart, --user en développement, sudo pour les sept
     services de production : de nouveaux processus même quand le site
     répond déjà, et l'instance survit à la fin de la session SSH. La
     commande rend 0 quand le site répond ensuite."""
-    return (
-        _cd(el_dir)
-        + f"{PYTHON} script/erpnext/run.py restart --instance {INSTANCE}"
+    return pinned.cd_clone(el_dir, PROD_EL_DIR) + pinned.run_cmd(
+        PYTHON, "erpnext", "restart", INSTANCE
     )
 
 
@@ -274,18 +236,31 @@ action_refusal = odoo_actions_refusal("ERPNext")
 def web_hint(ssh, el_dir):
     """Les lignes qui disent où vérifier l'instance quand le navigateur
     sort en erreur : `ssh` entre dans la VM, `el_dir` est son clone."""
-    return [
-        t("ERPNext does not answer in the VM. Check it there:"),
-        f"   {ssh} '{_cd(el_dir)}{PYTHON} script/erpnext/run.py status'",
-    ]
+    return pinned.status_hint(
+        "ERPNext does not answer in the VM. Check it there:",
+        PYTHON,
+        "erpnext",
+        ssh,
+        el_dir,
+        PROD_EL_DIR,
+    )
 
 
-def web_note(ip, prod=False):
+def web_note(ip, prod=False, extra=True):
     """Les lignes affichées avant d'ouvrir le site par le tunnel du suivi
-    d'une VM d'adresse `ip`, de production si `prod` : le bureau y perd le
-    temps réel. En développement, l'adresse directe et le tunnel du guide
-    de connexion le donnent ; en production sans nginx, aucune voie ne le
-    donne, faute de /socket.io servi à l'origine de la page."""
+    d'une VM d'adresse `ip`, de production si `prod`.
+
+    En développement, le client de « bench start » joint socketio au port
+    SOCKETIO_PORT du nom d'hôte de la page (socketio_client.js get_host) :
+    le tunnel le mène du même port de l'hôte (tunnel_extra_ports), et le
+    temps réel y passe dans un navigateur qui exécute JavaScript. `extra`
+    faux dit que ce port de l'hôte était pris et que le tunnel ne le mène
+    pas. À l'adresse de la VM, socketio nomme le site d'après l'origine
+    de la page et refuse l'espace de noms du site
+    (realtime/middlewares/authenticate.js) : la ligne suivante le dit.
+
+    En production sans nginx, aucune voie ne donne le temps réel, faute de
+    /socket.io servi à l'origine de la page."""
     if prod:
         return [
             t(
@@ -294,17 +269,23 @@ def web_note(ip, prod=False):
             ),
             t("Real-time updates need an nginx web access mode."),
         ]
+    if extra:
+        tunnel = t(
+            "This tunnel also carries socketio (local port %d): real-time"
+            " updates work in a browser that runs JavaScript."
+        )
+    else:
+        tunnel = t(
+            "Local port %d is taken: this tunnel does not carry socketio,"
+            " the desk has no real-time updates."
+        )
     return [
+        tunnel % SOCKETIO_PORT,
         t(
-            "Through this tunnel the ERPNext desk has no real-time updates:"
-            " socketio listens on port %d of the VM."
+            "At http://%s:%d the desk has no real-time updates: socketio"
+            " refuses a site reached by the VM address."
         )
-        % SOCKETIO_PORT,
-        t(
-            "With them: http://%s:%d on a private network, or the tunnel"
-            " ssh -L %d -L %d of the login guide."
-        )
-        % (ip, PORT, PORT, SOCKETIO_PORT),
+        % (ip, PORT),
     ]
 
 
@@ -319,8 +300,10 @@ def offline_files(version=""):
     """Les fragments d'URL des archives épinglées de la série `version`
     (la série par défaut quand elle est vide) que le cache doit avoir
     servies pour qu'une VM hors ligne s'installe : uv, nvm.sh, la roue de
-    frappe-bench, l'archive de yarn, et chaque dépendance yarn qu'il
-    télécharge par codeload.github.com. Le reste (Python d'uv, Node,
+    frappe-bench, l'archive de yarn, chaque dépendance yarn qu'il
+    télécharge par codeload.github.com, et la page PyPI de frappe-bench
+    que bench lit après chaque commande (lib_erpnext.BENCH_UPDATE_URL).
+    Le reste (Python d'uv, Node,
     Chromium, dépendances PyPI et npm) se résout par des index que seul un
     déploiement en ligne remplit, et que le journal des manques nomme après
     une coupure. Vide quand l'épinglage est illisible ou ne porte pas la
@@ -338,6 +321,7 @@ def offline_files(version=""):
         f"/frappe_bench-{pin['bench']}-",
         f"/yarn-{pin['yarn']}.tgz",
         *archives,
+        "/" + lib_erpnext.BENCH_UPDATE_URL.split("://", 1)[1].split("/", 1)[1],
     )
 
 
@@ -370,6 +354,7 @@ APP = ErpApp(
     action_refusal=action_refusal,
     web_hint=web_hint,
     web_note=web_note,
+    tunnel_extra_ports=(SOCKETIO_PORT,),
     versions=versions,
     access_modes=access.ALL_KEYS,
     prod_cmd=prod_cmd,

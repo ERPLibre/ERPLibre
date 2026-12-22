@@ -674,11 +674,130 @@ class LEssaiABlanc(unittest.TestCase):
                 "--dry-run", "--branche", "develop", "--cibles", "debian13-dev"
             )
         self.assertIn("port local 18800", sortie)
+        self.assertIn("port local 9000", sortie)
 
     def test_an_unknown_target_is_refused(self):
         code, sortie, _m = self._mener("--dry-run", "--cibles", "fedora44")
         self.assertEqual(1, code)
         self.assertIn("cibles inconnues", sortie)
+
+
+class LesDelais(unittest.TestCase):
+    def test_the_restart_wait_covers_the_slowest_stop_then_the_ping(self):
+        """run.py restart attend l'arrêt de chaque unité, au plus son
+        TimeoutStopSec, puis le ping : le délai de la relance les couvre
+        tous deux, pour qu'un ouvrier long qui finit son travail ne fasse
+        pas échouer la course."""
+        from script.erp_common import process
+        from script.erpnext import run, units
+
+        arrets = [units.WEB_STOP_SEC] + [a for _s, _q, a in units.WORKERS]
+        self.assertEqual(max(arrets), erpnext_long.ARRET_MAX)
+        self.assertGreaterEqual(
+            erpnext_long.VmEprouvee.DELAI_RELANCE,
+            max(arrets) + run.START_TRIES * (1 + process.HTTP_TIMEOUT),
+        )
+
+    def test_the_tunnel_delay_is_the_class_one(self):
+        """VmEprouvee.tunnel lit DELAI_TUNNEL sur la classe : une
+        sous-classe le change pour son tunnel."""
+        self.assertFalse(hasattr(erpnext_long, "DELAI_TUNNEL"))
+        self.assertEqual(
+            tryton_long.DELAI_TUNNEL, erpnext_long.VmEprouvee.DELAI_TUNNEL
+        )
+        source = Path(tryton_long.__file__).read_text(encoding="utf-8")
+        self.assertIn("port_ecoute(port, self.DELAI_TUNNEL)", source)
+
+
+class LesTaxesLues(unittest.TestCase):
+    def test_an_unexpected_answer_is_an_absent_template(self):
+        """controler_taxes juge « absent » une réponse d'une autre forme
+        au lieu de lever."""
+        for donnees in (
+            "texte",
+            ["texte"],
+            [None],
+            [{"name": 7}],
+            {"name": "x"},
+            [],
+            None,
+        ):
+            with self.subTest(donnees):
+                vm = erpnext_long.VmEprouvee.__new__(erpnext_long.VmEprouvee)
+                vues = {}
+                vm.noter = lambda n, ok, _d="", v=vues: v.setdefault(n, ok)
+                vm.lire = lambda _c, d=donnees: {"data": d}
+                vm.controler_taxes()
+                self.assertFalse(vues["demo-taxes"])
+
+    def test_taxes_of_another_shape_are_ignored(self):
+        vm = erpnext_long.VmEprouvee.__new__(erpnext_long.VmEprouvee)
+        vues = {}
+        vm.noter = lambda n, ok, _d="": vues.setdefault(n, ok)
+        reponses = iter(
+            [{"data": [{"name": "m"}]}, {"data": {"taxes": 5}}, {"data": []}]
+        )
+        vm.lire = lambda _c: next(reponses, {})
+        vm.controler_taxes()
+        self.assertFalse(vues["demo-taxes"])
+
+
+class LeSocketio(unittest.TestCase):
+    """controler_socketio joint socketio là où le bureau le joint."""
+
+    def _vm(self, prod):
+        vm = erpnext_long.VmEprouvee.__new__(erpnext_long.VmEprouvee)
+        vm.prod = prod
+        vm._sid = "jeton"
+        vm.noter = lambda nom, ok, detail="": vues.setdefault(nom, ok)
+        vues = {}
+        vm.vues = vues
+        page = (
+            tryton_long.Origine("10.99.0.7", 443, True)
+            if prod
+            else tryton_long.Origine("127.0.0.1", 18800, False)
+        )
+        vm.origine = lambda: page
+        return vm
+
+    def _mener(self, vm):
+        appels = []
+        espace = erpnext_long.site_instance()
+
+        def requete(origine, chemin, methode="GET", corps=None, entetes=None):
+            appels.append((origine, chemin, methode, dict(entetes or {})))
+            if "&sid=" not in chemin:
+                return 200, [], b'0{"sid":"s1"}'
+            if methode == "POST":
+                return 200, [], b"ok"
+            return 200, [], f"40/{espace},".encode()
+
+        with mock.patch.object(erpnext_long, "requete_brute", requete):
+            vm.controler_socketio()
+        return appels
+
+    def test_dev_goes_to_the_socketio_port_with_the_page_origin(self):
+        vm = self._vm(prod=False)
+        appels = self._mener(vm)
+        for origine, _chemin, _m, entetes in appels:
+            self.assertEqual(
+                tryton_long.Origine("127.0.0.1", 9000, False), origine
+            )
+            self.assertEqual("http://127.0.0.1:18800", entetes["Origin"])
+            self.assertEqual("sid=jeton", entetes["Cookie"])
+        self.assertEqual(
+            {"socketio-poignee": True, "socketio-espace": True}, vm.vues
+        )
+
+    def test_prod_goes_through_nginx_which_sets_the_origin(self):
+        vm = self._vm(prod=True)
+        appels = self._mener(vm)
+        for origine, _chemin, _m, entetes in appels:
+            self.assertEqual(
+                tryton_long.Origine("10.99.0.7", 443, True), origine
+            )
+            self.assertNotIn("Origin", entetes)
+        self.assertTrue(all(vm.vues.values()))
 
 
 class LeReadme(unittest.TestCase):

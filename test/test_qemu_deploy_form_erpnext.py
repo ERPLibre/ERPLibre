@@ -220,12 +220,15 @@ class TestLesEcrans(unittest.TestCase):
 
 @unittest.skipUnless(TEXTUAL, "Textual absent")
 class TestLHistorique(unittest.TestCase):
-    def test_undo_restores_the_ticked_option(self):
+    def _annuler_puis_refaire(self, nom):
+        """(commande cochée, après ctrl+z, après ctrl+y) du choix commun
+        sur l'écran `nom`, une case crm cochée puis annulée et refaite."""
+
         async def corps():
             from textual.widgets import SelectionList
 
-            ctx = CTX["qemu"]
-            app = fabrique("qemu")(ctx, run_app=False)
+            ctx = CTX[nom]
+            app = fabrique(nom)(ctx, run_app=False)
             rang = next(
                 i
                 for i, e in enumerate(ctx["catalog"]["amd64"])
@@ -240,20 +243,28 @@ class TestLHistorique(unittest.TestCase):
                 app._hist_settle()
                 await coche(app, pilote, "crm")
                 app._hist_settle()
-                avec = app._profile_cmd()
+                avec = (app._profile_cmd(), cases(app)[CASES[1]][1])
                 app.action_undo()
                 await pilote.pause()
                 await pilote.pause()
-                sans = app._profile_cmd()
+                sans = (app._profile_cmd(), cases(app)[CASES[1]][1])
                 app.action_redo()
                 await pilote.pause()
                 await pilote.pause()
-                return avec, sans, app._profile_cmd()
+                refait = (app._profile_cmd(), cases(app)[CASES[1]][1])
+                return avec, sans, refait
 
-        avec, sans, refait = asyncio.run(corps())
-        self.assertEqual(AVEC_CRM, avec)
-        self.assertEqual(CMD, sans)
-        self.assertEqual(AVEC_CRM, refait)
+        return asyncio.run(corps())
+
+    def test_undo_restores_the_ticked_option(self):
+        """ctrl+z décoche la case et rend la commande sans l'option,
+        ctrl+y la recoche et la lui rend, sur les deux écrans."""
+        for nom in FORMES:
+            with self.subTest(nom):
+                avec, sans, refait = self._annuler_puis_refaire(nom)
+                self.assertEqual((AVEC_CRM, True), avec)
+                self.assertEqual((CMD, False), sans)
+                self.assertEqual((AVEC_CRM, True), refait)
 
 
 if __name__ == "__main__":

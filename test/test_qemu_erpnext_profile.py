@@ -228,12 +228,39 @@ class TestLesOptions(unittest.TestCase):
             CMD, en.APP.install_cmd_for("16", {"crm": False, "inconnue": 1})
         )
 
-    def test_an_unknown_order_or_app_is_not_recognised(self):
-        for cmd in (
-            en.install_cmd("16", apps=("crm", "hrms")),
-            en.install_cmd("16", apps=("helpdesk",)),
-            CMD + " && true",
+    def test_install_cmd_puts_the_apps_in_their_declared_order(self):
+        """Une sélection donne toujours la même commande, quel que soit
+        l'ordre reçu : celle que parse_cmd et matches() reconnaissent."""
+        attendue = en.install_cmd("16", apps=("hrms", "crm", "payments"))
+        self.assertIn("--apps hrms,crm,payments ", attendue)
+        for ordre in (
+            ("payments", "crm", "hrms"),
+            ("crm", "hrms", "payments"),
+            ["payments", "hrms", "crm"],
         ):
+            with self.subTest(ordre):
+                cmd = en.install_cmd("16", apps=ordre)
+                self.assertEqual(attendue, cmd)
+                self.assertEqual(
+                    ("16", ("hrms", "crm", "payments")), en.APP.parse_cmd(cmd)
+                )
+                self.assertTrue(en.APP.matches(cmd))
+        prod = en.install_cmd("16", lib_erpnext.WEB_PROXY, ("crm", "hrms"))
+        self.assertIn("--apps hrms,crm ", prod)
+
+    def test_an_unknown_app_is_refused(self):
+        with self.assertRaises(ValueError):
+            en.install_cmd("16", apps=("helpdesk",))
+        with self.assertRaises(ValueError):
+            en.install_cmd("16", apps=("crm", "helpdesk"))
+
+    def test_a_command_written_out_of_order_is_not_recognised(self):
+        """La reconnaissance reste une égalité : une commande écrite à la
+        main, applications dans un autre ordre, désigne Odoo."""
+        a_la_main = en.install_cmd("16", apps=("hrms", "crm")).replace(
+            "--apps hrms,crm", "--apps crm,hrms"
+        )
+        for cmd in (a_la_main, CMD + " && true"):
             with self.subTest(cmd):
                 self.assertIsNone(en.APP.parse_cmd(cmd))
                 self.assertIs(erp.DEFAULT, erp.app_for_cmd(cmd))
@@ -419,6 +446,7 @@ class TestLeHorsLigne(unittest.TestCase):
             f"{pin['bench']}-py3-none-any.whl",
             f"https://registry.npmjs.org/yarn/-/yarn-{pin['yarn']}.tgz",
             *lib_erpnext.tarball_urls(pin),
+            lib_erpnext.BENCH_UPDATE_URL,
             # Le paquet que le pré-vol cherche toujours, hors de l'ERP.
             "http://m/pool/main/q/qemu/qemu-guest-agent_9_amd64.deb",
         ]
@@ -434,6 +462,15 @@ class TestLeHorsLigne(unittest.TestCase):
                 self.assertTrue(any(fragment in u for u in urls))
         self.assertEqual(en.offline_files(""), en.offline_files("16"))
         self.assertEqual((), en.offline_files("0"))
+
+    def test_the_bench_update_check_is_a_needed_file(self):
+        """bench lit sa page PyPI après chaque commande : le cache doit
+        l'avoir servie, et le pré-vol la nomme sinon."""
+        self.assertEqual(
+            "https://pypi.org/pypi/frappe-bench/json",
+            lib_erpnext.BENCH_UPDATE_URL,
+        )
+        self.assertIn("/pypi/frappe-bench/json", en.offline_files())
 
     def test_the_repositories_follow_the_options(self):
         pin = lib_erpnext.read_pin(str(RACINE))
@@ -509,7 +546,7 @@ class TestLeProfil(unittest.TestCase):
                 with (
                     contextlib.redirect_stdout(io.StringIO()) as sortie,
                     mock.patch(
-                        "builtins.input", lambda _p="": next(suite, "")
+                        "builtins.input", lambda _p="", s=suite: next(s, "")
                     ),
                 ):
                     label, cmd = self.todo._qemu_pick_install_profile(

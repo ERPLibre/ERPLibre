@@ -18,6 +18,8 @@ server {
 
     server_name DOMAIN;
 
+    # A location that sets its own add_header inherits none of these: the
+    # locations /assets and the html files below repeat them.
     add_header X-Frame-Options "SAMEORIGIN";
     add_header X-Content-Type-Options "nosniff";
 
@@ -48,7 +50,8 @@ server {
     # Headers of every request sent to gunicorn. frappe serves the site of
     # X-Frappe-Site-Name, builds its absolute URLs from Host and from
     # X-Forwarded-Proto, and takes the client address from the first entry
-    # of X-Forwarded-For, which is therefore replaced, never appended to.
+    # of X-Forwarded-For, which is therefore replaced, never appended to
+    # (behind a TLS proxy, by the last entry the proxy sent).
     # $http_host keeps the port of a tunnel.
     proxy_http_version 1.1;
     proxy_redirect off;
@@ -66,11 +69,15 @@ server {
     location /assets {
         try_files $uri =404;
         add_header Cache-Control "max-age=31536000";
+        add_header X-Frame-Options "SAMEORIGIN";
+        add_header X-Content-Type-Options "nosniff";
     }
 
     location /files/ {
         location ~* ^/files/.*\.(htm|html|svg|xml)$ {
             add_header Content-Disposition "attachment";
+            add_header X-Frame-Options "SAMEORIGIN";
+            add_header X-Content-Type-Options "nosniff";
             try_files /FRAPPE_SITE/public$uri @webserver;
         }
         try_files /FRAPPE_SITE/public$uri @webserver;

@@ -8,10 +8,9 @@ series is **v16**. Everything is pinned in
 the commit each one names, the tags of the optional apps (`hrms`, `crm`,
 `payments`), the `frappe-bench` release, the Python, Node and yarn versions,
 the MariaDB version Frappe tests the series on, the git repositories the
-install clones besides the apps, the archives yarn
-downloads from GitHub, and the `uv` and
-`nvm` tools with their sha256. Adding a series later is one more entry under
-`series`.
+install clones besides the apps, the archives yarn downloads from GitHub,
+and the `uv` and `nvm` tools with their sha256. Adding a series later is one
+more entry under `series`.
 
 ## Scripts
 
@@ -30,6 +29,7 @@ downloads from GitHub, and the `uv` and
 python3 script/erpnext/install_native.py --instance erpnext --yes
 python3 script/erpnext/run.py status
 ```
+
 
 The installer only needs the system's `python3`: it is a light bootstrap,
 without `make install_os` nor ERPLibre's virtualenv. Accepted systems are
@@ -61,7 +61,11 @@ stopped, and does nothing on a finished one):
    `erpnext_<instance>_admin` with every privilege, created or realigned on
    `secrets.env` (the SQL goes through `sudo mariadb`'s standard input).
    `root` is left untouched. A server older than the pin's `mariadb`
-   version gets a warning;
+   version gets a warning. On a finished install the step asks no `sudo`:
+   the file, readable by all, already matches, and the account connects with
+   its own password from `secrets.env` (through an options file, 0600, never
+   the command line) over the socket and over `127.0.0.1` and holds every
+   privilege;
 4. `uv`, checked by sha256, then Python 3.14 by `uv python install`;
 5. `nvm.sh` checked by sha256, Node 24 by `nvm install`, then yarn by
    `npm install -g`;
@@ -71,7 +75,10 @@ stopped, and does nothing on a finished one):
    against the pinned commit: a moved tag is refused;
 8. the five ports of the bench (web, socketio, file watcher, the two redis):
    `--port` shifts them together, `bench setup redis` and
-   `bench setup procfile` follow;
+   `bench setup procfile` follow. `webserver_host` is `127.0.0.1`: socketio
+   authenticates each connection by asking frappe over the loopback instead
+   of the address of the page, which the VM cannot reach behind a tunnel, a
+   self-signed certificate or an upstream TLS proxy;
 9. Chromium, which Frappe downloads to render PDFs, set up by
    `bench setup-chrome` then run once: a missing shared library is named
    here instead of failing at the first PDF;
@@ -80,13 +87,18 @@ stopped, and does nothing on a finished one):
     needs the bench's redis;
 11. the site `<instance>.localhost` on the database `erpnext_<instance>`,
     its apps, and `bench use` so that `127.0.0.1:<port>` serves it without a
-    `Host` header;
+    `Host` header; the choice is read back from `common_site_config.json`,
+    as `bench use` exits 0 on a site it does not find;
 12. demo data (`--no-demo` skips it): the setup wizard completed through its
     API (Canada, CAD, the language of `--lang`, the French Canadian chart of
     accounts, the fiscal year of the current calendar year), the accounts
     « TPS à payer » and « TVP/TVQ à payer » marked as tax accounts, and a
     default sales taxes template « TPS et TVQ (Québec) »: TPS 5 % and TVQ
-    9.975 % on the net total, each on its own account;
+    9.975 % on the net total, each on its own account. The wizard answers
+    « ok » without doing anything while another process holds its lock: it
+    is judged done only when Frappe says the setup is complete, and tried
+    again for up to 5 minutes before failing with a message that names the
+    lock;
 13. the server restarted when a step changed what it loaded, then
     `/api/method/ping` awaited.
 
@@ -120,7 +132,11 @@ standard input.
 `bench start`'s web server listens on every interface, on port 8000 by
 default, with Werkzeug's interactive debugger turned on: it is protected by
 a PIN, which the server writes to `bench.log`. socketio also listens on every
-interface, on 9000. Unlike Tryton's development server, bound to
+interface, on 9000; the desk of `bench start` joins it on port 9000 of the
+page's host name, so a tunnel must forward that port to the same local port,
+`ssh -L 8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000 <vm>`, and real-time
+updates then work at `http://127.0.0.1:8000`. At the VM's address they do not:
+socketio names the site after the page's host and refuses it. Unlike Tryton's development server, bound to
 `127.0.0.1`, a development instance therefore belongs on a private or NATed
 machine only.
 
@@ -130,6 +146,7 @@ machine only.
 python3 script/erpnext/install_native.py --instance erpnext --mode prod --web proxy --yes
 python3 script/erpnext/run.py status
 ```
+
 
 `--mode prod` installs the same instance for production, with the same
 checks, packages, MariaDB, pinned tags, site and demo data, and these
@@ -145,28 +162,39 @@ differences:
   `bench build --production --force` builds the assets once, in place
   (`--force` builds frappe's assets instead of downloading them from
   GitHub); they are rebuilt only when the apps or their tags change;
-- `webserver_host` is `127.0.0.1` in `common_site_config.json`: socketio
-  then reaches frappe over the loopback instead of the address of the page;
 - the site's scheduler is enabled (a new site has it off);
 - seven system units replace `bench start`, enabled at boot:
   `erplibre-erpnext-<instance>.service` (gunicorn, 2 `gthread` workers of 4
   threads, 120 s timeout, `--preload`, as frappe_docker runs it), `-socketio`
   (`node apps/frappe/socketio.js`, held to the loopback, see below),
-  `-worker-short` (`short,default` queues), `-worker-long` (`long,default,short`), `-schedule`, and the
-  bench's two redis, `-redis-cache` and `-redis-queue`, which run the
+  `-worker-short` (`short,default` queues), `-worker-long`
+  (`long,default,short`), `-schedule`, and the bench's two redis, `-redis-cache` and `-redis-queue`, which run the
   distribution's `redis-server` on the bench's own `config/redis_*.conf`
   (ports 13000 and 11000, bound to `127.0.0.1`) rather than the system
   redis, so that two benches never share a cache or a queue;
 - gunicorn serves `frappe-bench/config/erplibre_wsgi.py`, which fixes the
-  site: any `Host` (the VM's address, a tunnel, a domain) reaches it.
+  site: any `Host` (the VM's address, a tunnel, a domain) reaches it;
+- a stop is a warm shutdown, as under bench's supervisor: gunicorn and the
+  workers carry `KillMode=mixed`, so only their main process gets SIGTERM
+  and a worker finishes its running job (rq's work horse would die on its
+  own SIGTERM), within `TimeoutStopSec` (40 s for gunicorn, 360 s and
+  1560 s for the workers, bench's `stopwaitsecs`) before the rest of the
+  group gets SIGKILL.
 
 `--web proxy` (default) binds gunicorn to `127.0.0.1:8000`, behind nginx,
 which serves `/assets` and the site's public files straight from `sites/`,
 proxies `/socket.io` to socketio with the websocket upgrade, and sends
 everything else to gunicorn with `X-Frappe-Site-Name`, `Host`,
-`X-Forwarded-Proto` (from which frappe builds its absolute URLs) and
-`X-Forwarded-For` set to the client address, never appended to: frappe takes
-the first entry. Private files stay with gunicorn, which checks
+`X-Forwarded-Proto` (from which frappe builds its absolute URLs, and gunicorn,
+trusting it from `127.0.0.1`, marks the session cookie `Secure` over https)
+and `X-Forwarded-For` set to the client address, never appended to: frappe
+takes the first entry. In the `http` web access mode, behind a proxy that
+terminates TLS, nginx forwards the `X-Forwarded-Proto` the proxy sends and,
+as `X-Forwarded-For`, the last entry of the one it sends, the client address
+the proxy saw. `/assets` and the html files, which set their own headers,
+repeat the security headers of the server (`X-Frame-Options`,
+`X-Content-Type-Options`, and `Strict-Transport-Security` over https), which
+nginx does not inherit there. Private files stay with gunicorn, which checks
 permissions, and the site's private and log directories are 0700. The site
 comes from `script/nginx/deploy_nginx_and_certbot.py --erp erpnext
 --sites_path <bench>/sites --frappe_site <site>`. `--web direct` binds
@@ -179,17 +207,27 @@ given a port and no address). In both web modes its unit carries
 `IPAddressDeny=any` and `IPAddressAllow=localhost`: systemd drops every
 packet to or from an address outside `127.0.0.0/8` and `::1`, so port 9000
 only answers on the loopback, where nginx reaches it, and socketio still
-reaches its redis and gunicorn there. The filter relies on the cgroup v2 eBPF support of the
-Debian 13 and Ubuntu 24.04 kernels; where it is missing, systemd ignores it
-and the port stays open.
+reaches its redis and gunicorn there. The filter relies on the cgroup v2
+eBPF support of the Debian 13 and Ubuntu 24.04 kernels; where it is missing,
+systemd ignores it and the port stays open.
 
 `host_name` stays unset in `site_config.json`. frappe then builds a link
 from the request (`Host` and `X-Forwarded-Proto`), and a link built outside
 any request (an email or a notification sent by a worker, a scheduled job)
 from the site name, `http://<instance>.localhost`. The installer knows no
-public name; with letsencrypt, set it, as the instance account, with
-`bench --site <site> set-config host_name https://<domain>`, then restart
-the services.
+public name; with letsencrypt, set it as the instance account, which has no
+shell, with the full path of `bench` (sudo's `secure_path` does not hold it),
+from the bench directory, then restart the services:
+
+```bash
+cd /opt/erplibre-erpnext/<instance>/frappe-bench
+sudo -u erpnext_<instance> env HOME=/var/lib/erplibre-erpnext/<instance> \
+  /opt/erplibre-erpnext/.tools/bench-<bench>/bin/bench \
+  --site <instance>.localhost set-config host_name https://<domain>
+cd /opt/erplibre && python3 script/erpnext/run.py restart --instance <instance>
+```
+
+`<bench>` is the `bench` version of the pin.
 
 `run.py` drives the seven units together through `sudo systemctl`; `status`
 reads each one, and `logs` reads gunicorn's journal.
@@ -207,21 +245,18 @@ of frappe, all on GitHub), and those an optional app lists under its own
 `git_dependencies`, mirrored only when the app is chosen: building crm's
 frontend clones `frappe/whatsapp`, at the tag `WHATSAPP_TAG` names in
 `crm/frontend/whatsapp-ui.js` (`v1.9.0` for crm `v16.10.0`). A yarn
-dependency written
-`github:<org>/<name>#<commit>` is not a git clone: yarn downloads it as an
-archive from `codeload.github.com`, and the cache keeps it like any other
-download. `tarball_dependencies` lists them (frappe-ui, which frappe's island
-toolchain and the islands of hrms ask for). The installer makes uv (`UV_SYSTEM_CERTS`), Node
+dependency written `github:<org>/<name>#<commit>` is not a git clone: yarn
+downloads it as an archive from `codeload.github.com`, and the cache keeps
+it like any other download. `tarball_dependencies` lists them (frappe-ui,
+which frappe's island toolchain and the islands of hrms ask for, at the same
+commit). The installer makes uv (`UV_SYSTEM_CERTS`), Node
 (`NODE_EXTRA_CA_CERTS`) and Python's `requests` (`REQUESTS_CA_BUNDLE`) trust
 the system certificate store, where a deployment puts the cache's authority;
 npm's audit, which no cache can replay, is turned off.
 
-```bash
-python3 script/erpnext/install_native.py --instance erpnext --yes
-python3 script/erpnext/run.py status
-```
-
-```bash
-python3 script/erpnext/install_native.py --instance erpnext --mode prod --web proxy --yes
-python3 script/erpnext/run.py status
-```
+After every command, `frappe-bench` asks
+`https://pypi.org/pypi/frappe-bench/json` whether a newer release exists.
+Only a `dev` build of bench or `FRAPPE_DOCKER_BUILD` skip it, and the latter
+also changes how assets are built, so the request stays: an online install
+fills the cache with it, which serves it again offline, and the offline
+pre-flight names it among the files the cache must hold.

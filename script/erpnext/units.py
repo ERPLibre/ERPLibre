@@ -38,6 +38,12 @@ from script.erp_common import prod as common_prod
 # tiennent dans la RAM minimale de la VM ; le délai, le délai d'arrêt et le
 # recyclage des processus de frappe-bench (http_timeout 120,
 # --graceful-timeout 30, gunicorn_max_requests 5000, gigue de 10 %).
+#
+# Le cookie de session porte Secure quand la requête est en https pour
+# frappe (CookieManager.set_cookie : request.scheme). gunicorn (le fork de
+# frappe) en croit le X-Forwarded-Proto de nginx parce qu'il vient de
+# 127.0.0.1, l'une des forwarded_allow_ips par défaut (« 127.0.0.1,::1 ») :
+# la commande ne la change pas, l'unité ne pose pas FORWARDED_ALLOW_IPS.
 GUNICORN_WORKERS = 2
 GUNICORN_THREADS = 4
 GUNICORN_TIMEOUT = 120
@@ -55,10 +61,29 @@ WSGI_MODULE = "erplibre_wsgi"
 # (suffixe de l'unité, files consommées, secondes laissées à un travail en
 # cours à l'arrêt) des ouvriers rq, d'après les programmes short-worker et
 # long-worker de frappe-bench (stopwaitsecs 360 et 1560).
+#
+# L'arrêt d'un ouvrier est un arrêt à chaud : rq (2.6.1, que frappe épingle)
+# fait exécuter chaque travail par un processus fils, le « work horse », qui
+# garde le SIGTERM par défaut (Worker.setup_work_horse_signals) et meurt
+# donc au premier qu'il reçoit ; le processus principal, lui, reçoit son
+# premier SIGTERM comme une demande d'arrêt qui attend la fin du travail en
+# cours (Worker.request_stop), et seulement le second comme un arrêt à
+# froid. Le KillMode=control-group par défaut de systemd enverrait SIGTERM
+# aux deux et tuerait le travail. STOP_MODE le réserve au processus
+# principal et n'envoie SIGKILL au reste du groupe qu'à l'échéance de
+# TimeoutStopSec : la sémantique du supervisor de frappe-bench, sans
+# stopasgroup et avec killasgroup=true.
 WORKERS = (
     ("worker-short", "short,default", 360),
     ("worker-long", "long,default,short", 1560),
 )
+
+# Mode d'arrêt des unités de gunicorn et des ouvriers (voir WORKERS) :
+# SIGTERM au seul processus principal, SIGKILL au groupe après
+# TimeoutStopSec. Le maître de gunicorn arrête alors ses processus dans son
+# délai d'arrêt (--graceful-timeout), comme sous le supervisor de
+# frappe-bench.
+STOP_MODE = "KillMode=mixed"
 
 # Lignes de l'unité socketio qui la tiennent sur la boucle locale :
 # socketio.js de frappe écoute sur toutes les interfaces (server.listen du
@@ -172,8 +197,9 @@ def render_prod_units(instance, user, bench, node, path, home, host, port):
     WSGI_MODULE depuis config/ ; socketio n'échange que sur la boucle
     locale (SOCKETIO_LOOPBACK), quel que soit `host` ; les ouvriers et le
     planificateur passent par frappe.utils.bench_helper depuis sites/,
-    comme « bench worker » et « bench schedule ». Lève ValueError pour un
-    chemin à espace.
+    comme « bench worker » et « bench schedule ». gunicorn et les ouvriers
+    s'arrêtent à chaud (STOP_MODE), dans leur TimeoutStopSec. Lève
+    ValueError pour un chemin à espace.
     """
     common_prod.no_space(bench, node, path, home)
     sites = f"{bench}/sites"
@@ -217,7 +243,7 @@ def render_prod_units(instance, user, bench, node, path, home, host, port):
             "ERPNext web server (gunicorn)",
             sites,
             gunicorn,
-            (f"TimeoutStopSec={WEB_STOP_SEC}",),
+            (STOP_MODE, f"TimeoutStopSec={WEB_STOP_SEC}"),
         ),
         socketio: frappe_unit(
             "ERPNext realtime server (socketio)",
@@ -231,7 +257,7 @@ def render_prod_units(instance, user, bench, node, path, home, host, port):
             f"ERPNext background worker ({queues})",
             sites,
             f"{helper} worker --queue {queues}",
-            (f"TimeoutStopSec={stop}",),
+            (STOP_MODE, f"TimeoutStopSec={stop}"),
         )
     texts[schedule] = frappe_unit(
         "ERPNext scheduler", sites, f"{helper} schedule"

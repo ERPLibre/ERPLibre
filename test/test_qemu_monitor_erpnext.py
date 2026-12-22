@@ -55,24 +55,103 @@ class TestLaPageWeb(unittest.TestCase):
         self.assertIn("ExitOnForwardFailure=yes", argv)
         self.assertEqual(f"http://127.0.0.1:{en.TUNNEL_PORT}/", url)
 
-    def test_the_note_says_the_tunnel_has_no_real_time(self):
+    def test_the_dev_tunnel_also_carries_socketio_on_the_same_port(self):
+        """Le client de « bench start » joint socketio au port 9000 du nom
+        d'hôte de la page : le tunnel le mène de 9000 à 9000."""
+        argv, _url = mon.web_target(ERPNEXT)
+        renvois = [argv[i + 1] for i, a in enumerate(argv) if a == "-L"]
+        self.assertEqual(
+            [
+                f"{en.TUNNEL_PORT}:127.0.0.1:{en.PORT}",
+                f"{en.SOCKETIO_PORT}:127.0.0.1:{en.SOCKETIO_PORT}",
+            ],
+            renvois,
+        )
+        for renvoi in renvois:
+            with self.subTest(renvoi):
+                self.assertRegex(renvoi, r"^\d+:127\.0\.0\.1:\d+$")
+        self.assertEqual(
+            (en.TUNNEL_PORT, en.SOCKETIO_PORT), en.APP.tunnel_ports()
+        )
+
+    def test_a_prod_tunnel_carries_only_the_page(self):
+        prod = dict(ERPNEXT, prod=True)
+        argv = mon.guest_tunnel_argv(prod)
+        self.assertEqual(1, argv.count("-L"))
+        self.assertEqual((en.TUNNEL_PORT,), en.APP.tunnel_ports(prod=True))
+
+    def test_tryton_and_odoo_tunnels_are_unchanged(self):
+        tryton = dict(ERPNEXT, app="tryton")
+        argv = mon.guest_tunnel_argv(tryton)
+        self.assertEqual(1, argv.count("-L"))
+        self.assertEqual(argv, mon.guest_tunnel_argv(tryton, extra=False))
+        self.assertEqual("18000:127.0.0.1:8000", argv[argv.index("-L") + 1])
+        argv, url = mon.web_target(ODOO)
+        self.assertIsNone(argv)
+        self.assertEqual("http://192.0.2.8:8069", url)
+
+    def test_the_note_says_the_tunnel_carries_real_time(self):
         lignes = mon.web_note_lines(ERPNEXT)
         self.assertEqual(
             [
                 t(
-                    "Through this tunnel the ERPNext desk has no real-time"
-                    " updates: socketio listens on port %d of the VM."
+                    "This tunnel also carries socketio (local port %d):"
+                    " real-time updates work in a browser that runs"
+                    " JavaScript."
                 )
                 % en.SOCKETIO_PORT,
                 t(
-                    "With them: http://%s:%d on a private network, or the"
-                    " tunnel ssh -L %d -L %d of the login guide."
+                    "At http://%s:%d the desk has no real-time updates:"
+                    " socketio refuses a site reached by the VM address."
                 )
-                % ("192.0.2.9", en.PORT, en.PORT, en.SOCKETIO_PORT),
+                % ("192.0.2.9", en.PORT),
             ],
             lignes,
         )
         self.assertEqual(9000, en.SOCKETIO_PORT)
+
+    def test_a_taken_socketio_port_falls_back_to_the_page_alone(self):
+        ecrit, essais = [], []
+
+        def tunnel(argv):
+            essais.append(argv)
+            if argv.count("-L") > 1:
+                return None, "port pris"
+            return None, ""
+
+        with mock.patch("builtins.print", lambda *a, **_k: ecrit.append(a)):
+            rc, erreur = mon.browse_web(
+                ERPNEXT, "w3m", system=lambda _cmd: 0, tunnel=tunnel
+            )
+        self.assertEqual((0, ""), (rc, erreur))
+        self.assertEqual([2, 1], [a.count("-L") for a in essais])
+        lignes = [a[0] for a in ecrit]
+        self.assertIn(
+            "   "
+            + t(
+                "Local port %d is taken: this tunnel does not carry"
+                " socketio, the desk has no real-time updates."
+            )
+            % en.SOCKETIO_PORT,
+            lignes,
+        )
+
+    def test_a_tryton_tunnel_failure_is_not_retried(self):
+        essais = []
+
+        def tunnel(argv):
+            essais.append(argv)
+            return None, "port pris"
+
+        with mock.patch("builtins.print"):
+            rc, erreur = mon.browse_web(
+                dict(ERPNEXT, app="tryton"),
+                "w3m",
+                system=lambda _cmd: 0,
+                tunnel=tunnel,
+            )
+        self.assertEqual((None, "port pris"), (rc, erreur))
+        self.assertEqual(1, len(essais))
 
     def test_no_note_for_odoo_nor_tryton(self):
         self.assertEqual([], mon.web_note_lines(ODOO))
@@ -367,9 +446,15 @@ class TestLeSuivi(AsyncCase):
                 self.app._selected = "vm-t"
                 self.app.action_web()
         navigateur.assert_not_called()
-        (argv,) = tunnels
-        self.assertIn(f"{en.TUNNEL_PORT}:127.0.0.1:{en.PORT}", argv)
-        self.assertIn("erplibre@192.0.2.9", argv)
+        # Le tunnel complet refusé, la page seule est essayée.
+        complet, seul = tunnels
+        for argv in tunnels:
+            self.assertIn(f"{en.TUNNEL_PORT}:127.0.0.1:{en.PORT}", argv)
+            self.assertIn("erplibre@192.0.2.9", argv)
+        self.assertIn(
+            f"{en.SOCKETIO_PORT}:127.0.0.1:{en.SOCKETIO_PORT}", complet
+        )
+        self.assertEqual(1, seul.count("-L"))
 
 
 if __name__ == "__main__":

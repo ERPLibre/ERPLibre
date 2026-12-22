@@ -201,6 +201,25 @@ FORWARDED_PROTO_MAP = (
 )
 
 
+# Ligne des gabarits d'ERPNext : frappe prend l'adresse du client dans la
+# PREMIÈRE entrée de X-Forwarded-For (frappe.auth.HTTPRequest), que nginx,
+# en bordure, remplace donc par $remote_addr.
+FORWARDED_FOR_REMOTE = "proxy_set_header X-Forwarded-For $remote_addr;"
+
+# Variable du site --behind_tls_proxy d'un gabarit qui porte
+# FORWARDED_FOR_REMOTE : la DERNIÈRE entrée du X-Forwarded-For reçu,
+# l'adresse que le proxy TLS a vue et ajoutée, $remote_addr quand la
+# requête n'en porte pas. Les entrées qui la précèdent viennent du client
+# et ne sont pas transmises. La forme suppose, comme tout ce mode, que le
+# port 80 ne se joint que par ce proxy.
+FORWARDED_FOR_MAP = (
+    "map $http_x_forwarded_for $erplibre_forwarded_for {\n"
+    "    default $remote_addr;\n"
+    '    "~(?<erplibre_last_for>[^, ]+) *$" $erplibre_last_for;\n'
+    "}\n\n"
+)
+
+
 def link_site(site_path, link_path):
     """Pose le lien `link_path` vers le site `site_path`.
 
@@ -233,9 +252,18 @@ def adapt_template(
     (FORWARDED_PROTO_MAP) au lieu de l'écraser par $scheme, qui vaut http
     derrière un proxy TLS, et passe $http_host en X-Forwarded-Host : $host
     perd le port, et Odoo redirigerait vers le port 80 un navigateur venu
-    par un tunnel. `redirect_any_host` fait rediriger vers https tout nom
+    par un tunnel. Dans un gabarit qui porte FORWARDED_FOR_REMOTE, il
+    transmet aussi l'adresse du client que le proxy a vue
+    (FORWARDED_FOR_MAP) au lieu de celle du proxy ; un gabarit qui ajoute
+    déjà $remote_addr à l'en-tête reçu ($proxy_add_x_forwarded_for) est
+    laissé tel quel. `redirect_any_host` fait rediriger vers https tout nom
     reçu sur le port 80 du gabarit ssl, qui ne redirige sinon que le
     domaine et répond 404 à l'adresse de la machine."""
+    if behind_tls_proxy and FORWARDED_FOR_REMOTE in content:
+        content = FORWARDED_FOR_MAP + content.replace(
+            FORWARDED_FOR_REMOTE,
+            "proxy_set_header X-Forwarded-For $erplibre_forwarded_for;",
+        )
     if behind_tls_proxy:
         content = FORWARDED_PROTO_MAP + content.replace(
             "proxy_set_header X-Forwarded-Proto $scheme;",
@@ -291,11 +319,13 @@ def main():
             config.nginx_conf or f"/etc/nginx/sites-available/{main_domain}"
         )
         site_enabled_path = enabled_link(site_available_path)
-        print(f"Create file {site_available_path}")
 
         with open(template_name, "r") as template:
             content = template.read()
+        # Les options du gabarit se valident avant d'annoncer le fichier :
+        # une valeur refusée ne laisse pas croire qu'il a été écrit.
         erp_marks = erp_values(content, config.sites_path, config.frappe_site)
+        print(f"Create file {site_available_path}")
         cmd_lst_domain = " ".join(lst_domain)
         if config.force_ssl_dir:
             content = content.replace(

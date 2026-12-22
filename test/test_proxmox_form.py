@@ -290,6 +290,46 @@ class TestLeDisquePromis(unittest.TestCase):
     def test_nothing_to_install_means_no_margin(self):
         self.assertEqual(self._taille(None), "20G")
 
+    def test_erpnext_adds_its_own_disk_to_the_margin(self):
+        """Le profil ERPNext ajoute son extra_disk_gb à la marge d'ERPLibre,
+        comme la voie libvirt ; Tryton, qui n'en déclare pas, garde la
+        seule marge d'ERPLibre."""
+        import sys
+
+        sys.argv = ["todo.py"]
+        from script.todo import qemu_erp as erp
+        from script.todo.qemu_erp import erpnext as en
+        from script.todo.qemu_erp import tryton as tq
+        from script.todo.todo import TODO
+
+        marge = TODO.ERPLIBRE_EXTRA_DISK_GB
+        cmd = en.install_cmd("16")
+        self.assertEqual(en.EXTRA_DISK_GB, erp.extra_disk_gb(cmd))
+        attendu = f"{20 + marge + en.EXTRA_DISK_GB}G"
+        self.assertEqual(
+            attendu, self._taille({"branch": "develop", "cmd": cmd})
+        )
+        # La commande de la rangée l'emporte sur celle du bloc.
+        self.assertEqual(
+            attendu,
+            self._taille(
+                {"branch": "develop", "cmd": "make install_odoo_18"}, cmd
+            ),
+        )
+        # La spec porte la commande de la version, « prod » à part : la
+        # commande de production ne se compose qu'à l'installation.
+        prod = {"branch": "develop", "cmd": cmd, "prod": True}
+        self.assertEqual(attendu, self._taille(dict(prod, access="http")))
+        avec = en.install_cmd("16", apps=("hrms", "crm"))
+        self.assertEqual(
+            attendu, self._taille({"branch": "develop", "cmd": avec})
+        )
+        tryton = tq.install_cmd(tq.APP.default_version())
+        self.assertEqual(
+            f"{20 + marge}G",
+            self._taille({"branch": "develop", "cmd": tryton}),
+        )
+
     def test_a_hypervisor_profile_gets_no_margin(self):
         # Elle est réservée au dépôt ERPLibre, qu'un Proxmox ne clonera pas.
         self.assertEqual(

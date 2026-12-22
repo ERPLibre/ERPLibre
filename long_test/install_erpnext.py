@@ -20,11 +20,12 @@ La spec a la forme que la CLI et le formulaire produisent (install :
 branch, prod, access, cmd, app, version, options, monitor) ; les cases des
 applications optionnelles y passent par la commande du descripteur
 (install_cmd_for), comme le formulaire les y met. La mémoire de chaque VM
-est le min_ram_mb du descripteur : raise_app_ram n'a rien à relever. Le
-reste du chemin est celui d'install_tryton.py, dont ce test reprend la
-spec, la ligne de création, la commande d'installation, l'entrée du suivi
-et la machinerie de VM (VmEprouvee) : seul ce qui touche ERPNext est
-redéfini ici.
+est le min_ram_mb du descripteur : raise_app_ram n'a rien à relever. La
+spec, la ligne de création, la commande d'installation, le refus des
+systèmes, les prérequis, le défaire et la course viennent de
+lib_erp_vm.py, partagé avec install_tryton.py, dont ce test reprend
+l'entrée du suivi et la machinerie de VM (VmEprouvee, Course) : seul ce
+qui touche ERPNext est redéfini ici.
 
 CE QUI EST ÉPROUVÉ : LE CODE DE L'HÔTE, SUR UN CLONE PUBLIÉ
 
@@ -45,16 +46,18 @@ affiché. Sous cette session, l'API REST lit les réglages du système
 exercice qui couvre la date du jour, le modèle de taxes de vente de
 demo_data (TPS 5 % et TVQ 9,975 %, chacune sur son compte de taxe et sur
 deux comptes distincts) et les applications installées sur le site :
-frappe, erpnext et exactement celles que la cible coche.
+frappe, erpnext et exactement celles que la cible coche. socketio, là où
+le bureau le joint, accepte la poignée de main Engine.IO puis la connexion
+à l'espace du site sous la session d'Administrator : par le port
+SOCKETIO_PORT que le tunnel mène en développement, par /socket.io de nginx
+en production.
 
 En développement, l'unité systemd --user est activée et active, linger est
 posé. En production, les sept unités du système sont activées et actives ;
 http://<adresse>/ redirige en 301 vers https://<adresse>/, ni gunicorn ni
 socketio ne répondent sur l'adresse de la VM, le certificat servi porte le
 nom d'hôte en CN et le nom et l'adresse en subjectAltName, sa clé est
-0600 et à root ; /socket.io, par nginx, accepte la poignée de main
-Engine.IO puis la connexion à l'espace du site sous la session
-d'Administrator.
+0600 et à root.
 
 La relance du suivi (restart_cmd_for) doit laisser le site répondre, et
 remplacer le processus principal de chaque unité. Le redémarrage de
@@ -74,41 +77,28 @@ nomme, par UUID.
   ./long_test/install_erpnext.py --detruire          # défaire la course
 """
 
-import argparse
-import contextlib
 import datetime
 import http.client
-import io
 import json
 import os
 import re
 import shlex
-import shutil
 import socket
 import ssl
 import sys
-import time
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
 sys.path.insert(0, os.path.join(RACINE, "long_test"))
 
-from descente import (  # noqa: E402
-    Famille,
-    autre_descente,
-    capacite_hote,
-    cle_publique,
-    detruire,
-    detruire_etage1,
-    dire,
-    retirer_alias,
-)
+import lib_erp_vm  # noqa: E402
+from descente import autre_descente, cle_publique, dire  # noqa: E402
 from install_tryton import Course as CourseTryton  # noqa: E402
+from install_tryton import Origine  # noqa: E402
 from install_tryton import VmEprouvee as VmTryton  # noqa: E402
-from install_tryton import (  # noqa: E402
+from lib_erp_vm import (  # noqa: E402,F401 - repris par les tests
     argv_creation,
     commande_installation,
     port_libre,
@@ -116,13 +106,13 @@ from install_tryton import (  # noqa: E402
 from qemu_web_access import (  # noqa: E402
     _ajouter,
     _git,
-    branche_par_defaut,
-    rafraichir_sudo,
     todo_menu,
     utilisateur_vm,
 )
 
-from script.erpnext import demo_data, lib_erpnext  # noqa: E402
+from script.erp_common import process  # noqa: E402
+from script.erpnext import demo_data, lib_erpnext, units  # noqa: E402
+from script.erpnext import run as erpnext_run  # noqa: E402
 from script.todo.qemu_erp import erpnext as profil  # noqa: E402
 
 OUTIL = "install_erpnext"
@@ -184,6 +174,9 @@ DISQUE = "20G"
 DISQUE_ECRIT_GO = profil.EXTRA_DISK_GB
 MARGE_RAM_MO = 1024
 MARGE_DISQUE_GO = 8
+GABARIT = lib_erp_vm.Gabarit(
+    VCPUS, MEMOIRE_MO, DISQUE, DISQUE_ECRIT_GO, MARGE_RAM_MO, MARGE_DISQUE_GO
+)
 
 # L'installation clone frappe, erpnext et les applications, installe leurs
 # dépendances Python et JavaScript et construit leurs ressources ; le délai
@@ -191,10 +184,18 @@ MARGE_DISQUE_GO = 8
 # avance.
 DELAI_INSTALL = 7200
 DELAI_ERPNEXT = 900
-# run.py restart relance les sept unités de production, dont deux ouvriers
-# qui finissent leur travail en cours, puis attend le ping.
-DELAI_RELANCE = 900
-DELAI_TUNNEL = 30
+# run.py restart relance les sept unités de production d'un seul
+# systemctl, qui attend que chacune s'arrête : un ouvrier finit son travail
+# en cours, au plus le TimeoutStopSec de son unité (units.WORKERS). Le ping
+# suit, run.START_TRIES fois au plus, chaque essai attendant une seconde
+# puis au plus process.HTTP_TIMEOUT secondes de réponse. Une minute couvre
+# le démarrage des unités.
+ARRET_MAX = max(
+    [units.WEB_STOP_SEC] + [arret for _s, _q, arret in units.WORKERS]
+)
+DELAI_RELANCE = (
+    ARRET_MAX + erpnext_run.START_TRIES * (1 + process.HTTP_TIMEOUT) + 60
+)
 # Connexion TCP de l'hôte à un port de la VM qui ne doit pas répondre :
 # un paquet écarté par un filtre IP ne rend aucun refus, seul le délai.
 DELAI_TCP = 10
@@ -288,71 +289,22 @@ def bloc_installation(branche, mode=MODE_DEV, options=()):
 
 def spec_de(vms_def, install, cle_pub=""):
     """La spec d'un déploiement des VM `vms_def` [(nom, distro, version,
-    arch)] à MEMOIRE_MO, à la forme de _qemu_collect_options_cli : aucune
-    VM existante, pas de bureau, compte par défaut, suivi décoché."""
-    todo_cls = type(todo_menu())
-    vms = [
-        todo_cls._qemu_make_vm(
-            distro, version, arch, MEMOIRE_MO, DISQUE, VCPUS, nom
-        )
-        for nom, distro, version, arch in vms_def
-    ]
-    return {
-        "res_label": "",
-        "vms": vms,
-        "existing": [],
-        "ssh_key": cle_pub,
-        "timezone": None,
-        "locale": None,
-        "desktop": "",
-        "vm_tools": (),
-        "python_provider": "",
-        "app_store": "deb",
-        "install": install,
-        "monitor": False,
-        "gpu3d": False,
-        "usb_hostdev": [],
-        "spice_usbredir": False,
-        "cache_bypass": False,
-        "ai_agent": "",
-        "git_name": "",
-        "git_email": "",
-        "add_ssh_config": True,
-        "parallelism": len(vms) or 1,
-        "user": utilisateur_vm(),
-        "login_default": True,
-        "keep_login_in_vm": False,
-    }
+    arch)] au GABARIT (lib_erp_vm.spec_de)."""
+    return lib_erp_vm.spec_de(GABARIT, vms_def, install, cle_pub)
 
 
 # ── Règles pures, éprouvées par test/test_longtest_install_erpnext.py ────
 
 
 def nom_vm(cle, horodatage):
-    """Le domaine libvirt d'une cible : la base, la cible, l'horodatage de
-    la course. Réduit à [a-z0-9-] : il sert aussi de nom d'hôte et d'alias
-    ssh."""
-    brut = f"{NOM_BASE}-{cle}-{horodatage}".lower()
-    return re.sub(r"[^a-z0-9-]+", "-", brut)
+    """Le domaine libvirt d'une cible de ce test (lib_erp_vm.nom_vm)."""
+    return lib_erp_vm.nom_vm(NOM_BASE, cle, horodatage)
 
 
 def disposition(coeurs, ram_mo, disque_go, n):
-    """« parallele », « sequentiel » ou "" pour `n` VM sur un hôte de
-    `coeurs`, `ram_mo` disponibles et `disque_go` libres : en parallèle
-    quand les `n` VM tiennent ensemble en RAM, en disque et en cœurs, en
-    série quand une seule tient, "" quand aucune."""
-    if ram_mo < MEMOIRE_MO + MARGE_RAM_MO or disque_go < (
-        DISQUE_ECRIT_GO + MARGE_DISQUE_GO
-    ):
-        return ""
-    if (
-        n > 1
-        and ram_mo >= n * MEMOIRE_MO + MARGE_RAM_MO
-        and disque_go >= n * DISQUE_ECRIT_GO + MARGE_DISQUE_GO
-        and coeurs >= n * VCPUS
-    ):
-        return "parallele"
-    return "sequentiel"
+    """« parallele », « sequentiel » ou "" pour `n` VM du GABARIT
+    (lib_erp_vm.disposition)."""
+    return lib_erp_vm.disposition(GABARIT, coeurs, ram_mo, disque_go, n)
 
 
 def json_de(corps):
@@ -601,57 +553,17 @@ def requete_brute(origine, chemin, methode="GET", corps=None, entetes=None):
 
 
 def refus_systemes(journal, branche="develop"):
-    """{« refus-<distro>-<version>-<arch> »: bool} : chaque système
-    qu'ERPNext refuse l'est avant toute création, avec la raison du
-    descripteur ; chaque système reçu ne l'est pas.
-
-    Un système refusé passe deux épreuves : install_refusals nomme la
-    raison de distro_refusal, et _qemu_run_spec rend None sans atteindre la
-    clé ssh, première étape qui mène à une création. Une garde remplace
-    cette étape et rend False : même un refus manqué ne crée rien. Un
-    système reçu n'est jugé que par install_refusals et n'est jamais
-    lancé."""
-    erp = _erp()
-    app = _app()
-    resultats = {}
-    for distro, version, arch, refuse in SYSTEMES:
-        cle = f"refus-{distro}-{version}-{arch}"
-        nom = nom_vm(cle, "essai")
-        spec = spec_de(
+    """{« refus-<distro>-<version>-<arch> »: bool} des SYSTEMES, chacun
+    jugé sur la spec de ce test (lib_erp_vm.refus_systemes)."""
+    return lib_erp_vm.refus_systemes(
+        journal,
+        SYSTEMES,
+        _app(),
+        lambda nom, distro, version, arch: spec_de(
             [(nom, distro, version, arch)], bloc_installation(branche)
-        )
-        refus = erp.install_refusals(spec)
-        raison = app.distro_refusal(distro, version, arch)
-        if not refuse:
-            ok = refus == [] and not raison
-            dire(
-                f"    {'✓' if ok else '✗'} {distro} {version} {arch} : "
-                + ("reçu" if ok else f"refusé à tort : {refus}"),
-                journal,
-            )
-            resultats[cle] = ok
-            continue
-        todo = todo_menu()
-        atteinte = []
-
-        def garde(_spec, atteinte=atteinte):
-            atteinte.append(True)
-            return False
-
-        todo._qemu_ensure_spec_ssh_key = garde
-        with contextlib.redirect_stdout(io.StringIO()):
-            rendu = todo._qemu_run_spec(spec)
-        nomme = bool(raison) and any(raison in ligne for ligne in refus)
-        ok = nomme and rendu is None and not atteinte
-        detail = "; ".join(refus) or "aucun refus"
-        dire(
-            f"    {'✓' if ok else '✗'} {distro} {version} {arch} : {detail}",
-            journal,
-        )
-        if atteinte:
-            dire("      ✗ _qemu_run_spec a passé le refus", journal)
-        resultats[cle] = ok
-    return resultats
+        ),
+        lambda cle: nom_vm(cle, "essai"),
+    )
 
 
 # ── La course ─────────────────────────────────────────────────────────────
@@ -667,13 +579,8 @@ class Course(CourseTryton):
 
 
 def chemins_de_course():
-    """(journal, dossier) de la course : le dossier porte le nom du
-    journal sans extension et reçoit un « .log » par VM."""
-    base = os.path.expanduser(
-        f"~/.erplibre/longtest/{NOM_BASE}-{time.strftime('%Y%m%d-%H%M%S')}"
-    )
-    os.makedirs(os.path.dirname(base), exist_ok=True)
-    return base + ".log", base
+    """(journal, dossier) de la course (lib_erp_vm.chemins_de_course)."""
+    return lib_erp_vm.chemins_de_course(NOM_BASE)
 
 
 class VmEprouvee(VmTryton):
@@ -893,9 +800,16 @@ class VmEprouvee(VmTryton):
                 filtres=(("title", "=", demo_data.TEMPLATE_TITLE),),
             )
         ).get("data")
-        nom = (modeles[0] or {}).get("name") if modeles else ""
+        # Chaque niveau de la réponse est vérifié avant d'être indexé : une
+        # réponse d'une autre forme rend un modèle absent, pas une
+        # exception qui arrêterait les contrôles de la VM.
+        premier = modeles[0] if isinstance(modeles, list) and modeles else {}
+        nom = premier.get("name") if isinstance(premier, dict) else ""
+        nom = nom if isinstance(nom, str) else ""
         doc = self.lire(url_ressource(doctype, nom)).get("data") if nom else {}
-        lignes = (doc or {}).get("taxes") or []
+        lignes = doc.get("taxes") if isinstance(doc, dict) else []
+        lignes = lignes if isinstance(lignes, list) else []
+        lignes = [lg for lg in lignes if isinstance(lg, dict)]
         manquent = taxes_manquantes(lignes)
         self.noter(
             "demo-taxes",
@@ -950,15 +864,25 @@ class VmEprouvee(VmTryton):
         )
 
     def controler_socketio(self):
-        """Par nginx, /socket.io accepte la poignée de main Engine.IO sous
-        la session d'Administrator, puis la connexion à l'espace du site.
+        """socketio accepte la poignée de main Engine.IO sous la session
+        d'Administrator, puis la connexion à l'espace du site, là où le
+        bureau le joint : /socket.io par nginx en production ; en
+        développement, le port SOCKETIO_PORT de 127.0.0.1, que le tunnel
+        du suivi mène, comme le client de « bench start » le joint
+        (socketio_client.js get_host).
 
         Le serveur socketio lit le cookie sid dans la requête de poignée de
-        main, et le nom du site dans X-Frappe-Site-Name, que nginx pose ;
-        sa connexion acceptée prouve que son authentification joint
-        gunicorn."""
+        main. Il veut une Origin du même nom d'hôte que Host : nginx la
+        pose en production, la requête porte celle de la page en
+        développement. Il sert l'espace de X-Frappe-Site-Name, que nginx
+        pose, sinon le site par défaut à une connexion à 127.0.0.1. Sa
+        connexion acceptée prouve que son authentification joint le serveur
+        web dans l'invité (webserver_host)."""
         o = self.origine()
         biscuit = {"Cookie": f"sid={self._sid}"}
+        if not self.prod:
+            biscuit["Origin"] = f"http://{o.hote}:{o.port}"
+            o = Origine(o.hote, profil.SOCKETIO_PORT, False)
         statut, _t, corps = requete_brute(o, SOCKETIO, entetes=biscuit)
         session = sid_eio(corps.decode("utf-8", "replace"))
         self.noter(
@@ -996,8 +920,8 @@ class VmEprouvee(VmTryton):
 
     def par_le_web(self, suffixe="", complet=False):
         """La page et la connexion par la voie du suivi ; `complet` y
-        ajoute les données de démonstration, les applications et, en
-        production, socketio par nginx."""
+        ajoute les données de démonstration, les applications et
+        socketio."""
         with self.acces_web() as raison:
             if raison:
                 return self.noter("tunnel" + suffixe, False, raison)
@@ -1006,8 +930,7 @@ class VmEprouvee(VmTryton):
             if complet and connecte:
                 self.controler_demo()
                 self.controler_apps()
-                if self.prod:
-                    self.controler_socketio()
+                self.controler_socketio()
         return True
 
     def controler_https(self):
@@ -1102,8 +1025,9 @@ def annoncer(course, cibles, journal, mode_course):
     if any(not PRODUCTION[c.mode] for c in cibles):
         dire(
             f"  tunnel du suivi : 127.0.0.1:{app.tunnel_port} de l'hôte vers"
-            f" 127.0.0.1:{app.port} de l'invité, une VM de développement à"
-            " la fois",
+            f" 127.0.0.1:{app.port} de l'invité, et"
+            f" {profil.SOCKETIO_PORT} vers {profil.SOCKETIO_PORT} pour"
+            " socketio, une VM de développement à la fois",
             journal,
         )
     for c in cibles:
@@ -1119,187 +1043,60 @@ def annoncer(course, cibles, journal, mode_course):
 
 
 def prerequis(journal, tunnel=True):
-    """Les manques qui empêchent une course réelle, nommés avant toute
-    création. `tunnel` : une VM de développement passe par le port local
-    du suivi, qui doit être libre."""
-    manque = []
-    if not os.path.exists("/dev/kvm"):
-        manque.append("/dev/kvm absent")
-    for outil in ("ssh", "virsh"):
-        if not shutil.which(outil):
-            manque.append(f"{outil} introuvable")
-    if not cle_publique():
-        manque.append("aucune clé ssh publique dans ~/.ssh")
-    port = _app().tunnel_port
-    if tunnel and not port_libre(port):
-        manque.append(
-            f"port local {port} pris : le tunnel du suivi ne s'ouvrirait pas"
-        )
-    autres = autre_descente()
-    if autres:
-        manque.append(
-            "un autre test long tourne (" + ", ".join(map(str, autres)) + ")"
-        )
-    for ligne in manque:
-        dire(f"  ✗ {ligne}", journal)
-    return not manque
+    """Les manques qui empêchent une course réelle (lib_erp_vm.prerequis) ;
+    `tunnel` : une VM de développement passe par les ports locaux du
+    tunnel du suivi, celui de la page et celui de socketio, qui doivent
+    être libres."""
+    return lib_erp_vm.prerequis(
+        journal,
+        _app().tunnel_ports(),
+        tunnel,
+        port_libre=port_libre,
+        autre_descente=autre_descente,
+    )
 
 
 def defaire_la_course(course, journal):
-    """Défait chaque VM du rapport, par UUID, sans question : la course
-    vient de les créer. Rend les noms encore debout."""
-    rafraichir_sudo(journal)
-    for etage in list(course.rapport["etages"]):
-        if detruire_etage1(
-            journal, etage["nom"], attendu=etage["uuid"] or None
-        ):
-            retirer_alias({"etages": [etage]}, journal, NOM_BASE)
-            course.retirer(etage)
-    return [e["nom"] for e in course.rapport["etages"]]
+    """Défait chaque VM du rapport, par UUID (lib_erp_vm.defaire_la_course).
+    Rend les noms encore debout."""
+    return lib_erp_vm.defaire_la_course(course, journal, NOM_BASE)
+
+
+def bilan_vm(etat, journal):
+    """La mémoire et le disque relevés dans la VM, au bilan de la course."""
+    for moment, lu in etat.get("ressources", {}).items():
+        dire(
+            f"      {moment} : RAM {lu['ram_utilisee_mo']} Mo,"
+            f" disque {lu['disque_utilise_mo']} Mo",
+            journal,
+        )
+
+
+def banc():
+    """Ce test, tel que lib_erp_vm.mener le mène."""
+    return lib_erp_vm.Banc(
+        outil=OUTIL,
+        nom_base=NOM_BASE,
+        description=__doc__.splitlines()[0],
+        cibles=CIBLES,
+        production=PRODUCTION,
+        course=Course,
+        vm=VmEprouvee,
+        app=_app,
+        commandes=lambda cibles: all(
+            commande_erpnext(c.options) for c in cibles
+        ),
+        absent=f"le registre n'offre pas ERPNext {SERIE}",
+        gabarit=GABARIT,
+        annoncer=annoncer,
+        refus=refus_systemes,
+        prerequis=prerequis,
+        bilan_vm=bilan_vm,
+    )
 
 
 def mener(argv):
-    cles = [c.cle for c in CIBLES]
-    parseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parseur.add_argument("--dry-run", action="store_true")
-    parseur.add_argument("--detruire", action="store_true")
-    parseur.add_argument(
-        "--branche",
-        default=None,
-        help="branche publiée que l'invité clone (défaut : la branche"
-        " courante si origin la porte, sinon develop)",
-    )
-    parseur.add_argument(
-        "--cibles",
-        default=",".join(cles),
-        help=f"VM à créer, parmi {','.join(cles)}",
-    )
-    parseur.add_argument(
-        "--sequentiel",
-        action="store_true",
-        help="une VM après l'autre, même si l'hôte les tient ensemble",
-    )
-    parseur.add_argument(
-        "--garder",
-        action="store_true",
-        help="garder les VM d'une course réussie",
-    )
-    args = parseur.parse_args(argv)
-    args.branche = args.branche or branche_par_defaut()
-
-    journal, dossier = chemins_de_course()
-
-    # Ce test ne crée aucune VM imbriquée : le défaire partagé n'appelle
-    # jamais `detruire_une`, qui le dit plutôt que d'être None.
-    def pas_d_imbrique(parent_alias, identite, nom, log=None):
-        dire(f"      ✗ {nom} : ce test ne crée pas de VM imbriquée", log)
-        return False
-
-    if args.detruire:
-        famille = Famille(OUTIL, NOM_BASE, pas_d_imbrique)
-        return detruire(famille, journal, dry_run=args.dry_run)
-
-    demandees = [c.strip() for c in args.cibles.split(",") if c.strip()]
-    inconnues = [c for c in demandees if c not in cles]
-    if inconnues or not demandees:
-        dire(f"  ✗ cibles inconnues : {', '.join(inconnues) or '—'}", journal)
-        return 1
-    cibles = [c for c in CIBLES if c.cle in demandees]
-    besoin_tunnel = any(not PRODUCTION[c.mode] for c in cibles)
-
-    dire(f"  journal : {journal}", journal)
-    course = Course(args, journal, dossier)
-    if not all(commande_erpnext(c.options) for c in cibles):
-        dire(f"  ✗ le registre n'offre pas ERPNext {SERIE}", journal)
-        return 1
-    coeurs, ram, disque = capacite_hote()
-    dire(
-        f"  machine locale : {coeurs} cœurs, {ram} Mo disponibles,"
-        f" {disque} Go de disque",
-        journal,
-    )
-    mode_course = disposition(coeurs, ram, disque, len(cibles))
-    if args.sequentiel and mode_course:
-        mode_course = "sequentiel"
-    annoncer(course, cibles, journal, mode_course)
-
-    dire("  systèmes, refus sans VM :", journal)
-    course.rapport["refus"] = refus_systemes(journal, args.branche)
-    course.ecrire()
-    ok_refus = all(course.rapport["refus"].values())
-
-    if args.dry_run:
-        todo = todo_menu()
-        for cible in cibles:
-            vm = VmEprouvee(course, cible)
-            dire(f"  [{cible.cle}] {vm.nom}", journal)
-            argv_vm = argv_creation(todo, vm.spec, dry_run=True)
-            dire("      " + " ".join(shlex.quote(a) for a in argv_vm), journal)
-            commande = commande_installation(todo, vm.spec)
-            dire(
-                f"      installation : {len(commande)} caractères de"
-                " commande distante, celle du menu",
-                journal,
-            )
-        dire(
-            "  relance : " + _moniteur().restart_cmd_for({"app": _app().key}),
-            journal,
-        )
-        prerequis(journal, tunnel=besoin_tunnel)
-        course.ecrire()
-        dire(f"  rapport : {course.chemin}", journal)
-        dire("  --dry-run : rien n'a été créé.", journal)
-        return 0 if ok_refus else 1
-
-    if not course.rapport["commit_publie"]:
-        dire(
-            f"  ✗ origin/{args.branche} inconnue du dernier fetch : l'invité"
-            " ne pourrait pas la cloner",
-            journal,
-        )
-        return 1
-    if not mode_course:
-        dire("  ✗ l'hôte ne tient pas une VM", journal)
-        return 1
-    if not prerequis(journal, besoin_tunnel) or not rafraichir_sudo(journal):
-        return 1
-    os.makedirs(dossier, exist_ok=True)
-    course.ecrire()
-    dire(f"  rapport : {course.chemin}", journal)
-
-    vms = [VmEprouvee(course, cible) for cible in cibles]
-    fils = len(vms) if mode_course == "parallele" else 1
-    with ThreadPoolExecutor(max_workers=fils) as pool:
-        etats = list(pool.map(lambda vm: vm.mener(), vms))
-
-    ok_vms = True
-    for vm, etat in zip(vms, etats):
-        rates = [n for n, ok in etat["controles"].items() if not ok]
-        ok = not etat["echec"] and not rates
-        ok_vms = ok_vms and ok
-        marque = "✅" if ok else f"❌ ({etat['echec']})"
-        dire(f"  {marque} {vm.cle} : {etat['nom']} {etat['ip']}", journal)
-        if rates:
-            dire(f"      contrôles en échec : {', '.join(rates)}", journal)
-        for moment, lu in etat.get("ressources", {}).items():
-            dire(
-                f"      {moment} : RAM {lu['ram_utilisee_mo']} Mo,"
-                f" disque {lu['disque_utilise_mo']} Mo",
-                journal,
-            )
-    dire(f"  {'✅' if ok_refus else '❌'} refus des systèmes", journal)
-
-    if ok_vms and not args.garder:
-        debout = defaire_la_course(course, journal)
-        if debout:
-            dire(f"  ✗ toujours en vie : {', '.join(debout)}", journal)
-    if course.rapport["etages"]:
-        dire(
-            f"  {len(course.rapport['etages'])} VM gardée(s) pour inspection"
-            " ; pour les défaire : ./long_test/install_erpnext.py --detruire",
-            journal,
-        )
-    return 0 if ok_vms and ok_refus else 1
+    return lib_erp_vm.mener(argv, banc())
 
 
 if __name__ == "__main__":

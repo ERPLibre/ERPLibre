@@ -1044,10 +1044,10 @@ class TestErpnextGuide(unittest.TestCase):
     def test_the_direct_address_says_every_interface(self):
         """bench serve écoute sur 0.0.0.0, débogueur Werkzeug compris : le
         guide donne l'adresse de la VM et ne prétend pas à la boucle
-        locale."""
+        locale ; socketio y refuse le site, et le guide le dit."""
         for lang, glose in (
-            ("fr", "toutes les interfaces, débogueur Werkzeug compris"),
-            ("en", "every interface, Werkzeug debugger included"),
+            ("fr", "toutes interfaces, débogueur Werkzeug, sans temps réel"),
+            ("en", "every interface, Werkzeug debugger, no real time"),
         ):
             motd = self._motd(lang=lang)
             self.assertIn("http://<ip>:8000", motd)

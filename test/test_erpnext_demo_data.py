@@ -174,6 +174,69 @@ class Base(unittest.TestCase):
             )
 
 
+class FrappeVerrouille(FauxFrappe):
+    """Un assistant dont le verrou « setup_wizard » est tenu ailleurs :
+    setup_complete rend « ok » sans rien faire `occupe` fois, puis fait
+    l'assistant."""
+
+    def __init__(self, occupe):
+        super().__init__()
+        self.occupe = occupe
+        self.appels = 0
+
+    def setup_complete(self, args):
+        self.appels += 1
+        if self.appels <= self.occupe:
+            return {"status": "ok"}
+        return super().setup_complete(args)
+
+
+class TestVerrouDeLAssistant(Base):
+    def setUp(self):
+        self.attentes = []
+        patcher = mock.patch.object(
+            demo_data.time, "sleep", self.attentes.append
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_un_ok_sans_effet_est_repris(self):
+        frappe = FrappeVerrouille(occupe=2)
+        fait = self.appliquer(frappe)
+        self.assertIn("setup", fait)
+        self.assertEqual(3, frappe.appels)
+        self.assertEqual([demo_data.SETUP_WAIT] * 2, self.attentes)
+
+    def test_un_verrou_jamais_rendu_le_dit(self):
+        frappe = FrappeVerrouille(occupe=demo_data.SETUP_TRIES)
+        with self.assertRaises(RuntimeError) as erreur:
+            self.appliquer(frappe)
+        self.assertIn("setup_wizard lock", str(erreur.exception))
+        self.assertEqual(demo_data.SETUP_TRIES, frappe.appels)
+        self.assertIsNone(frappe.societe)
+
+    def test_un_assistant_fini_ailleurs_n_est_pas_refait(self):
+        frappe = FrappeVerrouille(occupe=1)
+
+        def fini_ailleurs(_s):
+            frappe.setup_fait = True
+            frappe.societe = demo_data.COMPANY_NAME
+
+        with mock.patch.object(demo_data.time, "sleep", fini_ailleurs):
+            module = types.ModuleType("m")
+            module.setup_complete = frappe.setup_complete
+            with mock.patch.dict(
+                sys.modules,
+                {"frappe.desk.page.setup_wizard.setup_wizard": module},
+            ):
+                self.assertFalse(
+                    demo_data.ensure_setup(
+                        frappe, demo_data.setup_args(AUJOURD_HUI, "fr")
+                    )
+                )
+        self.assertEqual(1, frappe.appels)
+
+
 class TestDemo(Base):
     def test_assistant(self):
         frappe = FauxFrappe()

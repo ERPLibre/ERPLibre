@@ -564,8 +564,11 @@ Fedora, Arch, NixOS, Debian 12, Ubuntu 22.04, Debian 13 en arm64 — ne sont
 éprouvés que par leurs refus, par `_qemu_run_spec`, sans rien créer ;
 Debian 13 et Ubuntu 24.04 doivent être reçues.
 
-Chaque VM prend le chemin du menu, celui d'`install_tryton.py`, dont ce
-test reprend la spec et la machinerie de VM : la ligne de création de
+Chaque VM prend le chemin du menu, celui d'`install_tryton.py` : les deux
+partagent `long_test/lib_erp_vm.py` (spec, ligne de création, commande
+d'installation, nom des VM, disposition sur l'hôte, refus des systèmes,
+prérequis, défaire, la course elle-même), et ce test reprend la machinerie
+de VM de Tryton : la ligne de création de
 `_qemu_deploy_parts_for` avec `--app erpnext`, la commande d'installation
 de `_qemu_erplibre_remote_cmd` (en production `--mode prod --web proxy`
 puis nginx), les applications cochées portées par la commande du
@@ -588,6 +591,11 @@ vente de `demo_data` — TPS 5 % et TVQ 9,975 %, chacune sur son propre
 compte de taxe (`demo-taxes-comptes`) et sur deux comptes distincts
 (`demo-taxes-comptes-distincts`) — et les applications installées sur le
 site : frappe, erpnext et exactement celles cochées (`apps-installees`).
+socketio, là où le bureau le joint — le port local 9000, que le tunnel du
+suivi mène, en développement ; `/socket.io` de nginx en production —
+accepte la poignée de main Engine.IO (`socketio-poignee`), puis la
+connexion à l'espace du site sous la session d'Administrator
+(`socketio-espace`).
 
 En développement, l'unité systemd utilisateur est activée et active, et
 linger est posé. En production, les sept unités du système (gunicorn,
@@ -595,10 +603,7 @@ socketio, deux ouvriers, le planificateur, deux redis) sont activées et
 actives ; `http://<adresse>/` redirige en 301 vers `https://<adresse>/`,
 ni gunicorn (8000) ni socketio (9000) ne répondent sur l'adresse de la VM,
 le certificat servi porte le nom d'hôte en CN et le nom et l'adresse en
-subjectAltName, sa clé est en 0600 et à root ; par nginx, `/socket.io`
-accepte la poignée de main Engine.IO (`socketio-poignee`), puis la
-connexion à l'espace du site sous la session d'Administrator
-(`socketio-espace`).
+subjectAltName, sa clé est en 0600 et à root.
 
 La relance du suivi (`run.py restart`) doit laisser le site répondre et
 remplacer le processus principal de chaque unité
@@ -619,8 +624,10 @@ mesures de ce qu'une VM ERPNext demande.
 ```
 
 Il demande `sudo` sans mot de passe pour toute la course, `/dev/kvm`,
-`virsh` et une clé ssh ; une VM de développement demande le port local
-18800 libre. Une VM en échec reste debout pour être inspectée ; une course
+`virsh` et une clé ssh ; une VM de développement demande les ports locaux
+18800 et 9000 libres (la page et socketio). La relance attend l'arrêt de
+l'unité la plus lente, le `TimeoutStopSec` de l'ouvrier long, puis le ping.
+Une VM en échec reste debout pour être inspectée ; une course
 réussie retire ses VM, sauf `--garder`. Chaque VM a son journal dans le
 dossier de la course.
 

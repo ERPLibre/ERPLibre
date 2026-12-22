@@ -486,11 +486,14 @@ have no mirror yet: a first ERPNext VM deployed online fills both.
 The install monitor checks such a VM over SSH, on the VM's loopback. `w`
 opens the site through an SSH tunnel from local port 18800 to the VM's
 8000; a text browser needs nothing else. Under `bench start`, Frappe's page
-reaches its socketio server on port 9000 of the page's host, which this
-tunnel does not carry: before opening the page, the monitor says the desk
-gets no real-time updates there. A browser gets them at
-`http://<VM address>:8000`, which the login guide gives, or through the
-guide's tunnel, which carries both ports. The VM actions show the `Administrator`
+reaches its socketio server on port 9000 of the page's host name, so the
+tunnel also forwards local port 9000 to the VM's 9000, and real-time
+updates work in a browser that runs JavaScript; when local port 9000 is
+taken, the monitor opens the page without it and says so. At
+`http://<VM address>:8000` the desk has no real-time updates: socketio
+names the site after the page's host and refuses it. The login guide gives
+the tunnel of both ports for a graphical browser of the host. The VM
+actions show the `Administrator`
 password, read in the VM, and restart the instance with `run.py restart`;
 the Odoo database restore, the update of Odoo's Python dependencies and the
 git update are refused with a message.

@@ -33,6 +33,7 @@ l'installateur la lit.
 import argparse
 import datetime
 import sys
+import time
 
 MARKER = "ERPLIBRE_DEMO"
 
@@ -87,20 +88,49 @@ def setup_args(today, lang):
     }
 
 
-def ensure_setup(frappe, args):
+# Essais de l'assistant, et secondes entre deux, quand setup_complete rend
+# « ok » sans avoir rien fait : SETUP_TRIES * SETUP_WAIT secondes laissent
+# finir un assistant mené ailleurs au même moment.
+SETUP_TRIES = 60
+SETUP_WAIT = 5
+
+
+def ensure_setup(frappe, args, sleep=None):
     """Termine l'assistant s'il ne l'est pas ; vrai s'il a fallu le faire.
 
     setup_complete rend {"status": "ok"} ou lève : un échec remonte tel
-    quel, avec son message."""
+    quel, avec son message. Il rend aussi « ok » SANS RIEN FAIRE quand un
+    autre processus tient son verrou « setup_wizard » plus d'une
+    demi-seconde (LockTimeoutError, pris pour une requête en double) :
+    l'assistant n'est jugé fait que si frappe.is_setup_complete le dit
+    après le commit. Sinon il est repris SETUP_TRIES fois, à SETUP_WAIT
+    secondes d'intervalle (`sleep`, time.sleep par défaut) ; un assistant que l'autre processus
+    termine entre-temps rend faux. Lève RuntimeError, qui nomme le verrou,
+    quand aucun essai n'aboutit."""
     if frappe.is_setup_complete():
         return False
     from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
 
-    result = setup_complete(args)
-    if not (isinstance(result, dict) and result.get("status") == "ok"):
-        raise RuntimeError(f"setup wizard: {result!r}")
-    frappe.db.commit()
-    return True
+    for essai in range(SETUP_TRIES):
+        if essai:
+            (sleep or time.sleep)(SETUP_WAIT)
+            frappe.db.commit()
+            if frappe.is_setup_complete():
+                return False
+        result = setup_complete(args)
+        if not (isinstance(result, dict) and result.get("status") == "ok"):
+            raise RuntimeError(f"setup wizard: {result!r}")
+        # Le commit clôt la transaction : la relecture voit ce qu'un autre
+        # processus a validé depuis.
+        frappe.db.commit()
+        if frappe.is_setup_complete():
+            return True
+    raise RuntimeError(
+        "setup wizard: setup_complete answered ok without completing the"
+        f" setup, {SETUP_TRIES} times over {SETUP_TRIES * SETUP_WAIT} s:"
+        " another process holds the setup_wizard lock (a setup run from"
+        " the desk?). Let it finish, then run demo_data.py again."
+    )
 
 
 def company_of(frappe):

@@ -155,6 +155,18 @@ MARIADB_CONF = "/etc/mysql/mariadb.conf.d/99-erplibre-frappe.cnf"
 # « 11.8.3-MariaDB-0+deb13u1 » par exemple.
 MARIADB_VERSION = ["sudo", "mariadb", "-N", "-B", "-e", "SELECT VERSION()"]
 
+# Le client MariaDB, lancé sans sudo par le compte qui installe : il juge
+# le compte d'administration de l'instance par son propre mot de passe
+# (mariadb_account_ready). La version du serveur, puis ses droits.
+MARIADB_CLIENT = "mariadb"
+MARIADB_ACCOUNT_SQL = "SELECT VERSION(); SHOW GRANTS FOR CURRENT_USER()"
+# Les deux voies par lesquelles le compte se joint, une par hôte de
+# mariadb_admin_sql : la socket (localhost) et TCP sur 127.0.0.1.
+MARIADB_ROUTES = (
+    ("--protocol=socket",),
+    ("--protocol=tcp", "--host=127.0.0.1"),
+)
+
 # Longueur de chaque secret d'une instance.
 SECRET_LENGTHS = {"DB_ROOT_PASSWORD": 32, "ADMIN_PASSWORD": 20}
 
@@ -663,16 +675,85 @@ def ensure_secrets(ctx, runner):
     runner.write(ctx.secrets_file, lines, mode=0o600)
 
 
+def read_text(path):
+    """Le texte de `path` lu sans sudo, ou None s'il ne se lit pas."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def mariadb_account_ready(ctx, runner):
+    """(prêt, version du serveur) du compte d'administration de
+    l'instance, jugé sans sudo.
+
+    Prêt quand le client MariaDB s'y connecte par chacune des
+    MARIADB_ROUTES avec le mot de passe de secrets.env et que
+    SHOW GRANTS y montre ce que mariadb_admin_sql accorde
+    (lib_erpnext.mariadb_admin_granted). Le compte et le mot de passe
+    passent par un fichier d'options 0600 du dossier d'état, retiré
+    ensuite, jamais par la ligne de commande. (False, "") à blanc ou au
+    premier écart."""
+    if runner.dry_run:
+        return False, ""
+    options = os.path.join(ctx.state, "mariadb-probe.cnf")
+    runner.write(
+        options,
+        "[client]\n"
+        f"user={ctx.db_admin}\n"
+        f"password={ctx.secrets['DB_ROOT_PASSWORD']}\n",
+        mode=0o600,
+    )
+    version = ""
+    try:
+        for route in MARIADB_ROUTES:
+            res = runner.probe(
+                [
+                    MARIADB_CLIENT,
+                    f"--defaults-extra-file={options}",
+                    *route,
+                    "-N",
+                    "-B",
+                    "-e",
+                    MARIADB_ACCOUNT_SQL,
+                ]
+            )
+            if not res or res[0]:
+                return False, ""
+            lines = res[1].strip().splitlines()
+            if not lines or not lib_erpnext.mariadb_admin_granted(lines[1:]):
+                return False, ""
+            version = lines[0].strip()
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(options)
+    return True, version
+
+
 def step_mariadb(ctx, runner):
     """Règle MariaDB pour frappe : utf8mb4 (render_mariadb_conf), le
     serveur relancé quand ce fichier change ; un avertissement si sa
     version est sous celle que frappe teste ; puis le compte
     d'administration de l'instance, créé ou réaligné sur secrets.env par
     « sudo mariadb », le SQL et son mot de passe passant par l'entrée
-    standard."""
+    standard.
+
+    Une installation finie ne demande pas sudo : quand le fichier, lisible
+    de tous (0644), est déjà celui-là et que le compte répond par son mot
+    de passe avec ses droits (mariadb_account_ready), l'étape est déjà
+    faite. Tout autre cas reprend le chemin sous sudo, qui pose les deux."""
     ensure_secrets(ctx, runner)
     text = lib_erpnext.render_mariadb_conf()
-    changed = common_steps.sudo_read(runner, MARIADB_CONF) != text
+    current = ctx.facts.get("read_text", read_text)(MARIADB_CONF)
+    if current == text:
+        ready, version = mariadb_account_ready(ctx, runner)
+        if ready:
+            warn_mariadb_version(ctx, runner, version)
+            return t("already done")
+    if current is None:
+        current = common_steps.sudo_read(runner, MARIADB_CONF)
+    changed = current != text
     if changed:
         runner.write(MARIADB_CONF, text, mode=0o644, sudo=True, owner="root")
         code, out = runner.run(["sudo", "systemctl", "restart", "mariadb"])
@@ -694,15 +775,18 @@ def step_mariadb(ctx, runner):
     return t("ok")
 
 
-def warn_mariadb_version(ctx, runner):
+def warn_mariadb_version(ctx, runner, text=None):
     """Avertit, sans refuser, quand le serveur MariaDB de la distribution
     est sous la version sur laquelle frappe teste la série (pin
     « mariadb ») : Ubuntu 24.04 livre la 10.11, que frappe accepte sans
-    rien dire. Une version illisible, ou l'essai à blanc, ne dit rien."""
-    res = runner.probe(MARIADB_VERSION)
-    if not res or res[0]:
-        return
-    text = res[1].strip().splitlines()[-1] if res[1].strip() else ""
+    rien dire. `text` est la version déjà lue ; None la lit par
+    MARIADB_VERSION, sous sudo. Une version illisible, ou l'essai à blanc,
+    ne dit rien."""
+    if text is None:
+        res = runner.probe(MARIADB_VERSION)
+        if not res or res[0]:
+            return
+        text = res[1].strip().splitlines()[-1] if res[1].strip() else ""
     if lib_erpnext.mariadb_below_pin(text, ctx.pin):
         runner.out(
             "      "
@@ -953,16 +1037,18 @@ def step_ports(ctx, runner):
     common_site_config.json ; s'ils changent, bench régénère la
     configuration de ses redis et son Procfile, qui les portent.
 
-    En production s'y ajoute webserver_host : le serveur socketio joint
-    alors frappe sur la boucle locale, au port de gunicorn, au lieu de
-    l'adresse de la page (l'en-tête Origin), qu'un certificat auto-signé
-    ou un mandataire TLS d'amont rendrait injoignable depuis la VM.
+    S'y ajoute webserver_host, 127.0.0.1 : le serveur socketio authentifie
+    chaque connexion par un appel à frappe, qu'il fait alors sur la boucle
+    locale au port du serveur web (realtime/utils.js get_url) au lieu de
+    l'adresse de la page (l'en-tête Origin). Celle-ci est injoignable
+    depuis la VM quand la page passe par un tunnel dont le port local
+    n'est pas celui du serveur web, en développement, ou derrière un
+    certificat auto-signé ou un mandataire TLS d'amont, en production.
 
     Quand bench échoue, le fichier reprend ses anciens ports : la relance
     voit encore l'écart et régénère les deux."""
     wanted = lib_erpnext.ports_config(ctx.ports)
-    if ctx.prod:
-        wanted["webserver_host"] = "127.0.0.1"
+    wanted["webserver_host"] = "127.0.0.1"
     conf = ctx.read_json(runner, ctx.common_conf)
     if all(conf.get(k) == v for k, v in wanted.items()):
         return t("already done")
@@ -1188,12 +1274,31 @@ def step_site_apps(ctx, runner):
 
 def step_default_site(ctx, runner):
     """Le site désigné par défaut : « bench serve » le sert alors à toute
-    requête, sans en-tête Host. Le serveur lit ce choix au démarrage."""
-    if ctx.read_json(runner, ctx.common_conf).get("default_site") == ctx.site:
+    requête, sans en-tête Host, et le serveur socketio le prend pour une
+    connexion à 127.0.0.1 (realtime/middlewares/authenticate.js). Le
+    serveur lit ce choix au démarrage.
+
+    Le choix est jugé dans les fichiers, pas au code de sortie : « bench
+    use » d'un site sans site_config.json écrit « Site … does not exist »
+    et sort en 0 sans rien changer (frappe.commands.site.use). Il tient
+    quand common_site_config.json nomme le site et que le site_config.json
+    de celui-ci se lit."""
+
+    def pose():
+        return ctx.read_json(runner, ctx.common_conf).get(
+            "default_site"
+        ) == ctx.site and bool(ctx.read_json(runner, ctx.site_config))
+
+    if pose():
         return t("already done")
     code, out = ctx.run_bench(runner, "use", ctx.site)
     if code:
         raise StepError(t("bench use failed."), tail(out))
+    if not runner.dry_run and not pose():
+        raise StepError(
+            t("bench use did not make %s the default site.") % ctx.site,
+            tail(out),
+        )
     ctx.restart = True
     return ctx.site
 

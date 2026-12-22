@@ -28184,6 +28184,10 @@ TRANSLATIONS = {
         "fr": "bench use a échoué.",
         "en": "bench use failed.",
     },
+    "bench use did not make %s the default site.": {
+        "fr": "bench use n'a pas fait de %s le site par défaut.",
+        "en": "bench use did not make %s the default site.",
+    },
     "frappe-bench": {
         "fr": "frappe-bench",
         "en": "frappe-bench",
@@ -28276,19 +28280,27 @@ TRANSLATIONS = {
         "fr": "ERPNext ne répond pas dans la VM. Vérifiez-le là :",
         "en": "ERPNext does not answer in the VM. Check it there:",
     },
-    "Through this tunnel the ERPNext desk has no real-time updates:"
-    " socketio listens on port %d of the VM.": {
-        "fr": "Par ce tunnel, le bureau d'ERPNext n'a pas de mises à jour en"
-        " temps réel : socketio écoute sur le port %d de la VM.",
-        "en": "Through this tunnel the ERPNext desk has no real-time updates:"
-        " socketio listens on port %d of the VM.",
+    "This tunnel also carries socketio (local port %d): real-time"
+    " updates work in a browser that runs JavaScript.": {
+        "fr": "Ce tunnel mène aussi socketio (port local %d) : les mises à"
+        " jour en temps réel passent dans un navigateur qui exécute"
+        " JavaScript.",
+        "en": "This tunnel also carries socketio (local port %d): real-time"
+        " updates work in a browser that runs JavaScript.",
     },
-    "With them: http://%s:%d on a private network, or the tunnel"
-    " ssh -L %d -L %d of the login guide.": {
-        "fr": "Avec elles : http://%s:%d sur un réseau privé, ou le tunnel"
-        " ssh -L %d -L %d du guide de connexion.",
-        "en": "With them: http://%s:%d on a private network, or the tunnel"
-        " ssh -L %d -L %d of the login guide.",
+    "Local port %d is taken: this tunnel does not carry socketio,"
+    " the desk has no real-time updates.": {
+        "fr": "Le port local %d est pris : ce tunnel ne mène pas socketio,"
+        " le bureau n'a pas de mises à jour en temps réel.",
+        "en": "Local port %d is taken: this tunnel does not carry socketio,"
+        " the desk has no real-time updates.",
+    },
+    "At http://%s:%d the desk has no real-time updates: socketio"
+    " refuses a site reached by the VM address.": {
+        "fr": "À http://%s:%d, le bureau n'a pas de mises à jour en temps"
+        " réel : socketio refuse un site joint par l'adresse de la VM.",
+        "en": "At http://%s:%d the desk has no real-time updates: socketio"
+        " refuses a site reached by the VM address.",
     },
     "Without nginx the ERPNext desk has no real-time updates:"
     " gunicorn does not serve /socket.io.": {

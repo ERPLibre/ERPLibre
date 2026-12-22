@@ -359,6 +359,16 @@ def app_url(app):
     return git_url(APP_REPO.format(app=app))
 
 
+# Ce que frappe-bench demande à PyPI après chaque commande de sa ligne de
+# commande (bench.utils.check_latest_version, inscrite par atexit), pour
+# annoncer une version plus récente. Seuls une version « dev » de bench et
+# FRAPPE_DOCKER_BUILD l'en dispensent ; celle-ci change aussi la
+# construction des ressources (le cache redis d'assets_json n'est plus
+# mis à jour) : la requête reste, et le cache de téléchargement la rejoue
+# hors ligne.
+BENCH_UPDATE_URL = "https://pypi.org/pypi/frappe-bench/json"
+
+
 def git_repositories(pin, apps=()):
     """Les URL des dépôts qu'une installation clone : frappe, erpnext, les
     applications `apps`, les dépendances git de la série, puis celles de
@@ -497,6 +507,17 @@ def mariadb_admin_sql(user, password):
         ]
     lines.append("FLUSH PRIVILEGES;")
     return "\n".join(lines) + "\n"
+
+
+def mariadb_admin_granted(lines):
+    """Vrai si les lignes `lines` de SHOW GRANTS FOR CURRENT_USER() portent
+    ce que mariadb_admin_sql accorde : tous les droits sur *.*, avec celui
+    de les donner."""
+    return any(
+        line.strip().startswith("GRANT ALL PRIVILEGES ON *.* TO ")
+        and line.strip().endswith("WITH GRANT OPTION")
+        for line in lines or ()
+    )
 
 
 def render_mariadb_conf():

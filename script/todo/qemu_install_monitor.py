@@ -2192,19 +2192,27 @@ def guest_reading(vm, deja_vert, dernier, maintenant, sonde, installe):
     return bool(sonde(vm)), True
 
 
-def guest_tunnel_argv(vm) -> list:
+def guest_tunnel_argv(vm, extra=True) -> list:
     """argv du tunnel local vers l'instance de `vm`, qui n'écoute que sur
     la boucle locale de la VM : tunnel_port de l'hôte vers port de
-    l'invité, lus dans le descripteur de son ERP. Le port local pris, ssh
-    sort aussitôt au lieu d'ouvrir la page de ce qui l'occupe."""
+    l'invité, lus dans le descripteur de son ERP. Un port local pris, ssh
+    sort aussitôt au lieu d'ouvrir la page de ce qui l'occupe.
+
+    `extra` vrai ajoute, pour une VM de développement, un « -L » par port
+    de tunnel_extra_ports, du même port de l'hôte au même port de
+    l'invité (ErpApp.tunnel_ports) ; un ERP qui n'en déclare aucun garde
+    le seul « -L » de sa page."""
     app = erp.app_for_entry(vm)
+    prod = bool((vm or {}).get("prod"))
+    autres = app.tunnel_ports(prod)[1:] if extra else ()
+    renvois = [f"{app.tunnel_port}:127.0.0.1:{app.port}"]
+    renvois += [f"{port}:127.0.0.1:{port}" for port in autres]
     return vm_ssh_argv(
         vm,
         "-N",
         "-o",
         "ExitOnForwardFailure=yes",
-        "-L",
-        f"{app.tunnel_port}:127.0.0.1:{app.port}",
+        *(arg for renvoi in renvois for arg in ("-L", renvoi)),
     )
 
 
@@ -2262,17 +2270,28 @@ def browse_web(vm, browser, system=None, tunnel=None) -> tuple:
     la sortie standard la commande du tunnel puis celle du navigateur, que
     lance `system` (os.system) : un navigateur texte a besoin du VRAI
     terminal. Les lignes de web_note_lines s'écrivent avant celle du
-    navigateur. Rend (code de sortie du navigateur, "") ou (None, raison)
+    navigateur. Un tunnel vers la boucle locale de l'invité qui ne
+    s'établit pas avec ses tunnel_extra_ports est repris sans eux, et la
+    note le dit. Rend (code de sortie du navigateur, "") ou (None, raison)
     quand le tunnel ne s'établit pas, sans avoir lancé le navigateur.
     """
     argv, url = web_target(vm)
     proc = None
+    notes = web_note_lines(vm)
     if argv:
         print("→ " + " ".join(shlex.quote(a) for a in argv))
         proc, erreur = (tunnel or open_tunnel)(argv)
+        seul = guest_tunnel_argv(vm, extra=False)
+        if erreur and argv == guest_tunnel_argv(vm) != seul:
+            # Un port de tunnel_extra_ports peut être pris sur l'hôte : la
+            # page s'ouvre quand même, par le seul port de la page.
+            print("   " + erreur)
+            print("→ " + " ".join(shlex.quote(a) for a in seul))
+            proc, erreur = (tunnel or open_tunnel)(seul)
+            notes = web_note_lines(vm, extra=False)
         if erreur:
             return None, erreur
-    for ligne in web_note_lines(vm):
+    for ligne in notes:
         print(f"   {ligne}")
     print(f"→ {browser} {url}")
     try:
@@ -2282,17 +2301,18 @@ def browse_web(vm, browser, system=None, tunnel=None) -> tuple:
             proc.terminate()
 
 
-def web_note_lines(vm) -> list:
+def web_note_lines(vm, extra=True) -> list:
     """Les lignes que browse_web écrit avant d'ouvrir `vm` : le web_note
     de son ERP quand web_target passe par le tunnel vers la boucle locale
     de l'invité (guest_probe, sans accès nginx), sinon aucune. La clé
-    « prod » de l'entrée dit au web_note que la VM est de production."""
+    « prod » de l'entrée dit au web_note que la VM est de production ;
+    `extra` faux, que le tunnel ne mène pas à tunnel_extra_ports."""
     app = erp.app_for_entry(vm)
     ip = (vm or {}).get("ip") or ""
     par_nginx = erp.access.web_target((vm or {}).get("access"), ip)
     if not app.guest_probe or par_nginx:
         return []
-    return app.web_note(ip, bool((vm or {}).get("prod")))
+    return app.web_note(ip, bool((vm or {}).get("prod")), extra)
 
 
 def web_hint_lines(vm) -> list:

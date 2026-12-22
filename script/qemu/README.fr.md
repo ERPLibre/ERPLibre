@@ -534,11 +534,14 @@ miroir : une première VM ERPNext déployée en ligne remplit les deux.
 Le suivi d'installation interroge une telle VM par SSH, sur la boucle locale
 de la VM. `w` ouvre le site par un tunnel SSH du port local 18800 vers le
 8000 de la VM ; un navigateur texte n'a besoin de rien d'autre. Sous `bench
-start`, la page de Frappe joint son serveur socketio sur le port 9000 de
-l'hôte de la page, que ce tunnel ne porte pas : avant d'ouvrir la page, le
-suivi dit que le bureau n'y reçoit pas les mises à jour en temps réel. Un
-navigateur les reçoit sur `http://<adresse de la VM>:8000`, que donne le
-guide de connexion, ou par le tunnel du guide, qui porte les deux ports. Les actions de la VM montrent le mot de passe d'`Administrator`, lu
+start`, la page de Frappe joint son serveur socketio au port 9000 du nom
+d'hôte de la page : le tunnel mène donc aussi le port local 9000 au 9000 de
+la VM, et les mises à jour en temps réel passent dans un navigateur qui
+exécute JavaScript ; quand le port local 9000 est pris, le suivi ouvre la
+page sans lui et le dit. À `http://<adresse de la VM>:8000`, le bureau n'a
+pas de temps réel : socketio nomme le site d'après l'hôte de la page et le
+refuse. Le guide de connexion donne le tunnel des deux ports pour un
+navigateur graphique de l'hôte. Les actions de la VM montrent le mot de passe d'`Administrator`, lu
 dans la VM, et relancent l'instance par `run.py restart` ; la restauration
 d'une base Odoo, la mise à jour des dépendances Python d'Odoo et la mise à
 jour git sont refusées avec un message.

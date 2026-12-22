@@ -18,6 +18,8 @@ import urllib.request
 
 # Un fichier pid présent mais illisible : ni vivant ni mort, inconnu.
 UNREADABLE = -1
+# Secondes au plus qu'attend System.http_get la réponse d'une page.
+HTTP_TIMEOUT = 10
 
 STATES = ("running", "stopped", "half running", "unknown")
 
@@ -93,7 +95,7 @@ class System:
 
     def http_get(self, url):
         try:
-            with urllib.request.urlopen(url, timeout=10) as r:
+            with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as r:
                 return r.read(65536).decode("utf-8", "replace")
         except OSError:
             return ""

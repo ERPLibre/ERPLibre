@@ -79,7 +79,7 @@ def no_hint(_ssh, _el_dir):
     return []
 
 
-def no_note(_ip, _prod=False):
+def no_note(_ip, _prod=False, _extra=True):
     """Aucune ligne avant l'ouverture de la page par le tunnel du suivi."""
     return []
 
@@ -220,10 +220,10 @@ class ErpApp:
     # (préfixe ssh de la VM, clone de l'invité) -> lignes affichées quand
     # le navigateur sort en erreur.
     web_hint: Callable[[str, str], list] = no_hint
-    # (adresse de la VM, VM de production) -> lignes affichées avant
-    # d'ouvrir la page par le tunnel d'une VM guest_probe sans accès
-    # nginx : ce que la page y perd.
-    web_note: Callable[[str, bool], list] = no_note
+    # (adresse de la VM, VM de production, tunnel_extra_ports menés) ->
+    # lignes affichées avant d'ouvrir la page par le tunnel d'une VM
+    # guest_probe sans accès nginx : ce que la page y gagne ou y perd.
+    web_note: Callable[[str, bool, bool], list] = no_note
     # () -> les ErpVersion offertes, dans l'ordre d'affichage ; vide, l'ERP
     # n'apparaît pas au sélecteur ERP / Version.
     versions: Callable[[], tuple] = no_versions
@@ -268,6 +268,11 @@ class ErpApp:
     # Disque, en Go, que l'installation ajoute à la marge d'ERPLibre
     # (ERPLIBRE_EXTRA_DISK_GB de todo.py) ; 0 n'ajoute rien.
     extra_disk_gb: int = 0
+    # Ports de la boucle locale de l'invité que le tunnel d'une VM
+    # guest_probe de développement mène aussi, chacun depuis le MÊME port
+    # de l'hôte : la page les joint sur son propre nom d'hôte, à un port
+    # qu'elle ne tient pas du tunnel. Vide : le tunnel ne mène qu'à `port`.
+    tunnel_extra_ports: tuple = ()
 
     def matches(self, cmd):
         """Vrai si `cmd`, comparée après strip(), est install_cmd ou la
@@ -277,6 +282,12 @@ class ErpApp:
         if self.install_cmd is not None and cmd == self.install_cmd:
             return True
         return self.version_for_cmd(cmd) is not None
+
+    def tunnel_ports(self, prod=False):
+        """Les ports locaux du tunnel d'une VM guest_probe : tunnel_port,
+        celui de la page, puis, hors production (`prod` faux),
+        tunnel_extra_ports."""
+        return (self.tunnel_port, *(() if prod else self.tunnel_extra_ports))
 
     def default_version(self):
         """La clé de la version marquée « default », sinon la première ; ""
