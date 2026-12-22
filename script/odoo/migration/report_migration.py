@@ -4007,6 +4007,8 @@ MODULE_ACTION_LABEL = {
     " the hop",
     "hop_install_skipped": "Not installed: module data asked to install it"
     " during the hop",
+    "menu_action_cleared": "Menu action cleared: the action no longer exists,"
+    " the menu stays a folder",
 }
 
 

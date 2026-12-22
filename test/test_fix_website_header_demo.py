@@ -358,6 +358,10 @@ class TestTheRepairsAfterAHop(unittest.TestCase):
         obj.rename_view_fields = lambda base, version: obj.renommages.append(
             (base, version)
         )
+        obj.menus = []
+        obj.repair_menu_actions = lambda base, version: obj.menus.append(
+            (base, version)
+        )
         return obj
 
     def test_from_17_both_tools_run_and_the_hop_is_marked(self):
@@ -381,6 +385,7 @@ class TestTheRepairsAfterAHop(unittest.TestCase):
         obj = self.upgrade()
         obj.post_upgrade_repairs("src", "src_upgrade_13", 13, 0, 1)
         self.assertEqual(obj.renommages, [("src_upgrade_13", "13.0")])
+        self.assertEqual(obj.menus, [("src_upgrade_13", 13)])
 
     def test_before_14_nothing_runs_but_the_hop_is_marked(self):
         obj = self.upgrade()

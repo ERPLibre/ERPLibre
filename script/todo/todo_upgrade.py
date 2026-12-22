@@ -5627,7 +5627,9 @@ class TodoUpgrade:
         rejoués. À chaque palier enfin, les vues personnalisées qui nomment
         un champ renommé par ce palier sont réécrites (rename_view_fields) :
         le registre de la cible est alors complet. Sans effet rejoué non
-        plus, l'ancien nom ayant disparu. `state_4_post_repair_odoo_lst
+        plus, l'ancien nom ayant disparu. Les menus dont l'action a
+        disparu redeviennent des dossiers (repair_menu_actions), sans
+        effet rejoué. `state_4_post_repair_odoo_lst
         [index]` les marque faits ; la reprise d'un palier déjà mis à niveau
         les relance tant qu'il ne l'est pas.
         """
@@ -5653,9 +5655,72 @@ class TodoUpgrade:
                 f"website_header_demo_{database_name_upgrade}.json"
             )
         self.rename_view_fields(database_name_upgrade, f"{next_version}.0")
+        self.repair_menu_actions(database_name_upgrade, next_version)
         lst_done[index] = True
         self.dct_progression["state_4_post_repair_odoo_lst"] = lst_done
         self.write_config()
+
+    def repair_menu_actions(self, database_name, version):
+        """Les menus dont l'action vise un enregistrement disparu, ramenés
+        à des dossiers (script/odoo/migration/menu_action_repair.py).
+
+        Sans réparation, le chargement des menus du client web lève
+        MissingError et toute page qui les charge répond 500. Sans
+        question : NULL est ce que le XML d'Odoo déclare quand il retire
+        l'action d'un menu. Chaque menu réparé est inscrit dans
+        `module_actions` (action `menu_action_cleared`) pour le rapport ;
+        une référence que l'outil ne sait pas vérifier est seulement
+        affichée. Rend la liste des menus réparés, False quand le relevé
+        ou la réparation a échoué.
+        """
+        from script.odoo.migration import menu_action_repair as mar
+
+        rapport = mar.scan(database_name)
+        if rapport.get("error"):
+            print(
+                f"⚠️ {t('Cannot check the menu actions of')}"
+                f" '{database_name}' : {rapport['error'][-500:]}"
+            )
+            return False
+        for r in rapport.get("unhandled") or []:
+            print(
+                f"⚠️ {mar.label(r)} : {r['action']!r}"
+                f" {t('is a menu action the tool cannot check')}"
+            )
+        lignes = rapport.get("rows") or []
+        if not lignes:
+            return []
+        fait = mar.apply(database_name, lignes)
+        if fait.get("error"):
+            print(
+                f"❌ {t('Menu action repair failed, nothing changed')} :"
+                f" {fait['error'][-500:]}"
+            )
+            return False
+        etape = f"{str(version).split('.')[0]}.0"
+        # Une entrée par module : note_module_action n'en garde qu'une par
+        # (étape, action, module), le détail liste donc tous ses menus.
+        dct_module = {}
+        for r in lignes:
+            print(
+                f"🧭 {mar.label(r)} : {r['action']}"
+                f" {t('no longer exists, the menu becomes a folder')}"
+            )
+            xmlid = r.get("xmlid") or ""
+            dct_module.setdefault(xmlid.split(".", 1)[0], []).append(
+                f"{mar.label(r)} : {r['action']}"
+            )
+        for module, lst_detail in dct_module.items():
+            self.note_module_action(
+                etape, "menu_action_cleared", module, " ; ".join(lst_detail)
+            )
+        self.lst_command_executed.append(
+            f"# Menu actions on {database_name}:"
+            f" {len(lignes)} stale reference(s) cleared"
+        )
+        self.dct_progression["command_executed"] = self.lst_command_executed
+        self.write_config()
+        return lignes
 
     @staticmethod
     def restore_command(database_name, file_path, filestore_json, neutralize):

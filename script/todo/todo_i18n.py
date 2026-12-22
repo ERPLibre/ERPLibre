@@ -35788,6 +35788,26 @@ TRANSLATIONS = {
         "fr": "Non installé : les données d'un module en demandaient l'installation pendant le palier",
         "en": "Not installed: module data asked to install it during the hop",
     },
+    "Menu action cleared: the action no longer exists, the menu stays a folder": {
+        "fr": "Action de menu retirée : l'action n'existe plus, le menu reste un dossier",
+        "en": "Menu action cleared: the action no longer exists, the menu stays a folder",
+    },
+    "Cannot check the menu actions of": {
+        "fr": "Impossible de vérifier les actions de menu de",
+        "en": "Cannot check the menu actions of",
+    },
+    "is a menu action the tool cannot check": {
+        "fr": "est une action de menu que l'outil ne sait pas vérifier",
+        "en": "is a menu action the tool cannot check",
+    },
+    "Menu action repair failed, nothing changed": {
+        "fr": "La réparation des actions de menu a échoué, rien n'a changé",
+        "en": "Menu action repair failed, nothing changed",
+    },
+    "no longer exists, the menu becomes a folder": {
+        "fr": "n'existe plus, le menu devient un dossier",
+        "en": "no longer exists, the menu becomes a folder",
+    },
     "module change(s) asked by module data during the": {
         "fr": "changement(s) de module demandé(s) par les données d'un module pendant le",
         "en": "module change(s) asked by module data during the",
