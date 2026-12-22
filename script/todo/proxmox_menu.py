@@ -1679,11 +1679,14 @@ class ProxmoxMenuMixin:
 
         Une spec que le registre qemu_erp refuse s'arrête avant toute
         création, comme en QEMU/KVM ; la RAM d'une VM sous le minimum de
-        son ERP est relevée avant, et dite.
+        son ERP est relevée avant, et dite, comme les outils que son ERP lui
+        écarte (qemu_erp.tools_notes).
         """
         from script.todo.qemu_deploy import _SansInternetImpossible
 
         for note in erp.ram_notes(erp.raise_app_ram(spec)):
+            print(f"  ⚠ {note}")
+        for note in erp.tools_notes(spec):
             print(f"  ⚠ {note}")
         refus = erp.install_refusals(spec)
         if refus:
@@ -1942,10 +1945,13 @@ class ProxmoxMenuMixin:
         # une VM ARM n'aura pas Android Studio, un serveur aucun des IDE. Le
         # plan les additionne déjà à l'écran ; sans eux ici, la VM naissait
         # avec le disque d'un serveur nu et GNOME le remplissait.
+        # Un outil que l'ERP de la VM écarte (qemu_erp.venv_tools_skipped)
+        # n'est pas posé, et ne pèse donc pas.
         marge += extras_disk_gb(
             dict(vm, desktop=vm.get("desktop", spec.get("desktop")) or ""),
             spec.get("vm_tools") or (),
             extras_tables(self._qemu_guest_context()),
+            cmd if spec.get("install") else None,
         )
         return f"{gigs + marge}G" if marge else demande
 
@@ -2668,6 +2674,7 @@ class ProxmoxMenuMixin:
                     vm.get("arch") or "amd64",
                     bool(vm.get("desktop")),
                     vm.get("distro") or "",
+                    install_cmd=cmd_install,
                 )
             ),
             no_git_identity=False,
@@ -3476,11 +3483,12 @@ class ProxmoxMenuMixin:
 
         hote = self._pve_host(ask=False) or {}
         cle = {"target": hote.get("target"), "vmid": vm.get("vmid")}
+        entree = self._qemu_session_entry(vm["name"], cle)
         cible = dict(
-            self._qemu_session_entry(vm["name"], cle),
+            entree,
             name=vm["name"],
             ip=ip,
-            user=self._qemu_vm_user(vm["name"], cle),
+            user=self._qemu_vm_user(vm["name"], cle, entry=entree),
             # La même forme que les entrées du suivi (« addr » : l'adresse
             # interne, routable depuis l'hôte), relue de l'hôte retenu :
             # celle notée au déploiement a pu changer depuis.

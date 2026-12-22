@@ -137,7 +137,15 @@ Les unités démarrent après PostgreSQL et sont activées au démarrage :
 `[web] num_proxies = 1` : trytond croit un niveau de `X-Forwarded-For`,
 `-Proto`, `-Host`, si bien que les URL et les adresses des clients sont
 celles que nginx a reçues. `--web direct` lie `0.0.0.0` et ne croit aucun
-en-tête relayé.
+en-tête relayé. Sans nginx pour lire chaque requête en entier d'abord,
+gunicorn prend alors des workers `gthread` de 4 fils chacun : une nouvelle
+connexion qui n'envoie rien pendant 5 s retourne au sélecteur de gunicorn au
+lieu de tenir un worker (gunicorn 27), et les autres clients sont servis sur
+les fils restants. Un client qui envoie ses premiers octets puis fait traîner
+le reste de sa requête tient encore un fil sans échéance, que `--timeout` ne
+reprend pas : seul `--web proxy`, où nginx lit chaque requête en entier,
+protège pleinement des clients lents. L'application WSGI de trytond tient les
+fils : son propre serveur Werkzeug ouvre un fil par requête.
 
 `trytond-admin` et les données de démonstration tournent sous
 `tryton_<instance>`, le fichier du mot de passe admin écrit en 0600 à ce

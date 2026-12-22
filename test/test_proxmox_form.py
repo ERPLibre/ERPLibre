@@ -360,6 +360,49 @@ class TestLeDisquePromis(unittest.TestCase):
             "20G",
         )
 
+    def test_a_tool_the_erp_skips_takes_no_disk(self):
+        """La compilation mobile cochée pèse sur le disque d'une VM Odoo et
+        non sur celui d'une VM Tryton, dont l'ERP ne pose pas .venv.erplibre
+        et qui ne la reçoit donc pas : la même règle que la voie libvirt
+        (_qemu_tools_disk_gb) et que l'aperçu du formulaire."""
+        import sys
+
+        sys.argv = ["todo.py"]
+        from script.todo.deploy_form_extras import (
+            extras_disk_gb,
+            extras_tables,
+        )
+        from script.todo.qemu_erp import tryton as tq
+        from script.todo.todo import TODO
+
+        todo = TODO.__new__(TODO)
+        tryton = tq.install_cmd(tq.APP.default_version())
+        odoo = "make install_os && make install_odoo_18"
+        vm = {
+            "disk": "20G",
+            "arch": "amd64",
+            "distro": "ubuntu",
+            "desktop": "",
+        }
+
+        def taille(cmd):
+            spec = {
+                "install": {"branch": "develop", "cmd": cmd},
+                "vm_tools": ("mobile",),
+            }
+            return todo._pve_disk_with_margin(vm, spec)
+
+        marge = TODO.ERPLIBRE_EXTRA_DISK_GB
+        mobile = todo._QEMU_VM_TOOLS["mobile"]["disk_gb"]
+        self.assertEqual(f"{20 + marge + mobile}G", taille(odoo))
+        self.assertEqual(f"{20 + marge}G", taille(tryton))
+        # L'aperçu du formulaire suit la même règle, et sans commande
+        # (aucune installation) rien n'est écarté.
+        tab = extras_tables(todo._qemu_guest_context())
+        self.assertEqual(mobile, extras_disk_gb(vm, ("mobile",), tab, odoo))
+        self.assertEqual(0, extras_disk_gb(vm, ("mobile",), tab, tryton))
+        self.assertEqual(mobile, extras_disk_gb(vm, ("mobile",), tab))
+
 
 class TestDeuxVmDuMemeNom(unittest.TestCase):
     """Sur Proxmox, seul le VMID est unique : deux VM du même hôte peuvent

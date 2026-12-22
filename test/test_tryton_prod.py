@@ -53,6 +53,7 @@ from script.nginx import deploy_nginx_and_certbot as ngx  # noqa: E402
 from script.todo import qemu_erp as erp  # noqa: E402
 from script.todo import qemu_install_monitor as mon  # noqa: E402
 from script.todo.qemu_erp import access  # noqa: E402
+from script.todo.qemu_erp import erpnext as en  # noqa: E402
 from script.todo.qemu_erp import tryton as tq  # noqa: E402
 from script.todo.qemu_install import nginx_kit_b64  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
@@ -213,6 +214,27 @@ class TestLesUnites(unittest.TestCase):
             "--bind 0.0.0.0:8000",
             self.rendu("0.0.0.0")["erplibre-tryton-demo.service"],
         )
+
+    def test_direct_gunicorn_serves_slow_clients_on_threads(self):
+        """Sans nginx devant lui, gunicorn prend gthread et ses fils ;
+        derrière nginx, l'ouvrier sync reste, et la ligne est la même."""
+        serveur = "erplibre-tryton-demo.service"
+        direct = self.rendu("0.0.0.0")[serveur]
+        self.assertIn(
+            "ExecStart=/opt/t/venv/bin/gunicorn --no-control-socket"
+            " --workers 2 --worker-class gthread --threads 4"
+            " --bind 0.0.0.0:8000 --timeout 120"
+            " --access-logfile - trytond.application:app\n",
+            direct,
+        )
+        for host in units.LOOPBACK_HOSTS:
+            with self.subTest(host):
+                self.assertNotIn("--worker-class", self.rendu(host)[serveur])
+                self.assertNotIn("--threads", self.rendu(host)[serveur])
+        # Les unités cron et worker ne changent pas avec l'adresse.
+        proxy = self.rendu()
+        for nom in units.prod_unit_names("demo")[1:]:
+            self.assertEqual(proxy[nom], self.rendu("0.0.0.0")[nom])
 
     def test_a_path_with_a_space_is_refused(self):
         with self.assertRaises(ValueError):
@@ -946,6 +968,192 @@ class TestLeSuiviEtLeGuide(unittest.TestCase):
         m = access.get(access.DIRECT)
         self.assertIn(":8000", access.mode_label(m, tq.PORT))
         self.assertIn(":8069", access.mode_label(m))
+
+
+class TestUneEntreeDAvantLaProduction(unittest.TestCase):
+    """Une VM Tryton surchargée sous un profil commun Odoo de production,
+    écrite quand Tryton ne s'installait qu'en développement : sa spec
+    porte la case Production, sa commande est celle du développement, et
+    son entrée du suivi n'a pas de clé « prod » — le suivi ne l'écrivait
+    pour aucune VM. Recréée ou ouverte, elle reste de développement."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.spec = {
+            "install": {
+                "branch": "develop",
+                "prod": True,
+                "cmd": ODOO_18,
+                "app": "odoo",
+                "access": access.SELF_SIGNED,
+                "domain": "",
+                "email": "",
+            },
+            "vms": [
+                {
+                    "name": "vm-t",
+                    "distro": "debian",
+                    "version": "13",
+                    "install_cmd": CMD,
+                    "app": "tryton",
+                    "access": "",
+                }
+            ],
+            "existing": [],
+        }
+        chemin = Path(self.tmp.name, "vm-t.spec.json")
+        chemin.write_text(json.dumps(self.spec))
+        self.ancienne = {
+            "name": "vm-t",
+            "ip": "192.0.2.8",
+            "app": "tryton",
+            "remote_cmd": todo()._qemu_erplibre_remote_cmd(
+                "develop", CMD, False
+            ),
+            "spec_file": str(chemin),
+        }
+
+    def nouvelle(self, mode=access.DIRECT, prod=True):
+        """L'entrée d'une VM Tryton installée en production ; `prod` faux,
+        sans la clé « prod », comme le suivi l'écrivait avant de la
+        porter."""
+        entree = dict(
+            self.ancienne,
+            remote_cmd=todo()._qemu_erplibre_remote_cmd(
+                "develop", CMD, True, web_access={"access": mode}
+            ),
+        )
+        if prod:
+            entree["prod"] = True
+        return entree
+
+    def test_the_old_entry_reads_as_development(self):
+        self.assertNotIn("prod", self.ancienne)
+        self.assertNotIn(tq.PROD_FLAG, self.ancienne["remote_cmd"])
+        self.assertFalse(erp.entry_prod(self.ancienne))
+        # La clé « prod » ne contredit pas la commande lancée.
+        self.assertFalse(erp.entry_prod(dict(self.ancienne, prod=True)))
+        for mode in access.ALL_KEYS:
+            for prod in (True, False):
+                with self.subTest(mode=mode, prod=prod):
+                    self.assertTrue(erp.entry_prod(self.nouvelle(mode, prod)))
+
+    def test_the_old_spec_replays_in_development(self):
+        rejouee = mon.read_vm_spec(self.ancienne)
+        self.assertFalse(rejouee["install"]["prod"])
+        self.assertEqual(
+            {**self.spec["install"], "prod": False}, rejouee["install"]
+        )
+        self.assertEqual(self.spec["vms"], rejouee["vms"])
+        vm, install = rejouee["vms"][0], rejouee["install"]
+        self.assertEqual(access.DIRECT, erp.vm_access(vm, install))
+        cmd = todo()._qemu_erplibre_remote_cmd(
+            "develop",
+            vm["install_cmd"],
+            install["prod"],
+            web_access=erp.vm_access_fields(vm, install),
+        )
+        self.assertEqual(self.ancienne["remote_cmd"], cmd)
+
+    def test_the_old_spec_replays_in_development_whatever_prod_says(self):
+        rejouee = mon.read_vm_spec(dict(self.ancienne, prod=True))
+        self.assertFalse(rejouee["install"]["prod"])
+
+    def test_a_production_entry_replays_its_spec_unchanged(self):
+        mode = erp.vm_access(self.spec["vms"][0], self.spec["install"])
+        for prod in (True, False):
+            with self.subTest(prod=prod):
+                entree = self.nouvelle(mode, prod)
+                rejouee = mon.read_vm_spec(entree)
+                self.assertEqual(self.spec, rejouee)
+                vm, install = rejouee["vms"][0], rejouee["install"]
+                cmd = todo()._qemu_erplibre_remote_cmd(
+                    "develop",
+                    vm["install_cmd"],
+                    install["prod"],
+                    web_access=erp.vm_access_fields(vm, install),
+                )
+                self.assertEqual(entree["remote_cmd"], cmd)
+
+    def test_other_entries_are_left_as_written(self):
+        # Sans commande lancée, l'entrée en croit « prod », et sa spec se
+        # rejoue telle quelle.
+        sans = {k: v for k, v in self.ancienne.items() if k != "remote_cmd"}
+        self.assertFalse(erp.entry_prod(sans))
+        self.assertTrue(erp.entry_prod(dict(sans, prod=True)))
+        self.assertEqual(self.spec, erp.replay_spec(self.spec, sans))
+        # Dolibarr s'installe en développement quelle que soit la case, et
+        # sa spec se rejoue telle quelle.
+        dolibarr = dict(self.ancienne, app="dolibarr")
+        self.assertFalse(erp.entry_prod(dolibarr))
+        self.assertEqual(self.spec, erp.replay_spec(self.spec, dolibarr))
+        self.assertFalse(erp.entry_prod({"app": "tryton"}))
+        self.assertIsNone(erp.replay_spec(None, self.ancienne))
+        sans_install = {"vms": [], "install": None}
+        self.assertIs(
+            sans_install, erp.replay_spec(sans_install, self.ancienne)
+        )
+
+    def spec_pve(self, cmd, app):
+        """La spec Proxmox VE d'une VM écrite avant la production de son
+        ERP : l'hôte, le VMID, et la clé « prod » de premier niveau que
+        proxmox_deploy_form recopie du bloc d'installation."""
+        vm = dict(self.spec["vms"][0], install_cmd=cmd, app=app, vmid=4242)
+        return {
+            **self.spec,
+            "host": {"target": "root@pve.example.invalid", "sudo": ""},
+            "prod": True,
+            "vms": [vm],
+        }
+
+    def test_an_old_proxmox_spec_replays_in_development(self):
+        for app, cmd in (("tryton", CMD), ("erpnext", en.install_cmd("16"))):
+            with self.subTest(app=app):
+                spec = self.spec_pve(cmd, app)
+                chemin = Path(self.tmp.name, f"{app}.spec.json")
+                chemin.write_text(json.dumps(spec))
+                lancee = todo()._qemu_erplibre_remote_cmd(
+                    "develop", cmd, False
+                )
+                ancienne = dict(
+                    self.ancienne,
+                    app=app,
+                    remote_cmd=lancee,
+                    spec_file=str(chemin),
+                )
+                self.assertFalse(erp.entry_prod(ancienne))
+                rejouee = mon.read_vm_spec(ancienne)
+                self.assertTrue(mon.is_pve_spec(rejouee))
+                self.assertFalse(rejouee["prod"])
+                self.assertFalse(rejouee["install"]["prod"])
+                self.assertEqual(
+                    {**spec, "prod": False, "install": rejouee["install"]},
+                    rejouee,
+                )
+                # La recréation sur l'hôte passe la clé de premier niveau à
+                # la commande distante (proxmox_menu._pve_after_create).
+                vm = rejouee["vms"][0]
+                refaite = todo()._qemu_erplibre_remote_cmd(
+                    "develop",
+                    vm["install_cmd"],
+                    bool(rejouee.get("prod")),
+                    web_access=erp.vm_access_fields(vm, rejouee["install"]),
+                )
+                self.assertNotIn(tq.PROD_FLAG, refaite)
+                self.assertEqual(lancee, refaite)
+                # Une entrée de production rejoue sa spec telle quelle.
+                production = dict(
+                    ancienne,
+                    remote_cmd=todo()._qemu_erplibre_remote_cmd(
+                        "develop",
+                        cmd,
+                        True,
+                        web_access={"access": access.DIRECT},
+                    ),
+                )
+                self.assertTrue(erp.entry_prod(production))
+                self.assertEqual(spec, mon.read_vm_spec(production))
 
 
 class TestLaRelance(unittest.TestCase):

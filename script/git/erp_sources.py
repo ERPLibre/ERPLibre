@@ -38,8 +38,10 @@ ERP_SOURCES = {
 
 
 def flag(erp):
-    """Le nom d'attribut argparse du drapeau `--with_<erp>`."""
-    return f"with_{erp}"
+    """Le nom du drapeau `--with_<erp>` sans ses tirets de tête, qui est
+    aussi son attribut argparse : un « - » du nom de l'ERP y devient « _ »,
+    comme argparse le ferait de la destination."""
+    return f"with_{erp}".replace("-", "_")
 
 
 def checkouts():

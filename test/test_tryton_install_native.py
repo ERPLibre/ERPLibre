@@ -280,6 +280,13 @@ class Base(unittest.TestCase):
     def etat(self, *parts):
         return Path(self.tmp.name, "data", "ERPLibre", "tryton", *parts)
 
+    def reprise(self):
+        """La ligne qui dit une étape reprenable, dans la langue de t() :
+        chercher le texte anglais réussirait toujours sous une autre."""
+        return install_native.t(
+            "Nothing was undone: running again resumes at this step."
+        )
+
 
 class TestRefus(Base):
     def test_systemes_refuses_avant_toute_ecriture(self):
@@ -295,7 +302,7 @@ class TestRefus(Base):
                 self.assertEqual(code, 1)
                 self.assertEqual(runner.lances, [])
                 self.assertFalse(self.etat().exists())
-                self.assertNotIn("running again resumes", self.texte)
+                self.assertNotIn(self.reprise(), self.texte)
 
     def test_instance_existante_sur_un_autre_port(self):
         registre = self.racine / lib_tryton.REGISTRY

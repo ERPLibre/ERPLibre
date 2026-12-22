@@ -167,6 +167,22 @@ class TestFusionGenerique(Banc):
                     attendu, fusion.default_input_paths(with_new_manifest=True)
                 )
 
+    def test_un_nom_a_tiret_donne_un_drapeau_lisible(self):
+        with table("acme-erp"):
+            self.assertEqual("with_acme_erp", erp_sources.flag("acme-erp"))
+            config = fusion.get_config(["--with_acme_erp"])
+            self.assertTrue(getattr(config, erp_sources.flag("acme-erp")))
+
+    def test_une_chaine_seule_vaut_un_nom(self):
+        """« acme » passé seul n'active pas « ac », sa sous-chaîne."""
+        with table("ac", "acme"):
+            ac, acme = self.lister("ac"), self.lister("acme")
+            chemins = fusion.default_input_paths(
+                with_erps="acme", with_new_manifest=True
+            )
+            self.assertIn(acme, chemins)
+            self.assertNotIn(ac, chemins)
+
     def test_l_ordre_est_celui_de_la_table(self):
         for ordre in (("acme", "zeta"), ("zeta", "acme")):
             with self.subTest(ordre=ordre), table(*ordre):

@@ -85,6 +85,9 @@ SECRETS_FILE = f"$HOME/.local/share/ERPLibre/erpnext/{INSTANCE}/secrets.env"
 PYTHON = lib_erpnext.PYTHON
 # Clone ERPLibre d'une VM de production, où vit le registre des instances.
 PROD_EL_DIR = pinned.PROD_EL_DIR
+# Ce que la commande de production ajoute à celle de développement
+# (install_cmd) : le suivi y lit qu'une VM est de production (prod_flag).
+PROD_FLAG = " --mode prod "
 # Le site nginx d'ERPNext : son gabarit, gunicorn sur PORT, socketio sur
 # SOCKETIO_PORT, le dossier sites/ du bench de production et son site.
 NGINX_SITE_ARGS = (
@@ -152,7 +155,7 @@ def install_cmd(series, web=None, apps=()):
         raise ValueError(f"ERPNext: unknown optional apps {inconnues}")
     apps = tuple(k for k in cles if k in set(apps or ()))
     choisies = f" --apps {','.join(apps)}" if apps else ""
-    prod = f" --mode prod --web {web}" if web else ""
+    prod = f"{PROD_FLAG}--web {web}" if web else ""
     return (
         f"{PYTHON} -u script/erpnext/install_native.py --instance {INSTANCE}"
         f" --port {PORT} --series {series}{choisies}{prod} --yes"
@@ -358,6 +361,7 @@ APP = ErpApp(
     versions=versions,
     access_modes=access.ALL_KEYS,
     prod_cmd=prod_cmd,
+    prod_flag=PROD_FLAG,
     nginx_site_args=NGINX_SITE_ARGS,
     nginx_probe_path=NGINX_PROBE_PATH,
     offline_files=offline_files,

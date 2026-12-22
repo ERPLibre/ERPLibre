@@ -46,6 +46,20 @@ from script.erp_common import prod as common_prod
 # la commande ne la change pas, l'unité ne pose pas FORWARDED_ALLOW_IPS.
 GUNICORN_WORKERS = 2
 GUNICORN_THREADS = 4
+# Option de gunicorn sur une adresse joignable d'ailleurs que la boucle
+# locale (--web direct), sans mandataire qui tamponne. Le gthread du fork
+# de frappe confie une connexion à un fil dès son acceptation, et ce fil
+# attend la requête sans délai : quatre clients muets par processus
+# arrêtent le site. --enable-adaptive-queueing (fork de frappe, fils >= 2,
+# sans TLS) tient la connexion dans le sélecteur jusqu'à ce que sa ligne de
+# requête soit arrivée et ferme au bout du keepalive celle qui n'arrive pas
+# ; les fils se partagent alors en une voie rapide et une voie lente. Un
+# client qui fait traîner ses en-têtes ou son corps après la ligne de
+# requête tient encore un fil : seul --web proxy, où nginx lit la requête
+# entière, en protège pleinement.
+GUNICORN_DIRECT_OPTION = "--enable-adaptive-queueing"
+# Adresses de liaison où seul l'hôte lui-même joint gunicorn.
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 GUNICORN_TIMEOUT = 120
 GUNICORN_GRACEFUL = 30
 GUNICORN_MAX_REQUESTS = 5000
@@ -198,8 +212,9 @@ def render_prod_units(instance, user, bench, node, path, home, host, port):
     locale (SOCKETIO_LOOPBACK), quel que soit `host` ; les ouvriers et le
     planificateur passent par frappe.utils.bench_helper depuis sites/,
     comme « bench worker » et « bench schedule ». gunicorn et les ouvriers
-    s'arrêtent à chaud (STOP_MODE), dans leur TimeoutStopSec. Lève
-    ValueError pour un chemin à espace.
+    s'arrêtent à chaud (STOP_MODE), dans leur TimeoutStopSec. Un `host`
+    hors de LOOPBACK_HOSTS sert les clients sans mandataire : gunicorn y
+    prend GUNICORN_DIRECT_OPTION. Lève ValueError pour un chemin à espace.
     """
     common_prod.no_space(bench, node, path, home)
     sites = f"{bench}/sites"
@@ -226,12 +241,13 @@ def render_prod_units(instance, user, bench, node, path, home, host, port):
             extra=extra,
         )
 
+    direct = "" if host in LOOPBACK_HOSTS else f" {GUNICORN_DIRECT_OPTION}"
     gunicorn = (
         f"{bench}/env/bin/gunicorn --chdir {sites}"
         f" --pythonpath {bench}/config --bind {host}:{port}"
         f" --workers {GUNICORN_WORKERS} --threads {GUNICORN_THREADS}"
         " --worker-class gthread --worker-tmp-dir /dev/shm"
-        f" --timeout {GUNICORN_TIMEOUT}"
+        f"{direct} --timeout {GUNICORN_TIMEOUT}"
         f" --graceful-timeout {GUNICORN_GRACEFUL}"
         f" --max-requests {GUNICORN_MAX_REQUESTS}"
         f" --max-requests-jitter {GUNICORN_JITTER}"

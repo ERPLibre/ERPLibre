@@ -41,6 +41,7 @@ from test_todo_deploy_form_parity import TEXTUAL  # noqa: E402
 from script.nginx import deploy_nginx_and_certbot as ngx  # noqa: E402
 from script.todo import qemu_erp as erp  # noqa: E402
 from script.todo import qemu_install_monitor as mon  # noqa: E402
+from script.todo.qemu_access import QemuAccessMixin  # noqa: E402
 from script.todo.qemu_erp import access  # noqa: E402
 from script.todo.qemu_erp import dolibarr as qd  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
@@ -649,6 +650,28 @@ class TestLeTestDUneVm(unittest.TestCase):
         self.assertEqual("u1", TODO._qemu_session_user("vm-t"))
         self.assertEqual({}, TODO._qemu_session_entry("vm-absente"))
         self.assertEqual("", TODO._qemu_session_user("vm-absente"))
+
+    def test_the_sessions_are_read_once_per_test(self):
+        """L'entrée du suivi donne aussi le compte : les session.json ne
+        sont parcourus qu'une fois, en QEMU comme derrière Proxmox."""
+        self.note(app="dolibarr", identity="/k/id")
+        vrai = QemuAccessMixin._qemu_session_entry
+        for lance in (self.qemu, self.pve):
+            with self.subTest(lance.__name__):
+                appels = []
+
+                def compte(*a, **k):
+                    appels.append(a)
+                    return vrai(*a, **k)
+
+                with mock.patch.object(
+                    QemuAccessMixin,
+                    "_qemu_session_entry",
+                    staticmethod(compte),
+                ):
+                    lance()
+                self.assertEqual(1, len(appels))
+        self.assertIn("u1@192.0.2.8", self.tunnels[0])
 
     def test_an_odoo_vm_without_entry_opens_8069_as_before(self):
         self.qemu()

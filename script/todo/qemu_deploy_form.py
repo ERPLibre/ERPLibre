@@ -629,17 +629,15 @@ def run_deploy_form(ctx, run_app: bool = True):
             d'ERPLibre dès qu'on touchait au choix générique, ce qui vide le
             mot de son sens.
 
-            Les deux se résolvent AVANT d'être figés : « » y signifie « celle
-            du formulaire », et geler une chaîne vide ne gèlerait rien."""
+            Les deux se résolvent AVANT d'être figés (_lock_choice_fields)
+            : « » y signifie « celle du formulaire », et geler une chaîne
+            vide ne gèlerait rien."""
             vm = self.rows[index]["vm"]
             return {
                 "vcpus": vm["vcpus"],
                 "ram": vm["ram"],
                 "disk": vm["disk"],
-                "desktop": vm.get("desktop") or "",
-                "branch": vm.get("branch") or self._branch(),
-                **self._row_install_fields(index),
-                **self._row_access_lock(index),
+                **self._lock_choice_fields(index),
             }
 
         def _recompute(self):
@@ -690,7 +688,9 @@ def run_deploy_form(ctx, run_app: bool = True):
                 # Le bureau et les outils ne pèsent que sur les VM qui
                 # les reçoivent RÉELLEMENT : Android Studio n'existe qu'en
                 # x86_64, les extensions GNOME n'ont de sens que sous GNOME.
-                row["disk_gb"] += self._extras_disk_gb(row["vm"], tools)
+                row["disk_gb"] += self._extras_disk_gb(
+                    row["vm"], tools, cmd_vm if installe else None
+                )
             # Le plan doit MONTRER qu'une VM a été personnalisée : sans marque,
             # deux lignes aux ressources différentes n'ont aucune explication à
             # l'écran, et la surcharge est oubliée à la relecture. Le drapeau
@@ -1408,8 +1408,10 @@ def run_deploy_form(ctx, run_app: bool = True):
                     severity="warning",
                 )
                 return
-            # Une VM sous la RAM minimale de son ERP est relevée, et dite.
+            # Une VM sous la RAM minimale de son ERP est relevée, et dite ;
+            # de même les outils que son ERP lui écarte.
             notes = erp.ram_notes(erp.raise_app_ram(spec))
+            notes += erp.tools_notes(spec)
             if notes:
                 self.notify(" — ".join(notes), severity="warning", timeout=12)
             # Une VM Dolibarr sur un système qui la refuse, ou hors ligne :

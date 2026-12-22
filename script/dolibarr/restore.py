@@ -33,6 +33,7 @@ import time
 from script.dolibarr import backup, container_plan, install_files
 from script.dolibarr.run import served_version
 from script.erp_common import archive as common_archive
+from script.erp_common import db as common_db
 
 MEMBERS = {
     "manifest.json",
@@ -349,7 +350,7 @@ def _container(s):
         "rootless": bool(fiche["sans_sudo"] and fiche.get("rootless")),
     }
     db, web, cron = e["containers"]
-    dbn = f"dolibarr_{s.name}"
+    dbn = common_db.db_name("dolibarr", s.name)
 
     def cmd(args):
         return container_runtime.commande(fiche, args)

@@ -149,6 +149,14 @@ class QemuDeployMixin:
         if not final_cmd:
             final_cmd = f"make install_os && make {self.ERPLIBRE_ODOO_TARGET}"
         prod = self._qemu_effective_prod(prod, final_cmd)
+        # Un ERP qui ne pose pas .venv.erplibre ne reçoit pas les outils qui
+        # en dépendent : la VM s'installe sans eux, et son journal le dit.
+        app_vm = erp.app_for_cmd(final_cmd)
+        sautes = erp.venv_tools_skipped(tools, app_vm)
+        note_venv = ""
+        if sautes:
+            tools = [k for k in tools if k not in sautes]
+            note_venv = f'echo "   ⚠ {erp.venv_tools_note(app_vm, sautes)}"; '
         # Profils AVEC Odoo (install_odoo*) uniquement : après l'install, on
         # enregistre Odoo comme service systemd (enable + start). Pas pour
         # « ERPLibre seul », « mobile » ni « Déploiement ».
@@ -235,8 +243,7 @@ class QemuDeployMixin:
             chain.append(f"{{ {after_cmd} }}")
         install_chain = " && ".join(chain)
         return (
-            "set -e; "
-            + self._qemu_cloud_init_wait()
+            "set -e; " + note_venv + self._qemu_cloud_init_wait()
             # Coupé AVANT les apt-get ci-dessous : sinon apt-daily peut reprendre
             # le verrou entre l'attente cloud-init et l'installation.
             + no_auto_upgrade
@@ -1178,7 +1185,8 @@ class QemuDeployMixin:
         l'hôte, y compris ce qui ne changera PAS (VM existantes).
 
         La RAM d'une VM sous le minimum de son ERP y est d'abord relevée
-        (qemu_erp.raise_app_ram), et dite : le récapitulatif montre ce qui
+        (qemu_erp.raise_app_ram), et dite, comme les outils qu'une VM ne
+        recevra pas (qemu_erp.tools_notes) : le récapitulatif montre ce qui
         sera créé."""
         from script.todo.deploy_form_lib import desktop_ram
 
@@ -1186,6 +1194,8 @@ class QemuDeployMixin:
         branch = install["branch"] if install else None
         print(f"\n── {t('Final review before deployment')} ──")
         for note in erp.ram_notes(erp.raise_app_ram(spec)):
+            print(f"  ⚠ {note}")
+        for note in erp.tools_notes(spec):
             print(f"  ⚠ {note}")
         print(f"  {t('VMs to create:')} {len(spec['vms'])}")
         for vm in spec["vms"]:
@@ -1572,14 +1582,18 @@ class QemuDeployMixin:
         # Studio, c'est l'archive téléchargée PUIS son contenu déplié. Compté
         # ici plutôt qu'au petit bonheur, sinon l'installation se termine sur un
         # disque plein après une heure.
-        extra += self._qemu_tools_disk_gb(vm_tools, arch, desktop, d)
+        extra += self._qemu_tools_disk_gb(
+            vm_tools, arch, desktop, d, install_cmd=install_cmd
+        )
         # Ce que le guide de connexion annoncera. FILTRÉ par la machine, et
         # non la liste cochée pour le parc : Android Studio n'existe qu'en
         # x86_64 et les extensions GNOME n'ont pas de sens sans bureau —
         # annoncer un outil qui ne sera pas posé enverrait chercher une
         # commande absente. Rien n'est installé par deploy_qemu.py, qui ne
         # s'en sert que pour écrire /etc/motd.
-        retenus = self._qemu_tools_for(vm_tools, arch, desktop, d)
+        retenus = self._qemu_tools_for(
+            vm_tools, arch, desktop, d, install_cmd=install_cmd
+        )
         if retenus:
             parts += ["--vm-tools", ",".join(retenus)]
         # TOUJOURS, même sans supplément : sans le drapeau, deploy_qemu.py

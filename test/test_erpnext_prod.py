@@ -183,6 +183,28 @@ class TestLesUnites(unittest.TestCase):
         direct = self.rendu("0.0.0.0")[units.prod_unit_names("demo")[0]]
         self.assertIn("--bind 0.0.0.0:8000", direct)
 
+    def test_direct_gunicorn_parks_connections_until_their_request(self):
+        """Sans nginx devant lui, gunicorn tient une connexion hors des fils
+        jusqu'à sa ligne de requête ; derrière nginx, la ligne est celle
+        de frappe_docker, sans l'option."""
+        web = units.prod_unit_names("demo")[0]
+        direct = self.rendu("0.0.0.0")[web]
+        self.assertIn(
+            "--worker-class gthread --worker-tmp-dir /dev/shm"
+            " --enable-adaptive-queueing --timeout 120",
+            direct,
+        )
+        for host in units.LOOPBACK_HOSTS:
+            with self.subTest(host):
+                self.assertNotIn("adaptive", self.rendu(host)[web])
+        proxy = self.rendu()
+        self.assertEqual(
+            proxy[web].replace(" --bind 127.0.0.1:", " --bind 0.0.0.0:"),
+            direct.replace(" --enable-adaptive-queueing", ""),
+        )
+        for nom in units.prod_unit_names("demo")[1:]:
+            self.assertEqual(proxy[nom], self.rendu("0.0.0.0")[nom])
+
     def test_socketio_workers_and_scheduler(self):
         noms = units.prod_unit_names("demo")
         textes = self.rendu()

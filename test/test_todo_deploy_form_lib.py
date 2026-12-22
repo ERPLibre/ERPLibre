@@ -284,6 +284,20 @@ class TestSocleDuPlan(unittest.TestCase):
         self.app._clear_overrides(("install_cmd",))
         self.assertNotIn(cle, self.app.overrides)
 
+    def test_a_lone_companion_forces_the_remount(self):
+        """Le domaine Let's Encrypt d'une rangée qui suit le mode commun
+        part avec « access », et la rangée se remonte, sa saisie libre
+        comprise."""
+        cle = self.app._row_key(0)
+        self.app.overrides[cle] = {"access_domain": "vm.example.org"}
+        self.app._shown_ids = ("x",)
+        self.app._clear_overrides(("access",))
+        self.assertNotIn(cle, self.app.overrides)
+        self.assertEqual((), self.app._shown_ids)
+        self.app._shown_ids = ("x",)
+        self.app._clear_overrides(("access",))
+        self.assertEqual(("x",), self.app._shown_ids)
+
     def test_the_mount_echo_is_not_input(self):
         # La valeur que le modèle porte déjà : c'est l'écho du montage.
         self.assertTrue(self.app._row_echo(0, "ram", 2048))

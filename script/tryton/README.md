@@ -125,7 +125,16 @@ The units start after PostgreSQL and are enabled at boot:
 `--web proxy` (default) binds gunicorn to `127.0.0.1` and sets
 `[web] num_proxies = 1`: trytond trusts one level of `X-Forwarded-For`,
 `-Proto`, `-Host`, so URLs and client addresses are those nginx received.
-`--web direct` binds `0.0.0.0` and trusts no forwarded header.
+`--web direct` binds `0.0.0.0` and trusts no forwarded header. With no
+nginx to read whole requests first, gunicorn then runs `gthread` workers
+with 4 threads each: a new connection that sends nothing for 5 s goes
+back to gunicorn's selector instead of holding a worker (gunicorn 27), and
+the other clients are served on the remaining threads. A client that sends
+its first bytes then trickles the rest of its request still holds a thread
+with no deadline, which `--timeout` does not reclaim: only `--web proxy`,
+where nginx reads whole requests, fully protects against slow clients.
+trytond's WSGI application is thread-safe: its own Werkzeug server runs one
+thread per request.
 
 `trytond-admin` and the demo data run as `tryton_<instance>`, the admin
 password file written 0600 to that account and removed right after.

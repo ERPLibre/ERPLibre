@@ -36,12 +36,13 @@ que deploy_nginx_and_certbot.py écrit pour lui ; Odoo n'en déclare aucun.
 Un ERP déclare aussi ce que la VM doit lui donner et ce qu'elle reçoit de
 plus : min_ram_mb, la RAM sous laquelle son installation manque de mémoire
 (raise_app_ram la relève) ; erplibre_venv, faux quand l'installation ne
-pose pas .venv.erplibre, ce qui refuse les outils qui en dépendent
-(VENV_TOOLS) et la mise à jour « git » du suivi ; clones_addons, faux quand
-aucun dépôt d'addons Odoo n'est cloné, ce qui tait l'avertissement hors
-ligne sur les miroirs git des addons ; offline_repos, les dépôts git que
-l'ERP clone lui-même, dont le pré-vol hors ligne nomme les miroirs absents ;
-extra_disk_gb, le disque que son installation ajoute à la marge d'ERPLibre.
+pose pas .venv.erplibre, ce qui écarte de la VM les outils qui en
+dépendent (VENV_TOOLS) et refuse la mise à jour « git » du suivi ;
+clones_addons, faux quand aucun dépôt d'addons Odoo n'est cloné, ce qui
+tait l'avertissement hors ligne sur les miroirs git des addons ;
+offline_repos, les dépôts git que l'ERP clone lui-même, dont le pré-vol
+hors ligne nomme les miroirs absents ; extra_disk_gb, le disque que son
+installation ajoute à la marge d'ERPLibre.
 """
 
 import itertools
@@ -236,6 +237,10 @@ class ErpApp:
     # de la version sert telle quelle, et qemu_deploy y ajoute le service
     # erplibre et nginx (Odoo).
     prod_cmd: Optional[Callable[[str, str], str]] = None
+    # Fragment que porte la commande de production de prod_cmd et jamais
+    # celle de développement : entry_prod lit dans la commande qu'une
+    # entrée du suivi a lancée si la VM est de production.
+    prod_flag: Optional[str] = None
     # Options de script/nginx/deploy_nginx_and_certbot.py qui désignent le
     # site de l'ERP ; None : celles d'Odoo, lues dans $SVC_DIR (version
     # d'Odoo, port du websocket), suivies de proxy_mode dans config.conf.
@@ -246,8 +251,9 @@ class ErpApp:
     # raise_app_ram y relève une VM. 0 n'impose rien.
     min_ram_mb: int = 0
     # Vrai quand l'installation pose .venv.erplibre dans le clone ; faux,
-    # les outils de VENV_TOOLS et les parties VENV_UPDATE_PARTS du suivi
-    # sont refusés (install_refusals, action_refusal).
+    # les outils de VENV_TOOLS sont écartés de la VM, et dits
+    # (venv_tools_skipped, tools_notes), et les parties VENV_UPDATE_PARTS
+    # du suivi refusées (action_refusal).
     erplibre_venv: bool = True
     # Vrai quand l'installation clone les dépôts d'addons Odoo des
     # manifestes ; faux, le pré-vol hors ligne ne nomme pas leurs miroirs
@@ -481,6 +487,41 @@ def raise_app_ram(spec):
     return relevees
 
 
+def venv_tools_skipped(tools, app):
+    """Les outils de `tools` qui sont dans VENV_TOOLS, dans leur ordre,
+    quand l'ERP `app` (ErpApp) ne pose pas .venv.erplibre (erplibre_venv)
+    ; [] sinon. La VM s'installe sans eux."""
+    if app.erplibre_venv:
+        return []
+    return [k for k in tools or () if k in VENV_TOOLS]
+
+
+def venv_tools_note(app, skipped):
+    """La phrase traduite qui dit que l'ERP `app` écarte les outils
+    `skipped` (venv_tools_skipped) de la VM."""
+    return t("%s does not install ERPLibre's venv; tools skipped: %s") % (
+        app.name,
+        ", ".join(skipped),
+    )
+
+
+def tools_notes(spec):
+    """« <nom>: <phrase> » par VM de `spec` dont l'ERP (vm_app) écarte des
+    outils cochés (« vm_tools ») faute de .venv.erplibre, dans l'ordre des
+    VM ; [] sans installation. Les autres VM du parc reçoivent ces
+    outils."""
+    install = spec.get("install")
+    if not install:
+        return []
+    notes = []
+    for vm in spec.get("vms") or []:
+        app = vm_app(vm, install)
+        sautes = venv_tools_skipped(spec.get("vm_tools"), app)
+        if sautes:
+            notes.append(f"{vm['name']}: {venv_tools_note(app, sautes)}")
+    return notes
+
+
 def ram_notes(relevees):
     """Une phrase traduite par VM de raise_app_ram."""
     return [
@@ -514,6 +555,59 @@ def app_of(entry):
 def app_for_entry(entry):
     """Le descripteur d'une entrée de manifeste, par app_of puis get."""
     return get(app_of(entry))
+
+
+def entry_prod(entry):
+    """Vrai quand l'entrée `entry` d'une session du suivi décrit une VM de
+    production.
+
+    Un ERP dev_only s'installe en développement quelle que soit la case du
+    formulaire. Pour un ERP à prod_flag, la commande que l'entrée a lancée
+    (« remote_cmd ») tranche seule : la VM est de production quand elle
+    porte ce fragment. La clé « prod » ne la contredit pas : une entrée
+    peut ne pas l'avoir écrite, ou y porter la case d'une installation
+    restée celle de développement. Sans « remote_cmd », comme pour un ERP
+    sans prod_flag, « prod » décide.
+    """
+    entry = entry or {}
+    app = app_for_entry(entry)
+    if app.dev_only:
+        return False
+    lancee = entry.get("remote_cmd")
+    if app.prod_flag and isinstance(lancee, str):
+        return app.prod_flag in lancee
+    return bool(entry.get("prod"))
+
+
+def replay_spec(spec, entry):
+    """La spec de création `spec` de l'entrée `entry` du suivi, telle
+    qu'elle se rejoue pour recréer la VM à l'identique.
+
+    La spec porte la case Production du formulaire, la commande lancée
+    porte ce que la VM a reçu. Pour un ERP à prod_flag dont la
+    « remote_cmd » est connue et qu'entry_prod lit en développement, une
+    spec en production rend une copie sans production : rejouée telle
+    quelle, elle installerait aujourd'hui en production la VM qui ne
+    l'était pas. La copie remet aussi à faux la clé « prod » de premier
+    niveau quand la spec en porte une : celle de Proxmox VE la recopie du
+    bloc d'installation, et c'est elle que la recréation sur l'hôte passe
+    à la commande distante. La spec d'une recréation ne porte que cette VM
+    (_qemu_spec_vm). Toute autre spec est rendue telle quelle, sans copie.
+    """
+    entry = entry or {}
+    install = (spec or {}).get("install")
+    if (
+        not install
+        or not install.get("prod")
+        or not app_for_entry(entry).prod_flag
+        or not isinstance(entry.get("remote_cmd"), str)
+        or entry_prod(entry)
+    ):
+        return spec
+    copie = {**spec, "install": {**install, "prod": False}}
+    if "prod" in spec:
+        copie["prod"] = False
+    return copie
 
 
 def choice_for_cmd(cmd):
@@ -821,19 +915,18 @@ def install_refusals(spec):
     """Les raisons de refuser `spec` avant de créer quoi que ce soit.
 
     Une VM sur un système que son ERP refuse donne « <nom>: <raison> », dans
-    l'ordre des VM ; de même une VM dont l'ERP ne pose pas .venv.erplibre
-    quand la spec coche un outil de VENV_TOOLS (« vm_tools »). Suivent les
-    refus de l'accès web (access_refusals). Une spec hors ligne ajoute
-    enfin, une fois par ERP et dans l'ordre de première apparition, le
-    offline_refusal traduit de chaque ERP qui ne s'y déploie pas. Rend []
-    sans installation.
+    l'ordre des VM. Un outil de VENV_TOOLS coché pour une VM dont l'ERP ne
+    pose pas .venv.erplibre n'est pas un refus : la VM s'installe sans lui
+    (tools_notes). Suivent les refus de l'accès web (access_refusals). Une
+    spec hors ligne ajoute enfin, une fois par ERP et dans l'ordre de
+    première apparition, le offline_refusal traduit de chaque ERP qui ne
+    s'y déploie pas. Rend [] sans installation.
     """
     install = spec.get("install")
     if not install:
         return []
     refus = []
     hors_ligne = []
-    outils_venv = [k for k in spec.get("vm_tools") or () if k in VENV_TOOLS]
     for vm in spec.get("vms") or []:
         app = vm_app(vm, install)
         if app.offline_refusal and app.offline_refusal not in hors_ligne:
@@ -843,15 +936,6 @@ def install_refusals(spec):
         )
         if raison:
             refus.append(f"{vm['name']}: {raison}")
-        if outils_venv and not app.erplibre_venv:
-            refus.append(
-                f"{vm['name']}: "
-                + t(
-                    "%s does not install ERPLibre's venv, which the tools"
-                    " %s need; untick them."
-                )
-                % (app.name, ", ".join(outils_venv))
-            )
     refus += access_refusals(spec)
     if spec.get("offline"):
         refus += [t(r) for r in hors_ligne]

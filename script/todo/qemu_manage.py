@@ -1356,11 +1356,12 @@ class QemuManageMixin:
             return
         from script.todo import qemu_install_monitor as mon
 
+        entree = self._qemu_session_entry(real)
         vm = dict(
-            self._qemu_session_entry(real),
+            entree,
             name=real,
             ip=ip,
-            user=self._qemu_vm_user(real),
+            user=self._qemu_vm_user(real, entry=entree),
         )
         # browse_web lance le navigateur par os.system (et NON
         # exec_command_live) : un navigateur texte a besoin du VRAI TTY

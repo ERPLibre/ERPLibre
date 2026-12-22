@@ -650,6 +650,20 @@ def run_proxmox_form(ctx, run_app: bool = True):
             self._recompute()
             self._mount_rows()
 
+        def _lock_fields(self, index):
+            """Comme en QEMU/KVM, le verrou recopie tout ce que la VM tient
+            d'un choix commun, pas seulement ses ressources : son type, sa
+            branche, son ERP et sa version, son accès web
+            (_lock_choice_fields). Sans eux, une VM figée change d'ERP ou
+            d'accès web au choix commun suivant."""
+            vm = self.rows[index]["vm"]
+            return {
+                "vcpus": vm["vcpus"],
+                "ram": vm["ram"],
+                "disk": vm["disk"],
+                **self._lock_choice_fields(index),
+            }
+
         def _recompute(self) -> None:
             entries = self._plan_entries()
             self.vms = build_vms(
@@ -688,7 +702,9 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 # Le bureau et les outils ne pèsent que sur les VM qui les
                 # reçoivent RÉELLEMENT : Android Studio n'existe qu'en
                 # x86_64, les extensions GNOME n'ont de sens que sous GNOME.
-                row["disk_gb"] += self._extras_disk_gb(row["vm"], outils)
+                row["disk_gb"] += self._extras_disk_gb(
+                    row["vm"], outils, cmd_vm if installe else None
+                )
             for row, entry in zip(self.rows, entries):
                 cle = entry_key(entry)
                 row["custom"] = bool(self.overrides.get(cle))
@@ -1252,8 +1268,10 @@ def run_proxmox_form(ctx, run_app: bool = True):
                 return
             if not self.credentials_check():
                 return
-            # Une VM sous la RAM minimale de son ERP est relevée, et dite.
+            # Une VM sous la RAM minimale de son ERP est relevée, et dite ;
+            # de même les outils que son ERP lui écarte.
             notes = erp.ram_notes(erp.raise_app_ram(spec))
+            notes += erp.tools_notes(spec)
             if notes:
                 self.notify(" — ".join(notes), severity="warning", timeout=12)
             # Une VM Dolibarr sur un système qui la refuse, ou hors ligne :

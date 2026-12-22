@@ -380,12 +380,14 @@ class TestLesRefus(unittest.TestCase):
         s = spec(("a", "debian", "13", ""), cmd=CMD, offline=True)
         self.assertEqual([], erp.install_refusals(s))
 
-    def test_mobile_tools_are_refused(self):
+    def test_mobile_tools_are_skipped_with_a_note(self):
         s = spec(("a", "debian", "13", ""), cmd=CMD)
         s["vm_tools"] = ("mobile",)
-        (refus,) = erp.install_refusals(s)
-        self.assertIn("ERPNext", refus)
-        self.assertIn("mobile", refus)
+        self.assertEqual([], erp.install_refusals(s))
+        (note,) = erp.tools_notes(s)
+        self.assertTrue(note.startswith("a: "))
+        self.assertIn("ERPNext", note)
+        self.assertIn("mobile", note)
 
     def test_production_applies_with_its_web_access(self):
         todo = TODO.__new__(TODO)
@@ -718,6 +720,88 @@ class LeVenvErplibre(unittest.TestCase):
         self.assertIn("git", raison)
         self.assertIn("ERPNext", raison)
         self.assertEqual("", erp.action_refusal(en.APP, "update", ["system"]))
+
+
+class TestUneEntreeDuDeveloppementSeul(unittest.TestCase):
+    """Une entrée du suivi écrite quand ERPNext ne s'installait qu'en
+    développement : sa spec porte la case Production, sa commande lancée
+    est celle du développement, et l'entrée n'a pas de clé « prod » — le
+    suivi ne l'écrivait pour aucune VM. Son tunnel mène encore socketio,
+    sa note est celle du développement, et sa recréation aussi."""
+
+    def setUp(self):
+        from script.todo import qemu_install_monitor as mon
+
+        self.mon = mon
+        self.todo = TODO.__new__(TODO)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        vm = {
+            "name": "vm-e",
+            "distro": "debian",
+            "version": "13",
+            "arch": "amd64",
+            "install_cmd": CMD,
+            "app": "erpnext",
+            "access": "",
+        }
+        # Telle que le fichier la rend : JSON fait des tuples des listes.
+        self.spec = json.loads(
+            json.dumps(spec_de_test(vm, cmd=ODOO_18, prod=True))
+        )
+        chemin = Path(tmp.name, "vm-e.spec.json")
+        chemin.write_text(json.dumps(self.spec))
+        self.ancienne = {
+            "name": "vm-e",
+            "ip": "192.0.2.9",
+            "app": "erpnext",
+            "remote_cmd": self.todo._qemu_erplibre_remote_cmd(
+                "develop", CMD, False
+            ),
+            "spec_file": str(chemin),
+        }
+        self.prod = dict(
+            self.ancienne,
+            prod=True,
+            remote_cmd=self.todo._qemu_erplibre_remote_cmd(
+                "develop", CMD, True
+            ),
+        )
+
+    def test_the_old_entry_keeps_the_socketio_tunnel(self):
+        renvoi = f"{en.SOCKETIO_PORT}:127.0.0.1:{en.SOCKETIO_PORT}"
+        self.assertNotIn("prod", self.ancienne)
+        self.assertFalse(erp.entry_prod(self.ancienne))
+        self.assertFalse(erp.entry_prod(dict(self.ancienne, prod=True)))
+        self.assertIn(renvoi, self.mon.guest_tunnel_argv(self.ancienne))
+        self.assertTrue(erp.entry_prod(self.prod))
+        self.assertNotIn(renvoi, self.mon.guest_tunnel_argv(self.prod))
+
+    def test_the_old_entry_shows_the_development_note(self):
+        ip = self.ancienne["ip"]
+        self.assertEqual(
+            en.web_note(ip, False), self.mon.web_note_lines(self.ancienne)
+        )
+        self.assertEqual(
+            en.web_note(ip, True), self.mon.web_note_lines(self.prod)
+        )
+        self.assertNotEqual(en.web_note(ip, False), en.web_note(ip, True))
+
+    def test_the_old_spec_replays_in_development(self):
+        rejouee = self.mon.read_vm_spec(self.ancienne)
+        self.assertEqual(
+            {**self.spec["install"], "prod": False}, rejouee["install"]
+        )
+        vm, install = rejouee["vms"][0], rejouee["install"]
+        cmd = self.todo._qemu_erplibre_remote_cmd(
+            "develop",
+            vm["install_cmd"],
+            install["prod"],
+            web_access=erp.vm_access_fields(vm, install),
+        )
+        self.assertNotIn(en.PROD_FLAG, cmd)
+        self.assertEqual(self.ancienne["remote_cmd"], cmd)
+        self.assertEqual(self.spec, self.mon.read_vm_spec(self.prod))
 
 
 if __name__ == "__main__":

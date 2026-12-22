@@ -129,16 +129,16 @@ standard input.
 | `/var/lib/erplibre-erpnext/<instance>/` | production: home of the instance account (uv, yarn and Chromium caches), 0700 |
 | `/etc/systemd/system/erplibre-erpnext-<instance>*.service` | production: the seven units |
 
-`bench start`'s web server listens on every interface, on port 8000 by
-default, with Werkzeug's interactive debugger turned on: it is protected by
-a PIN, which the server writes to `bench.log`. socketio also listens on every
-interface, on 9000; the desk of `bench start` joins it on port 9000 of the
-page's host name, so a tunnel must forward that port to the same local port,
-`ssh -L 8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000 <vm>`, and real-time
-updates then work at `http://127.0.0.1:8000`. At the VM's address they do not:
-socketio names the site after the page's host and refuses it. Unlike Tryton's development server, bound to
-`127.0.0.1`, a development instance therefore belongs on a private or NATed
-machine only.
+`bench start`'s web server listens on every interface, on port 8000 by default,
+with Werkzeug's interactive debugger turned on: it is protected by a PIN, which
+the server writes to `bench.log`. socketio also listens on every interface, on
+9000; the desk of `bench start` joins it on port 9000 of the page's host name,
+so a tunnel must forward that port to the same local port, `ssh -L
+8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000 <vm>`, and real-time updates then
+work at `http://127.0.0.1:8000`. At the VM's address they do not: socketio
+names the site after the page's host and refuses it. Unlike Tryton's
+development server, bound to `127.0.0.1`, a development instance therefore
+belongs on a private or NATed machine only.
 
 ## Production
 
@@ -200,7 +200,16 @@ comes from `script/nginx/deploy_nginx_and_certbot.py --erp erpnext
 --sites_path <bench>/sites --frappe_site <site>`. `--web direct` binds
 gunicorn to every interface, serving `/assets` and `/files` itself, without
 real-time updates: the production desk asks the page's origin for
-`/socket.io`, which gunicorn does not serve.
+`/socket.io`, which gunicorn does not serve. With no nginx to read whole
+requests first, gunicorn then also gets `--enable-adaptive-queueing`, an
+option of frappe's gunicorn fork: without it, its `gthread` worker hands a
+connection to a thread on accept and the thread waits for the request with
+no deadline, so four silent clients per worker stop the site. With it, a
+connection waits in the selector until its request line has arrived and is
+closed after the keep-alive delay otherwise; the threads are split into a
+fast lane and a slow lane. A client that trickles its headers or body after
+the request line still holds a thread: only `--web proxy`, where nginx reads
+whole requests, fully protects against slow clients.
 
 frappe's socketio server listens on every interface (`server.listen` is
 given a port and no address). In both web modes its unit carries

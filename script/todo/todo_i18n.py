@@ -27982,9 +27982,9 @@ TRANSLATIONS = {
         "fr": "VM %s : la mise à jour %s demande le venv d'ERPLibre, que cette VM n'a pas ; décochez-la.",
         "en": "%s VM: the %s update needs ERPLibre's venv, which this VM does not have; untick it.",
     },
-    "%s does not install ERPLibre's venv, which the tools %s need; untick them.": {
-        "fr": "%s n'installe pas le venv d'ERPLibre, dont les outils %s ont besoin ; décochez-les.",
-        "en": "%s does not install ERPLibre's venv, which the tools %s need; untick them.",
+    "%s does not install ERPLibre's venv; tools skipped: %s": {
+        "fr": "%s n'installe pas le venv d'ERPLibre ; outils écartés : %s",
+        "en": "%s does not install ERPLibre's venv; tools skipped: %s",
     },
     "%s: RAM raised from %s to %s MB, the minimum %s needs.": {
         "fr": "%s : RAM relevée de %s à %s Mo, le minimum que demande %s.",

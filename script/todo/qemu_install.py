@@ -595,8 +595,9 @@ class QemuInstallMixin:
     # (nginx et openssl, puis certbot et son greffon nginx, posés pour
     # Let's Encrypt seulement), et la commande qui les installe. Sur la
     # famille RHEL, certbot vient d'EPEL (_qemu_epel_cmd). openSUSE construit
-    # certbot par saveur de Python (python313-certbot-nginx…) ; le nom
-    # « python3-certbot-nginx » désigne celle du Python par défaut, et
+    # certbot par saveur de Python (python313-certbot-nginx…) : aucun paquet
+    # ne s'y nomme « python3-certbot-nginx », c'est une capacité que fournit
+    # celui du Python par défaut et que zypper résout faute de nom exact ; il
     # entraîne certbot par ses dépendances.
     _QEMU_NGINX_PKGS = {
         "apt-get": ("nginx openssl", "certbot python3-certbot-nginx"),
@@ -2379,7 +2380,9 @@ class QemuInstallMixin:
         ]
 
     @classmethod
-    def _qemu_tools_for(cls, tools, arch, desktop, distro="", phase=""):
+    def _qemu_tools_for(
+        cls, tools, arch, desktop, distro="", phase="", install_cmd=None
+    ):
         """Outils RÉELLEMENT applicables à cette VM.
 
         Un outil demandé pour tout le parc ne convient pas forcément à chaque
@@ -2391,9 +2394,19 @@ class QemuInstallMixin:
         pas.
 
         `phase` restreint au moment d'exécution : « before » avant le clone,
-        « after » après l'installation. Vide, les deux sont rendus."""
+        « after » après l'installation. Vide, les deux sont rendus.
+        `install_cmd`, la commande de la VM, écarte les outils dont son ERP
+        ne pose pas le venv (qemu_erp.venv_tools_skipped) ; None n'écarte
+        rien."""
         out = []
+        sautes = (
+            erp.venv_tools_skipped(tools, erp.app_for_cmd(install_cmd))
+            if install_cmd is not None
+            else ()
+        )
         for key in tools or ():
+            if key in sautes:
+                continue
             spec = cls._QEMU_VM_TOOLS.get(key)
             if not spec:
                 continue
@@ -2414,11 +2427,16 @@ class QemuInstallMixin:
         return out
 
     @classmethod
-    def _qemu_tools_disk_gb(cls, tools, arch, desktop, distro=""):
-        """Go à ajouter au disque pour les outils applicables à cette VM."""
+    def _qemu_tools_disk_gb(
+        cls, tools, arch, desktop, distro="", install_cmd=None
+    ):
+        """Go à ajouter au disque pour les outils applicables à cette VM
+        (_qemu_tools_for, `install_cmd` compris)."""
         return sum(
             cls._QEMU_VM_TOOLS[k]["disk_gb"]
-            for k in cls._qemu_tools_for(tools, arch, desktop, distro)
+            for k in cls._qemu_tools_for(
+                tools, arch, desktop, distro, install_cmd=install_cmd
+            )
         )
 
     # Archive officielle JetBrains, et non un paquet de distribution : aucun ne

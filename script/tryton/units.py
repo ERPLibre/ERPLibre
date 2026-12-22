@@ -21,9 +21,25 @@ import re
 from script.erp_common import prod as common_prod
 
 # Processus gunicorn de production. Chacun charge les modules et la base
-# (TRYTOND_DATABASE_NAMES) avant de servir, et traite une requête à la
-# fois : deux tiennent dans la RAM minimale de la VM.
+# (TRYTOND_DATABASE_NAMES) avant de servir : deux tiennent dans la RAM
+# minimale de la VM. Derrière nginx, qui lit la requête entière avant de la
+# transmettre, chacun traite une requête à la fois (ouvrier sync).
 GUNICORN_WORKERS = 2
+# Ouvrier de gunicorn sur une adresse joignable d'ailleurs que la boucle
+# locale (--web direct), sans mandataire qui tamponne : gthread et ses fils.
+# L'ouvrier sync y reste bloqué sur un client lent à envoyer sa requête ;
+# gthread (gunicorn 27) rend au sélecteur une connexion NOUVELLE qui
+# n'envoie rien dans les 5 s et sert les autres sur ses fils. Une
+# connexion qui a envoyé ses premiers octets et fait traîner le reste de
+# sa requête tient encore un fil sans échéance, et --timeout ne le reprend
+# pas : le fil principal continue de signaler le processus vivant. Seul
+# --web proxy, où nginx lit la requête entière, en protège pleinement.
+# L'application WSGI de trytond tient des fils : son serveur werkzeug en
+# sert un par requête.
+GUNICORN_DIRECT_CLASS = "gthread"
+GUNICORN_DIRECT_THREADS = 4
+# Adresses de liaison où seul l'hôte lui-même joint gunicorn.
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 # Secondes avant que gunicorn tue un processus muet : plus que le
 # chargement de la base au démarrage, et que [request] timeout (60 s) de
 # trytond.
@@ -98,14 +114,22 @@ def render_prod_units(instance, user, venv, config, data, db, host, port):
     avant de servir. --no-control-socket : sans lui, gunicorn ouvre une
     socket de contrôle sous $HOME ou $XDG_RUNTIME_DIR, hors du seul
     dossier où l'unité écrit. trytond-cron et trytond-worker ne prennent
-    qu'un processus (-n 1) chacun. Lève ValueError pour un chemin à
-    espace, qu'une ligne ExecStart couperait.
+    qu'un processus (-n 1) chacun. Un `host` hors de LOOPBACK_HOSTS sert
+    les clients sans mandataire : gunicorn y prend GUNICORN_DIRECT_CLASS
+    et ses fils. Lève ValueError pour un chemin à espace, qu'une ligne
+    ExecStart couperait.
     """
     _no_space(venv, config, data)
     server, cron, worker = prod_unit_names(instance)
+    fils = (
+        ""
+        if host in LOOPBACK_HOSTS
+        else f" --worker-class {GUNICORN_DIRECT_CLASS}"
+        f" --threads {GUNICORN_DIRECT_THREADS}"
+    )
     gunicorn = (
         f"{venv}/bin/gunicorn --no-control-socket"
-        f" --workers {GUNICORN_WORKERS} --bind {host}:{port}"
+        f" --workers {GUNICORN_WORKERS}{fils} --bind {host}:{port}"
         f" --timeout {GUNICORN_TIMEOUT} --access-logfile -"
         " trytond.application:app"
     )

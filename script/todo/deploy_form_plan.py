@@ -242,9 +242,9 @@ class PlanMixin:
         """Cette valeur est-elle l'ÉCHO du montage plutôt qu'une saisie ?
 
         Poser « value= » sur un Select fait émettre un Changed que Textual
-        délivre APRÈS coup : un verrou temporel ne l'attrape pas — mesuré, les
-        trois champs de chaque VM se retrouvaient surchargés dès l'affichage
-        et le réglage commun devenait inopérant. On compare donc à ce que le
+        délivre APRÈS coup : un verrou temporel ne l'attrape pas, et les trois
+        champs de chaque VM seraient surchargés dès l'affichage, le réglage
+        commun devenant inopérant. La valeur se compare donc à ce que le
         modèle dit déjà : une valeur identique n'est pas une saisie.
 
         Cas limite assumé : choisir explicitement la valeur que le réglage
@@ -284,15 +284,16 @@ class PlanMixin:
         d'effacer le disque qu'on a réglé sur une VM.
 
         « name » n'y figure jamais : un renommage est explicite et ne
-        découle d'aucune valeur générale."""
+        découle d'aucune valeur générale. Un compagnon (COMPANIONS) retiré
+        seul, comme le domaine Let's Encrypt d'une rangée qui suit le mode
+        commun, force aussi le remontage."""
         changed = False
         for key in list(self.overrides):
             if key in self.locked:
                 continue
             for field in fields:
-                changed |= self.overrides[key].pop(field, None) is not None
-                for compagnon in COMPANIONS.get(field, ()):
-                    self.overrides[key].pop(compagnon, None)
+                for cle in (field, *COMPANIONS.get(field, ())):
+                    changed |= self.overrides[key].pop(cle, None) is not None
             if not self.overrides[key]:
                 self.overrides.pop(key, None)
         if changed:

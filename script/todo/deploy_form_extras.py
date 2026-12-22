@@ -177,7 +177,7 @@ def extras_tables(ctx) -> dict:
     return {nom: kind(ctx.get(cle) or kind()) for nom, kind, cle in _TABLES}
 
 
-def tools_for_vm(vm, tools, tab) -> list:
+def tools_for_vm(vm, tools, tab, install_cmd=None) -> list:
     """Outils qu'une VM donnée recevra VRAIMENT.
 
     Le même filtre que côté déploiement, et c'est le point : une VM ARM ne
@@ -188,9 +188,20 @@ def tools_for_vm(vm, tools, tab) -> list:
 
     Filtrer ici plutôt que dans la commande distante permet d'annoncer
     l'écart AVANT le déploiement, au lieu de le laisser découvrir dans un
-    journal d'installation d'une heure."""
+    journal d'installation d'une heure.
+
+    `install_cmd`, la commande que la VM installe, écarte aussi les outils
+    dont son ERP ne pose pas le venv (qemu_erp.venv_tools_skipped), comme
+    QemuInstallMixin._qemu_tools_for ; None n'écarte rien."""
     out = []
+    sautes = (
+        erp.venv_tools_skipped(tools, erp.app_for_cmd(install_cmd))
+        if install_cmd is not None
+        else ()
+    )
     for key in tools or ():
+        if key in sautes:
+            continue
         arches = tab["tool_arches"].get(key) or ()
         desks = tab["tool_desktops"].get(key) or ()
         fams = tab["tool_families"].get(key) or ()
@@ -222,15 +233,17 @@ def mise_usable(vms, tab) -> bool:
     return any(vm.get("arch") in tab["mise_arches"] for vm in vms or ())
 
 
-def extras_disk_gb(vm, tools, tab) -> int:
+def extras_disk_gb(vm, tools, tab, install_cmd=None) -> int:
     """Go que le bureau et les outils ajoutent au disque de CETTE VM.
 
     De cette VM et d'elle seule : un supplément commun mentait dès que les
     types différaient d'une machine à l'autre, et gonflait le disque d'un
-    serveur pour un bureau qu'il n'aurait pas."""
+    serveur pour un bureau qu'il n'aurait pas. Les outils sont ceux de
+    tools_for_vm, `install_cmd` compris."""
     gb = tab["desktop_disk"] if vm.get("desktop") else 0
     return gb + sum(
-        tab["tool_disk"].get(k, 0) for k in tools_for_vm(vm, tools, tab)
+        tab["tool_disk"].get(k, 0)
+        for k in tools_for_vm(vm, tools, tab, install_cmd)
     )
 
 
@@ -728,8 +741,8 @@ class ExtrasMixin:
         saisi = widget.value.strip() if widget is not None else ""
         return saisi or self._extras["timezone"]
 
-    def _extras_disk_gb(self, vm, tools) -> int:
-        return extras_disk_gb(vm, tools, self._extras)
+    def _extras_disk_gb(self, vm, tools, install_cmd=None) -> int:
+        return extras_disk_gb(vm, tools, self._extras, install_cmd)
 
     # ------------------------------------------------------------------ #
     # Le compte de la VM
@@ -1139,6 +1152,21 @@ class ExtrasMixin:
         if mode in cles or not cles:
             return mode
         return erp.access.DEFAULT if erp.access.DEFAULT in cles else cles[0]
+
+    def _lock_choice_fields(self, i) -> dict:
+        """Ce que la rangée `i` tient d'un choix commun, résolu, que fige
+        son verrou en plus de ses ressources : son type de VM, sa branche,
+        son choix d'installation (_row_install_fields) et son accès web
+        (_row_access_lock). « » y signifie « celle du formulaire », et
+        geler une chaîne vide ne gèlerait rien : la branche se résout
+        avant."""
+        vm = self.rows[i]["vm"]
+        return {
+            "desktop": vm.get("desktop") or "",
+            "branch": vm.get("branch") or self._branch(),
+            **self._row_install_fields(i),
+            **self._row_access_lock(i),
+        }
 
     def _row_access_lock(self, i) -> dict:
         """Les VM_ACCESS_KEYS que fige un verrou sur la rangée `i` : son

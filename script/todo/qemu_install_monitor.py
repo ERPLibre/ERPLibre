@@ -782,15 +782,18 @@ def _write_spec_file(path, spec: dict) -> str:
 
 
 def read_vm_spec(vm: dict) -> dict | None:
-    """La spec de création gardée pour `vm`, ou None : session antérieure à
-    la recréation, VM seulement suivie (« existante »), fichier illisible."""
+    """La spec de création gardée pour `vm`, telle qu'elle se rejoue
+    (qemu_erp.replay_spec : la production que la VM a vraiment reçue), ou
+    None : session antérieure à la recréation, VM seulement suivie
+    (« existante »), fichier illisible."""
     chemin = vm.get("spec_file")
     if not chemin:
         return None
     try:
-        return json.loads(Path(chemin).read_text(encoding="utf-8"))
+        spec = json.loads(Path(chemin).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return erp.replay_spec(spec, vm) if isinstance(spec, dict) else spec
 
 
 @contextlib.contextmanager
@@ -2203,7 +2206,7 @@ def guest_tunnel_argv(vm, extra=True) -> list:
     l'invité (ErpApp.tunnel_ports) ; un ERP qui n'en déclare aucun garde
     le seul « -L » de sa page."""
     app = erp.app_for_entry(vm)
-    prod = bool((vm or {}).get("prod"))
+    prod = erp.entry_prod(vm)
     autres = app.tunnel_ports(prod)[1:] if extra else ()
     renvois = [f"{app.tunnel_port}:127.0.0.1:{app.port}"]
     renvois += [f"{port}:127.0.0.1:{port}" for port in autres]
@@ -2304,15 +2307,15 @@ def browse_web(vm, browser, system=None, tunnel=None) -> tuple:
 def web_note_lines(vm, extra=True) -> list:
     """Les lignes que browse_web écrit avant d'ouvrir `vm` : le web_note
     de son ERP quand web_target passe par le tunnel vers la boucle locale
-    de l'invité (guest_probe, sans accès nginx), sinon aucune. La clé
-    « prod » de l'entrée dit au web_note que la VM est de production ;
+    de l'invité (guest_probe, sans accès nginx), sinon aucune.
+    qemu_erp.entry_prod dit au web_note que la VM est de production ;
     `extra` faux, que le tunnel ne mène pas à tunnel_extra_ports."""
     app = erp.app_for_entry(vm)
     ip = (vm or {}).get("ip") or ""
     par_nginx = erp.access.web_target((vm or {}).get("access"), ip)
     if not app.guest_probe or par_nginx:
         return []
-    return app.web_note(ip, bool((vm or {}).get("prod")), extra)
+    return app.web_note(ip, erp.entry_prod(vm), extra)
 
 
 def web_hint_lines(vm) -> list:

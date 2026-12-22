@@ -546,10 +546,10 @@ applications, which is how a spec and the form history replay them.
 The ERP **Dolibarr**, profile **Dolibarr (development, MariaDB)**, puts
 Dolibarr in the VM instead of Odoo. The VM clones ERPLibre into
 `~/git/erplibre`, runs `script/dolibarr/install_native.py --mode dev` on
-MariaDB, then starts the instance with `script/dolibarr/run.py start`: no
-Odoo, no `erplibre.service`, no reboot. The instance listens on the VM's loopback
-only, on port 8080. The admin password is generated in the VM and stays
-there, in `~/.local/share/ERPLibre/dolibarr/dolibarr/secrets.env`.
+MariaDB, then starts the instance with `script/dolibarr/run.py start`: no Odoo,
+no `erplibre.service`, no reboot. The instance listens on the VM's loopback
+only, on port 8080. The admin password is generated in the VM and stays there,
+in `~/.local/share/ERPLibre/dolibarr/dolibarr/secrets.env`.
 
 The profile installs development only, so Production does not apply to it.
 NixOS and a Proxmox VE system are refused before anything is created, with
@@ -584,12 +584,12 @@ reboot. The server listens on the VM's loopback only, on port 8000. The
 admin password is generated in the VM and stays there, in
 `~/.local/share/ERPLibre/tryton/tryton/secrets.env`.
 
-Only Debian 13 and Ubuntu 24.04 and later, on amd64, are accepted; every
-other system, Debian 12 and Ubuntu 22.04 included, is refused before
-anything is created, with its name and version. An offline deployment is accepted: every download of the
-installer is an HTTPS GET that the download cache keeps and replays. The
-offline pre-flight names the pinned archives (sao, uv, `nvm.sh`, the
-`trytond` wheel) that the cache has never served: a first Tryton VM
+Only Debian 13 and Ubuntu 24.04 and later, on amd64, are accepted; every other
+system, Debian 12 and Ubuntu 22.04 included, is refused before anything is
+created, with its name and version. An offline deployment is accepted: every
+download of the installer is an HTTPS GET that the download cache keeps and
+replays. The offline pre-flight names the pinned archives (sao, uv, `nvm.sh`,
+the `trytond` wheel) that the cache has never served: a first Tryton VM
 deployed online fills it.
 
 With **Production** checked, the VM clones ERPLibre into `/opt/erplibre`
@@ -602,7 +602,12 @@ PostgreSQL: gunicorn serving trytond and sao, `trytond-cron` and
 Odoo apply, self-signed HTTPS by default; *Direct* names port 8000. With
 an nginx mode, gunicorn listens on `127.0.0.1` and trytond trusts one
 level of `X-Forwarded-*` (`[web] num_proxies = 1`); with *Direct*, it
-listens on every interface and trusts none.
+listens on every interface and trusts none, with `gthread` workers that
+keep a client silent before its first bytes from holding one (see
+`script/tryton/README.md`). A monitor entry written while Tryton installed
+in development only, under a production common choice, keeps reading as
+development: the command the VM ran decides, and recreating the VM, on
+QEMU/KVM as on Proxmox VE, replays it in development.
 
 
 The install monitor checks such a VM over SSH, on the VM's loopback. `w`
@@ -615,8 +620,9 @@ needs ERPLibre's virtualenv, are refused with a message.
 
 A Tryton VM gets at least 2048 MB of RAM: the form, the prompts and the
 deployment raise a smaller one and say so. It has no ERPLibre virtualenv,
-so the mobile build and Android emulator tools, which need it, are refused
-for it before any VM is created, with the reason. The offline pre-flight
+so the mobile build and Android emulator tools, which need it, are skipped
+on that VM only: the final review, the form and the VM's log say so, and
+the other VMs of the fleet still get them. The offline pre-flight
 does not name unmirrored Odoo addon repositories for a fleet that installs
 no Odoo, and judges the Tryton archives of the series each VM installs.
 
@@ -670,7 +676,7 @@ An ERPNext VM gets at least 4096 MB of RAM, the floor that frappe_docker
 asks for its development environment; the installer still warns under
 6144 MB. Its disk gets 10 GB on top of ERPLibre's 5 GB margin, an estimate
 to measure. It has no ERPLibre virtualenv, so the mobile build and Android
-emulator tools are refused for it.
+emulator tools are skipped on that VM, as for Tryton.
 
 ### Production web access
 
@@ -1060,13 +1066,13 @@ formulaire les rejouent.
 
 ### Profil Dolibarr
 
-L'ERP **Dolibarr**, profil **Dolibarr (développement, MariaDB)**, met
-Dolibarr dans la VM à la place d'Odoo. La VM clone ERPLibre dans
-`~/git/erplibre`, lance `script/dolibarr/install_native.py --mode dev` sur
-MariaDB, puis démarre l'instance par `script/dolibarr/run.py start` : ni
-Odoo, ni `erplibre.service`, ni redémarrage. L'instance n'écoute que sur la boucle
-locale de la VM, sur le port 8080. Le mot de passe admin est généré dans la
-VM et y reste, dans `~/.local/share/ERPLibre/dolibarr/dolibarr/secrets.env`.
+L'ERP **Dolibarr**, profil **Dolibarr (développement, MariaDB)**, met Dolibarr
+dans la VM à la place d'Odoo. La VM clone ERPLibre dans `~/git/erplibre`, lance
+`script/dolibarr/install_native.py --mode dev` sur MariaDB, puis démarre
+l'instance par `script/dolibarr/run.py start` : ni Odoo, ni `erplibre.service`,
+ni redémarrage. L'instance n'écoute que sur la boucle locale de la VM, sur le
+port 8080. Le mot de passe admin est généré dans la VM et y reste, dans
+`~/.local/share/ERPLibre/dolibarr/dolibarr/secrets.env`.
 
 Le profil n'installe que le développement : la production ne s'y applique
 pas. NixOS et un système Proxmox VE sont refusés avant que rien ne soit
@@ -1103,10 +1109,10 @@ une unité systemd `--user` que linger relance au démarrage : ni Odoo, ni
 locale de la VM, sur le port 8000. Le mot de passe admin est généré dans la
 VM et y reste, dans `~/.local/share/ERPLibre/tryton/tryton/secrets.env`.
 
-Seules Debian 13 et Ubuntu 24.04 et suivantes, sur amd64, sont acceptées ;
-tout autre système, Debian 12 et Ubuntu 22.04 compris, est refusé avant que
-rien ne soit créé, nommé avec sa version. Un déploiement hors ligne est accepté : chaque
-téléchargement de l'installateur est un GET HTTPS que le cache de
+Seules Debian 13 et Ubuntu 24.04 et suivantes, sur amd64, sont acceptées ; tout
+autre système, Debian 12 et Ubuntu 22.04 compris, est refusé avant que rien ne
+soit créé, nommé avec sa version. Un déploiement hors ligne est accepté :
+chaque téléchargement de l'installateur est un GET HTTPS que le cache de
 téléchargement garde et rejoue. Le pré-vol hors ligne nomme les archives
 épinglées (sao, uv, `nvm.sh`, la roue de `trytond`) que le cache n'a jamais
 servies : une première VM Tryton déployée en ligne le remplit.
@@ -1121,7 +1127,12 @@ démarrage après PostgreSQL : gunicorn, qui sert trytond et sao,
 quatre accès web d'Odoo s'appliquent, HTTPS autosigné par défaut ; *Direct*
 nomme le port 8000. Avec un mode nginx, gunicorn écoute sur `127.0.0.1` et
 trytond croit un niveau de `X-Forwarded-*` (`[web] num_proxies = 1`) ; avec
-*Direct*, il écoute sur toutes les interfaces et n'en croit aucun.
+*Direct*, il écoute sur toutes les interfaces et n'en croit aucun, avec des
+workers `gthread` qu'un client muet avant ses premiers octets ne tient pas
+(voir `script/tryton/README.fr.md`). Une entrée du suivi écrite quand Tryton
+ne s'installait qu'en développement, sous un choix commun de production, se
+lit toujours en développement : la commande que la VM a lancée tranche, et la
+recréer, en QEMU/KVM comme sous Proxmox VE, la rejoue en développement.
 
 
 Le suivi d'installation interroge une telle VM par SSH, sur la boucle locale
@@ -1136,8 +1147,9 @@ refusées avec un message.
 Une VM Tryton reçoit au moins 2048 Mo de RAM : le formulaire, les invites
 et le déploiement relèvent une VM plus petite et le disent. Elle n'a pas le
 venv d'ERPLibre : les outils de compilation mobile et d'émulateur Android,
-qui en ont besoin, lui sont refusés avant que rien ne soit créé, avec la
-raison. Le pré-vol hors ligne ne nomme pas les dépôts d'addons Odoo sans
+qui en ont besoin, sont écartés de cette VM seule ; le récapitulatif, le
+formulaire et le journal de la VM le disent, et les autres VM du parc les
+reçoivent. Le pré-vol hors ligne ne nomme pas les dépôts d'addons Odoo sans
 miroir pour un parc qui n'installe pas Odoo, et juge les archives Tryton de
 la série que chaque VM installe.
 
@@ -1173,26 +1185,27 @@ le cache n'a jamais servies, et les dépôts de frappe, d'erpnext, des
 applications cochées et de leurs dépendances git qui n'ont pas encore de
 miroir : une première VM ERPNext déployée en ligne remplit les deux.
 
-Le suivi d'installation interroge une telle VM par SSH, sur la boucle locale
-de la VM. `w` ouvre le site par un tunnel SSH du port local 18800 vers le
-8000 de la VM ; un navigateur texte n'a besoin de rien d'autre. Sous `bench
-start`, la page de Frappe joint son serveur socketio au port 9000 du nom
-d'hôte de la page : le tunnel mène donc aussi le port local 9000 au 9000 de
-la VM, et les mises à jour en temps réel passent dans un navigateur qui
-exécute JavaScript ; quand le port local 9000 est pris, le suivi ouvre la
-page sans lui et le dit. À `http://<adresse de la VM>:8000`, le bureau n'a
-pas de temps réel : socketio nomme le site d'après l'hôte de la page et le
-refuse. Le guide de connexion donne le tunnel des deux ports pour un
-navigateur graphique de l'hôte. Les actions de la VM montrent le mot de passe d'`Administrator`, lu
-dans la VM, et relancent l'instance par `run.py restart` ; la restauration
-d'une base Odoo, la mise à jour des dépendances Python d'Odoo et la mise à
-jour git sont refusées avec un message.
+Le suivi d'installation interroge une telle VM par SSH, sur la boucle locale de
+la VM. `w` ouvre le site par un tunnel SSH du port local 18800 vers le 8000 de
+la VM ; un navigateur texte n'a besoin de rien d'autre. Sous `bench start`, la
+page de Frappe joint son serveur socketio au port 9000 du nom d'hôte de la page
+: le tunnel mène donc aussi le port local 9000 au 9000 de la VM, et les mises à
+jour en temps réel passent dans un navigateur qui exécute JavaScript ; quand le
+port local 9000 est pris, le suivi ouvre la page sans lui et le dit. À
+`http://<adresse de la VM>:8000`, le bureau n'a pas de temps réel : socketio
+nomme le site d'après l'hôte de la page et le refuse. Le guide de connexion
+donne le tunnel des deux ports pour un navigateur graphique de l'hôte. Les
+actions de la VM montrent le mot de passe d'`Administrator`, lu dans la VM, et
+relancent l'instance par `run.py restart` ; la restauration d'une base Odoo, la
+mise à jour des dépendances Python d'Odoo et la mise à jour git sont refusées
+avec un message.
 
 Une VM ERPNext reçoit au moins 4096 Mo de RAM, le plancher que frappe_docker
 demande pour son environnement de développement ; l'installateur avertit
 encore sous 6144 Mo. Son disque reçoit 10 Go en plus de la marge de 5 Go
 d'ERPLibre, une estimation à mesurer. Elle n'a pas le virtualenv d'ERPLibre :
-la compilation mobile et l'émulateur Android lui sont refusés.
+la compilation mobile et l'émulateur Android sont écartés de cette VM, comme
+pour Tryton.
 
 ### Accès web de la production
 

@@ -575,13 +575,67 @@ class LeVenvErplibre(unittest.TestCase):
             todo._qemu_android_sdk_steps("~/git/erplibre"),
         )
 
-    def test_mobile_on_a_tryton_vm_is_refused(self):
-        s = spec(("a", "debian", "13", ""), cmd=CMD)
+    def test_mobile_on_a_tryton_vm_is_skipped_not_refused(self):
+        """Une VM Tryton parmi des VM Odoo : les outils mobile et avd sont
+        écartés d'elle seule, avec une note qui la nomme, et le parc entier
+        se déploie."""
+        s = spec(
+            ("odoo-a", "ubuntu", "24.04", ""),
+            ("tryton-b", "ubuntu", "24.04", CMD),
+        )
         s["vm_tools"] = ("aidev", "mobile", "avd")
-        (refus,) = erp.install_refusals(s)
-        self.assertTrue(refus.startswith("a: "))
-        self.assertIn("mobile, avd", refus)
-        self.assertIn("Tryton", refus)
+        self.assertEqual([], erp.install_refusals(s))
+        (note,) = erp.tools_notes(s)
+        self.assertEqual(
+            "tryton-b: "
+            + t("%s does not install ERPLibre's venv; tools skipped: %s")
+            % ("Tryton", "mobile, avd"),
+            note,
+        )
+        self.assertEqual([], erp.tools_notes({**s, "install": None}))
+
+    def test_the_tryton_vm_gets_neither_the_tools_nor_their_disk(self):
+        todo = TODO.__new__(TODO)
+        todo._qemu_editor_pkg = lambda: ""
+        outils = ("mobile", "avd")
+        for cmd, attendus in ((ODOO_18, list(outils)), (CMD, [])):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(
+                    attendus,
+                    todo._qemu_tools_for(
+                        outils, "amd64", "", "ubuntu", install_cmd=cmd
+                    ),
+                )
+        self.assertEqual(
+            list(outils),
+            todo._qemu_tools_for(outils, "amd64", "", "ubuntu"),
+        )
+        self.assertEqual(
+            0,
+            todo._qemu_tools_disk_gb(
+                outils, "amd64", "", "ubuntu", install_cmd=CMD
+            ),
+        )
+        note = t("%s does not install ERPLibre's venv; tools skipped: %s") % (
+            "Tryton",
+            "mobile",
+        )
+        tryton = todo._qemu_erplibre_remote_cmd(
+            "develop", CMD, False, tools=["mobile"], distro="ubuntu"
+        )
+        self.assertTrue(tryton.startswith(f'set -e; echo "   ⚠ {note}"; '))
+        self.assertNotIn(".venv.erplibre/bin/activate", tryton)
+        self.assertEqual(
+            tryton.replace(f'echo "   ⚠ {note}"; ', ""),
+            todo._qemu_erplibre_remote_cmd(
+                "develop", CMD, False, distro="ubuntu"
+            ),
+        )
+        odoo = todo._qemu_erplibre_remote_cmd(
+            "develop", ODOO_18, False, tools=["mobile"], distro="ubuntu"
+        )
+        self.assertIn(".venv.erplibre/bin/activate", odoo)
+        self.assertNotIn(note, odoo)
 
     def test_mobile_on_an_odoo_vm_passes(self):
         s = spec(("a", "ubuntu", "24.04", ""))

@@ -44,6 +44,7 @@ if new_path not in sys.path:
 
 from script.dolibarr import lib_dolibarr  # noqa: E402
 from script.erp_common import archive as common_archive  # noqa: E402
+from script.erp_common import db as common_db  # noqa: E402
 from script.erp_common.archive import (  # noqa: E402,F401
     MARIADB_DUMP,
     PG_DUMP,
@@ -114,7 +115,10 @@ def plan(name, entry, system):
         def engine(args):
             return container_runtime.commande(fiche, args)
 
-        dump = " ".join(MARIADB_DUMP + ["-uroot", f"dolibarr_{name}"])
+        dump = " ".join(
+            MARIADB_DUMP
+            + ["-uroot", common_db.db_name(lib_dolibarr.ERP, name)]
+        )
         custom = (
             _tar(entry["custom_dir"])
             if entry.get("custom_dir")

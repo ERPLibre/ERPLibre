@@ -378,10 +378,10 @@ applications, which is how a spec and the form history replay them.
 The ERP **Dolibarr**, profile **Dolibarr (development, MariaDB)**, puts
 Dolibarr in the VM instead of Odoo. The VM clones ERPLibre into
 `~/git/erplibre`, runs `script/dolibarr/install_native.py --mode dev` on
-MariaDB, then starts the instance with `script/dolibarr/run.py start`: no
-Odoo, no `erplibre.service`, no reboot. The instance listens on the VM's loopback
-only, on port 8080. The admin password is generated in the VM and stays
-there, in `~/.local/share/ERPLibre/dolibarr/dolibarr/secrets.env`.
+MariaDB, then starts the instance with `script/dolibarr/run.py start`: no Odoo,
+no `erplibre.service`, no reboot. The instance listens on the VM's loopback
+only, on port 8080. The admin password is generated in the VM and stays there,
+in `~/.local/share/ERPLibre/dolibarr/dolibarr/secrets.env`.
 
 The profile installs development only, so Production does not apply to it.
 NixOS and a Proxmox VE system are refused before anything is created, with
@@ -416,12 +416,12 @@ reboot. The server listens on the VM's loopback only, on port 8000. The
 admin password is generated in the VM and stays there, in
 `~/.local/share/ERPLibre/tryton/tryton/secrets.env`.
 
-Only Debian 13 and Ubuntu 24.04 and later, on amd64, are accepted; every
-other system, Debian 12 and Ubuntu 22.04 included, is refused before
-anything is created, with its name and version. An offline deployment is accepted: every download of the
-installer is an HTTPS GET that the download cache keeps and replays. The
-offline pre-flight names the pinned archives (sao, uv, `nvm.sh`, the
-`trytond` wheel) that the cache has never served: a first Tryton VM
+Only Debian 13 and Ubuntu 24.04 and later, on amd64, are accepted; every other
+system, Debian 12 and Ubuntu 22.04 included, is refused before anything is
+created, with its name and version. An offline deployment is accepted: every
+download of the installer is an HTTPS GET that the download cache keeps and
+replays. The offline pre-flight names the pinned archives (sao, uv, `nvm.sh`,
+the `trytond` wheel) that the cache has never served: a first Tryton VM
 deployed online fills it.
 
 With **Production** checked, the VM clones ERPLibre into `/opt/erplibre`
@@ -434,7 +434,12 @@ PostgreSQL: gunicorn serving trytond and sao, `trytond-cron` and
 Odoo apply, self-signed HTTPS by default; *Direct* names port 8000. With
 an nginx mode, gunicorn listens on `127.0.0.1` and trytond trusts one
 level of `X-Forwarded-*` (`[web] num_proxies = 1`); with *Direct*, it
-listens on every interface and trusts none.
+listens on every interface and trusts none, with `gthread` workers that
+keep a client silent before its first bytes from holding one (see
+`script/tryton/README.md`). A monitor entry written while Tryton installed
+in development only, under a production common choice, keeps reading as
+development: the command the VM ran decides, and recreating the VM, on
+QEMU/KVM as on Proxmox VE, replays it in development.
 
 
 The install monitor checks such a VM over SSH, on the VM's loopback. `w`
@@ -447,8 +452,9 @@ needs ERPLibre's virtualenv, are refused with a message.
 
 A Tryton VM gets at least 2048 MB of RAM: the form, the prompts and the
 deployment raise a smaller one and say so. It has no ERPLibre virtualenv,
-so the mobile build and Android emulator tools, which need it, are refused
-for it before any VM is created, with the reason. The offline pre-flight
+so the mobile build and Android emulator tools, which need it, are skipped
+on that VM only: the final review, the form and the VM's log say so, and
+the other VMs of the fleet still get them. The offline pre-flight
 does not name unmirrored Odoo addon repositories for a fleet that installs
 no Odoo, and judges the Tryton archives of the series each VM installs.
 
@@ -502,7 +508,7 @@ An ERPNext VM gets at least 4096 MB of RAM, the floor that frappe_docker
 asks for its development environment; the installer still warns under
 6144 MB. Its disk gets 10 GB on top of ERPLibre's 5 GB margin, an estimate
 to measure. It has no ERPLibre virtualenv, so the mobile build and Android
-emulator tools are refused for it.
+emulator tools are skipped on that VM, as for Tryton.
 
 ### Production web access
 

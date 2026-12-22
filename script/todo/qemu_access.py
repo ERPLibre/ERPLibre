@@ -265,17 +265,21 @@ class QemuAccessMixin:
             pass
         return ""
 
-    def _qemu_vm_user(self, name, pve=None):
+    def _qemu_vm_user(self, name, pve=None, entry=None):
         """Compte de connexion de la VM `name` : un domaine libvirt local,
         ou la VM Proxmox que décrit `pve` (voir _qemu_session_user).
 
         Dans l'ordre : l'entrée du suivi d'installation qui l'a créée
         (_qemu_session_user), puis le bloc ~/.ssh/config écrit pour elle
-        (_qemu_ssh_config_host_user), puis QEMU_VM_USER."""
+        (_qemu_ssh_config_host_user), puis QEMU_VM_USER. `entry`, l'entrée
+        déjà lue par _qemu_session_entry ({} sans entrée), évite de relire
+        les sessions."""
+        if entry is None:
+            note = self._qemu_session_user(name, pve)
+        else:
+            note = entry.get("user") or ""
         return (
-            self._qemu_session_user(name, pve)
-            or self._qemu_ssh_config_host_user(name)
-            or self.QEMU_VM_USER
+            note or self._qemu_ssh_config_host_user(name) or self.QEMU_VM_USER
         )
 
     @staticmethod

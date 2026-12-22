@@ -71,13 +71,19 @@ def get_config(argv=None):
     # TODO update description
     parser = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""Replace revision field in input2 from input1 if existing, create an output of new manifest.""",
+        description=(
+            "Replace revision field in input2 from input1 if existing,"
+            " create an output of new manifest."
+        ),
         epilog="""\
 """,
     )
     parser.add_argument(
         "--input",
-        help="First manifest to merge into input2. Second manifest, overwrite by input1.",
+        help=(
+            "First manifest to merge into input2. Second manifest,"
+            " overwrite by input1."
+        ),
     )
     parser.add_argument(
         "--output",
@@ -283,10 +289,14 @@ def default_input_paths(
     version d'Odoo active, les versions installées, l'application mobile,
     le programme du deck, l'extension GNOME, les checkouts des ERP de
     `erp_sources`, les modules extra. `with_erps` nomme les ERP de cette
-    table dont le fragment entre d'office. Un fichier cité deux fois n'est
+    table dont le fragment entre d'office ; une chaîne seule vaut un nom,
+    jamais l'ensemble de ses sous-chaînes. Un fichier cité deux fois n'est
     gardé qu'à sa PREMIÈRE place, et l'ordre est celui de la liste : lors
     de la fusion, le dernier fichier qui définit un projet l'emporte.
     """
+    if isinstance(with_erps, str):
+        with_erps = (with_erps,)
+    with_erps = list(with_erps or ())
     odoo_version = None
     if os.path.isfile(ODOO_VERSION_PATH):
         with open(ODOO_VERSION_PATH, "r") as f:
@@ -342,7 +352,8 @@ def default_input_paths(
                         input_paths.append(path_manifest_odoo_version)
                     else:
                         print(
-                            f"ERROR: {path_manifest_odoo_version} does not exist"
+                            f"ERROR: {path_manifest_odoo_version} does not"
+                            " exist"
                         )
                     path_manifest_odoo_version = os.path.join(
                         "manifest",

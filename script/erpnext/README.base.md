@@ -164,16 +164,16 @@ standard input.
 | `/var/lib/erplibre-erpnext/<instance>/` | production: home of the instance account (uv, yarn and Chromium caches), 0700 |
 | `/etc/systemd/system/erplibre-erpnext-<instance>*.service` | production: the seven units |
 
-`bench start`'s web server listens on every interface, on port 8000 by
-default, with Werkzeug's interactive debugger turned on: it is protected by
-a PIN, which the server writes to `bench.log`. socketio also listens on every
-interface, on 9000; the desk of `bench start` joins it on port 9000 of the
-page's host name, so a tunnel must forward that port to the same local port,
-`ssh -L 8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000 <vm>`, and real-time
-updates then work at `http://127.0.0.1:8000`. At the VM's address they do not:
-socketio names the site after the page's host and refuses it. Unlike Tryton's development server, bound to
-`127.0.0.1`, a development instance therefore belongs on a private or NATed
-machine only.
+`bench start`'s web server listens on every interface, on port 8000 by default,
+with Werkzeug's interactive debugger turned on: it is protected by a PIN, which
+the server writes to `bench.log`. socketio also listens on every interface, on
+9000; the desk of `bench start` joins it on port 9000 of the page's host name,
+so a tunnel must forward that port to the same local port, `ssh -L
+8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000 <vm>`, and real-time updates then
+work at `http://127.0.0.1:8000`. At the VM's address they do not: socketio
+names the site after the page's host and refuses it. Unlike Tryton's
+development server, bound to `127.0.0.1`, a development instance therefore
+belongs on a private or NATed machine only.
 
 ## Production
 
@@ -354,7 +354,16 @@ comes from `script/nginx/deploy_nginx_and_certbot.py --erp erpnext
 --sites_path <bench>/sites --frappe_site <site>`. `--web direct` binds
 gunicorn to every interface, serving `/assets` and `/files` itself, without
 real-time updates: the production desk asks the page's origin for
-`/socket.io`, which gunicorn does not serve.
+`/socket.io`, which gunicorn does not serve. With no nginx to read whole
+requests first, gunicorn then also gets `--enable-adaptive-queueing`, an
+option of frappe's gunicorn fork: without it, its `gthread` worker hands a
+connection to a thread on accept and the thread waits for the request with
+no deadline, so four silent clients per worker stop the site. With it, a
+connection waits in the selector until its request line has arrived and is
+closed after the keep-alive delay otherwise; the threads are split into a
+fast lane and a slow lane. A client that trickles its headers or body after
+the request line still holds a thread: only `--web proxy`, where nginx reads
+whole requests, fully protects against slow clients.
 
 frappe's socketio server listens on every interface (`server.listen` is
 given a port and no address). In both web modes its unit carries
@@ -453,26 +462,35 @@ démonstration, et ces différences :
   les `stopwaitsecs` de bench) avant que le reste du groupe ne reçoive
   SIGKILL.
 
-`--web proxy` (par défaut) lie gunicorn à `127.0.0.1:8000`, derrière nginx,
-qui sert `/assets` et les fichiers publics du site directement depuis
-`sites/`, mène `/socket.io` à socketio avec la montée en websocket, et envoie
-le reste à gunicorn avec `X-Frappe-Site-Name`, `Host`, `X-Forwarded-Proto`
-(d'où frappe tire ses URL absolues, et que gunicorn croit de `127.0.0.1`
-pour marquer `Secure` le cookie de session en https) et `X-Forwarded-For`
-posé à l'adresse du client, jamais complété : frappe en prend la première
-entrée. Dans le mode d'accès web `http`, derrière un proxy qui termine TLS,
-nginx transmet le `X-Forwarded-Proto` que le proxy envoie et, en
-`X-Forwarded-For`, la dernière entrée de celui qu'il envoie, l'adresse du
-client que le proxy a vue. `/assets` et les fichiers html, qui posent leurs
-propres en-têtes, répètent les en-têtes de sécurité du serveur
-(`X-Frame-Options`, `X-Content-Type-Options`, et `Strict-Transport-Security`
-en https), dont nginx ne les fait pas hériter. Les fichiers privés restent à gunicorn, qui vérifie les droits, et les dossiers privés et
-les journaux du site sont en 0700. Le site vient de
+`--web proxy` (par défaut) lie gunicorn à `127.0.0.1:8000`, derrière nginx, qui
+sert `/assets` et les fichiers publics du site directement depuis `sites/`,
+mène `/socket.io` à socketio avec la montée en websocket, et envoie le reste à
+gunicorn avec `X-Frappe-Site-Name`, `Host`, `X-Forwarded-Proto` (d'où frappe
+tire ses URL absolues, et que gunicorn croit de `127.0.0.1` pour marquer
+`Secure` le cookie de session en https) et `X-Forwarded-For` posé à l'adresse
+du client, jamais complété : frappe en prend la première entrée. Dans le mode
+d'accès web `http`, derrière un proxy qui termine TLS, nginx transmet le
+`X-Forwarded-Proto` que le proxy envoie et, en `X-Forwarded-For`, la dernière
+entrée de celui qu'il envoie, l'adresse du client que le proxy a vue. `/assets`
+et les fichiers html, qui posent leurs propres en-têtes, répètent les en-têtes
+de sécurité du serveur (`X-Frame-Options`, `X-Content-Type-Options`, et
+`Strict-Transport-Security` en https), dont nginx ne les fait pas hériter. Les
+fichiers privés restent à gunicorn, qui vérifie les droits, et les dossiers
+privés et les journaux du site sont en 0700. Le site vient de
 `script/nginx/deploy_nginx_and_certbot.py --erp erpnext --sites_path
-<bench>/sites --frappe_site <site>`. `--web direct` lie gunicorn à toutes
-les interfaces, qui sert lui-même `/assets` et `/files`, sans mises à jour
-en temps réel : le bureau de production demande `/socket.io` à l'origine de
-la page, que gunicorn ne sert pas.
+<bench>/sites --frappe_site <site>`. `--web direct` lie gunicorn à toutes les
+interfaces, qui sert lui-même `/assets` et `/files`, sans mises à jour en temps
+réel : le bureau de production demande `/socket.io` à l'origine de la page, que
+gunicorn ne sert pas. Sans nginx pour lire chaque requête en entier d'abord,
+gunicorn reçoit alors aussi `--enable-adaptive-queueing`, une option du fork de
+gunicorn de frappe : sans elle, son worker `gthread` confie une connexion à un
+fil dès l'acceptation et le fil attend la requête sans échéance, si bien que
+quatre clients muets par worker arrêtent le site. Avec elle, une connexion
+attend dans le sélecteur que sa ligne de requête soit arrivée, et se ferme
+sinon au bout du délai keep-alive ; les fils se partagent en une voie rapide et
+une voie lente. Un client qui fait traîner ses en-têtes ou son corps après la
+ligne de requête tient encore un fil : seul `--web proxy`, où nginx lit chaque
+requête en entier, protège pleinement des clients lents.
 
 Le serveur socketio de frappe écoute sur toutes les interfaces
 (`server.listen` reçoit un port et aucune adresse). Dans les deux modes web,

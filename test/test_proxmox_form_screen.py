@@ -111,6 +111,38 @@ class TestEcran(unittest.TestCase):
         app = self._rendu(gestes)
         self.assertEqual(app.rows[0]["vm"]["ram"], 2048)
 
+    def test_a_lock_freezes_the_erp_branch_and_web_access(self):
+        """Le verrou recopie le choix d'installation, la branche et l'accès
+        web de la rangée, comme en QEMU/KVM : le choix commun suivant
+        d'ERP ou d'accès web ne l'atteint plus."""
+        vu = {}
+
+        async def gestes(app, pilote):
+            app._set_lock(0, True)
+            await pilote.pause()
+            cle = app._row_key(0)
+            vu["fige"] = dict(app.overrides[cle])
+            app._clear_overrides(("install_cmd",))
+            app._clear_overrides(("access",))
+            app._clear_overrides(("branch",))
+            vu["apres"] = dict(app.overrides[cle])
+
+        self._rendu(gestes)
+        for champ in (
+            "vcpus",
+            "ram",
+            "disk",
+            "branch",
+            "install_cmd",
+            "app",
+            "app_version",
+            "access",
+            "access_domain",
+        ):
+            self.assertIn(champ, vu["fige"])
+        self.assertTrue(vu["fige"]["branch"])
+        self.assertEqual(vu["fige"], vu["apres"])
+
     def test_a_copy_adds_a_vm_with_its_own_vmid(self):
         async def gestes(app, pilote):
             app._add_copy(0, 1)

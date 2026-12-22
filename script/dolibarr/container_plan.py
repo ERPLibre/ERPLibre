@@ -20,6 +20,8 @@ le nom de l'instance : un inventaire les retrouve par elle, sans dépendre du
 gabarit des noms.
 """
 
+from script.erp_common import db as common_db
+
 MODES = ("dev", "prod")
 
 SECRET_MOUNT = "/run/secrets"
@@ -90,7 +92,7 @@ def _secrets(secrets_dir, *files):
 
 
 def _db_env(instance):
-    db = f"dolibarr_{instance}"
+    db = common_db.db_name("dolibarr", instance)
     return [
         "-e",
         "DOLI_DB_TYPE=mysqli",
@@ -122,7 +124,7 @@ def run_db(instance, pin, secrets_dir, mode, engine):
     """MariaDB de l'instance : base et compte dolibarr_<i>, aucun port."""
     _check_mode(mode)
     n = names(instance)
-    db = f"dolibarr_{instance}"
+    db = common_db.db_name("dolibarr", instance)
     return (
         ["run", "-d", "--name", n["db"], "--network", n["network"]]
         + _label(instance)

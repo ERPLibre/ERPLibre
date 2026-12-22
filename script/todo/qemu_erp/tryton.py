@@ -60,6 +60,9 @@ SECRETS_FILE = f"$HOME/.local/share/ERPLibre/tryton/{INSTANCE}/secrets.env"
 PYTHON = lib_tryton.PYTHON
 # Clone ERPLibre d'une VM de production, où vit le registre des instances.
 PROD_EL_DIR = pinned.PROD_EL_DIR
+# Ce que la commande de production ajoute à celle de développement
+# (install_cmd) : le suivi y lit qu'une VM est de production (prod_flag).
+PROD_FLAG = " --mode prod "
 # Le site nginx de Tryton : son gabarit, et gunicorn sur PORT.
 NGINX_SITE_ARGS = f"--erp tryton --default_port_http {PORT}"
 
@@ -79,7 +82,7 @@ def install_cmd(series, web=None):
     l'unité systemd --user, ou les services de production, que
     l'installateur a activés, et attend que sao réponde.
     """
-    prod = f" --mode prod --web {web}" if web else ""
+    prod = f"{PROD_FLAG}--web {web}" if web else ""
     return (
         f"{PYTHON} -u script/tryton/install_native.py --instance {INSTANCE}"
         f" --port {PORT} --series {series}{prod} --yes"
@@ -211,6 +214,7 @@ APP = ErpApp(
     versions=versions,
     access_modes=access.ALL_KEYS,
     prod_cmd=prod_cmd,
+    prod_flag=PROD_FLAG,
     nginx_site_args=NGINX_SITE_ARGS,
     nginx_probe_path="/",
     offline_files=offline_files,
