@@ -60,7 +60,6 @@ import hashlib
 import json
 import os
 import platform
-import shlex
 import shutil
 import sys
 import tarfile
@@ -74,10 +73,23 @@ if new_path not in sys.path:
 
 from script.erp_common import archive as common_archive  # noqa: E402
 from script.erp_common import db as common_db  # noqa: E402
+from script.erp_common import native  # noqa: E402
 from script.erp_common import process as common_process  # noqa: E402
 from script.erp_common import steps as common_steps  # noqa: E402
 from script.erp_common.db import postgresql_role_sql  # noqa: E402
 from script.erp_common.db import psql as _psql  # noqa: E402
+from script.erp_common.native import (  # noqa: E402
+    NVM_INSTALL,  # noqa: F401
+    NVM_WHICH,  # noqa: F401
+    PROBE_VERSIONS,  # noqa: F401
+    SYSTEM_CA_BUNDLE,
+    default_lang,
+    download,
+    mkdirs,
+    user_unit_dir,
+    valid_email,
+    wait_user_manager,
+)
 from script.erp_common.steps import (  # noqa: E402
     Runner,
     StepError,
@@ -105,20 +117,12 @@ APT_PACKAGES = (
     "libatomic1",
 )
 
-# Faisceau de certificats du système Debian et Ubuntu, où le déploiement
-# QEMU dépose l'autorité du cache de téléchargement.
-SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
-
 # Courriel de l'administrateur que pose trytond-admin. Il en faut un : sans
 # --email, une base neuve fait poser la question par input().
 DEFAULT_ADMIN_EMAIL = "admin@example.com"
 
 # Longueur de chaque secret d'une instance.
 SECRET_LENGTHS = {"DB_PASSWORD": 32, "ADMIN_PASSWORD": 20}
-
-# Secondes d'attente du gestionnaire systemd du compte, que logind démarre
-# de façon asynchrone après enable-linger.
-USER_MANAGER_WAIT = 10
 
 # Ce que la page d'accueil de sao porte, et que la sonde de la production
 # attend sur le port de gunicorn ; tentatives d'une seconde.
@@ -137,27 +141,11 @@ DEMO_MARKER = "ERPLIBRE_DEMO "
 # premier, son absence dit des node_modules incomplets.
 SAO_MARKER = os.path.join("node_modules", "jquery", "dist", "jquery.js")
 
-# bash -c qui charge nvm sans activer de version (--no-use) : sur une
-# machine sans Node, l'activation automatique échoue et ferait échouer la
-# ligne. Le premier argument est la version majeure de Node.
-NVM_INSTALL = '. "$NVM_DIR/nvm.sh" --no-use; nvm install "$1"'
-NVM_WHICH = '. "$NVM_DIR/nvm.sh" --no-use; nvm which "$1"'
+# bash -c qui active le Node de la version majeure reçue en premier
+# argument, puis installe les dépendances de sao.
 NPM_INSTALL = (
     '. "$NVM_DIR/nvm.sh" --no-use; nvm use --silent "$1"'
     " && npm install --production --legacy-peer-deps"
-)
-
-# Versions installées dans le venv, rendues en JSON par l'interpréteur du
-# venv : {nom de distribution: version}, les absentes omises.
-PROBE_VERSIONS = (
-    "import importlib.metadata as m, json, sys\n"
-    "out = {}\n"
-    "for name in sys.argv[1:]:\n"
-    "    try:\n"
-    "        out[name] = m.version(name)\n"
-    "    except m.PackageNotFoundError:\n"
-    "        pass\n"
-    "print(json.dumps(out))\n"
 )
 
 
@@ -173,23 +161,6 @@ def tools_dir():
     par une lettre, il ne peut pas le prendre.
     """
     return os.path.join(os.path.dirname(state_dir("x")), ".tools")
-
-
-def user_unit_dir():
-    """~/.config/systemd/user, XDG_CONFIG_HOME respecté."""
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
-        os.path.expanduser("~"), ".config"
-    )
-    return os.path.join(base, "systemd", "user")
-
-
-def default_lang():
-    try:
-        from script.todo.todo_i18n import get_lang
-
-        return "en" if get_lang() == "en" else "fr"
-    except Exception:
-        return "fr"
 
 
 # ---------------------------------------------------------------------------
@@ -309,79 +280,9 @@ class Context:
 # ---------------------------------------------------------------------------
 
 
-def mkdirs(runner, *paths, mode=0o700):
-    """Crée chaque dossier absent de `paths` au mode `mode` ; à blanc,
-    l'annonce. Un dossier qui existe garde ses droits : ~/.config/systemd/user
-    appartient au compte, pas à l'instance."""
-    for path in paths:
-        if os.path.isdir(path):
-            continue
-        if runner.dry_run:
-            runner.out(f"      [dry-run] mkdir {path} ({oct(mode)})")
-            continue
-        os.makedirs(path, mode=mode, exist_ok=True)
-        os.chmod(path, mode)
-
-
-def sha256_of(path):
-    """Empreinte sha256 hexadécimale du fichier `path`, None s'il manque."""
-    h = hashlib.sha256()
-    try:
-        with open(path, "rb") as f:
-            for block in iter(lambda: f.read(1 << 20), b""):
-                h.update(block)
-    except OSError:
-        return None
-    return h.hexdigest()
-
-
-def download(runner, url, dest, sha256):
-    """Pose `url` en `dest`, vérifié par `sha256` ; vrai s'il a fallu tirer.
-
-    Un fichier déjà là et conforme n'est pas retéléchargé. Le
-    téléchargement va dans « <dest>.part » et ne prend son nom qu'une fois
-    la somme vérifiée : un fichier à son nom est toujours le bon. Une somme
-    fausse lève StepError et efface la copie.
-    """
-    if sha256_of(dest) == sha256:
-        return False
-    part = dest + ".part"
-    code, out = runner.run(["curl", "-fsSL", "--retry", "3", "-o", part, url])
-    if code:
-        raise StepError(t("Cannot download %s.") % url, tail(out))
-    if runner.dry_run:
-        return True
-    got = sha256_of(part)
-    if got != sha256:
-        try:
-            os.remove(part)
-        except OSError:
-            pass
-        raise StepError(
-            t("Checksum mismatch for %s: expected %s, got %s.")
-            % (url, sha256, got),
-            resumable=False,
-        )
-    os.replace(part, dest)
-    return True
-
-
-def _typed_yes(answer):
-    """Un oui tapé, rien d'autre : une réponse vide vaut non."""
-    return (answer or "").strip().lower() in ("y", "yes", "o", "oui")
-
-
 def probe_versions(ctx, runner, names):
     """{distribution: version} installées dans le venv, {} sans venv."""
-    if not os.path.exists(ctx.python):
-        return {}
-    res = runner.probe([ctx.python, "-c", PROBE_VERSIONS, *names])
-    if not res or res[0]:
-        return {}
-    try:
-        return json.loads(res[1].strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        return {}
+    return native.probe_versions(runner, ctx.python, names)
 
 
 def distributions(pin):
@@ -463,47 +364,13 @@ def unit_active(ctx, runner):
     if ctx.prod:
         res = runner.probe(["systemctl", "is-active", "--quiet", ctx.unit])
         return bool(res) and res[0] == 0
-    env = user_bus_env(ctx.facts["uid"]) or {}
-    prefix = ["env", *(f"{k}={v}" for k, v in env.items())] if env else []
-    res = runner.probe(
-        [*prefix, "systemctl", "--user", "is-active", "--quiet", ctx.unit]
-    )
-    return bool(res) and res[0] == 0
-
-
-def installed_packages(runner, names):
-    """Les paquets apt de `names` déjà installés (sondes sans sudo)."""
-    found = []
-    for name in names:
-        res = runner.probe(["dpkg-query", "-W", "-f=${Status}", name])
-        if res and res[0] == 0 and "install ok installed" in res[1]:
-            found.append(name)
-    return found
+    return native.user_unit_active(runner, ctx.facts["uid"], ctx.unit)
 
 
 def step_packages(ctx, runner):
-    from script.todo import todo_install
-
-    present = installed_packages(runner, APT_PACKAGES)
-    missing = [p for p in APT_PACKAGES if p not in present]
-    if not missing:
-        return t("already done")
-    commands = [
-        todo_install.refresh_command("apt-get"),
-        todo_install.install_command(missing, "apt-get"),
-    ]
-    for cmd in commands:
-        runner.out(f"      {t('Will execute:')} {shlex.join(cmd)}")
-    if not ctx.args.yes and not runner.dry_run:
-        if not _typed_yes(
-            input(f"      {t('Install these packages? (y/N): ')}")
-        ):
-            raise StepError(t("Packages refused, nothing installed."))
-    for cmd in commands:
-        code, out = runner.run(cmd)
-        if code:
-            raise StepError(t("Package installation failed."), tail(out))
-    return t("ok")
+    return native.install_packages(
+        runner, APT_PACKAGES, ctx.args.yes, ask=input
+    )
 
 
 def step_db_service(ctx, runner):
@@ -564,30 +431,14 @@ def step_database(ctx, runner):
 
 
 def step_uv(ctx, runner):
-    version = ctx.pin["uv_version"]
-    if os.path.exists(ctx.uv):
-        res = runner.probe([ctx.uv, "--version"])
-        if res and res[0] == 0 and version in res[1].split():
-            return t("already done")
-    mkdirs(runner, ctx.tools, ctx.downloads, os.path.dirname(ctx.uv))
-    archive = os.path.join(ctx.downloads, f"uv-{version}.tar.gz")
-    download(runner, ctx.pin["uv_url"], archive, ctx.pin["uv_sha256"])
-    if runner.dry_run:
-        runner.out(f"      [dry-run] extract uv from {archive}")
-        return t("ok")
-    with tarfile.open(archive) as tar:
-        member = next(
-            (m for m in tar.getmembers() if m.name.endswith("/uv")), None
-        )
-        if member is None or not member.isfile():
-            raise StepError(t("No uv binary in %s.") % archive)
-        src = tar.extractfile(member)
-        part = ctx.uv + ".part"
-        with open(part, "wb") as f:
-            shutil.copyfileobj(src, f)
-    os.chmod(part, 0o755)
-    os.replace(part, ctx.uv)
-    return f"uv {version}"
+    return native.install_uv(
+        runner,
+        ctx.uv,
+        ctx.pin["uv_version"],
+        ctx.pin["uv_url"],
+        ctx.pin["uv_sha256"],
+        ctx.downloads,
+    )
 
 
 def step_python(ctx, runner):
@@ -683,34 +534,14 @@ def packages_argv(ctx):
 
 
 def step_node(ctx, runner):
-    node = ctx.pin["node"]
-    mkdirs(runner, ctx.tools, ctx.nvm_dir)
-    download(
+    return native.install_node(
         runner,
+        ctx.nvm_dir,
         ctx.pin["nvm_url"],
-        os.path.join(ctx.nvm_dir, "nvm.sh"),
         ctx.pin["nvm_sha256"],
+        ctx.pin["node"],
+        ctx.env(),
     )
-    # Une sonde ne reçoit pas d'environnement : NVM_DIR passe par env.
-    res = runner.probe(
-        [
-            "env",
-            f"NVM_DIR={ctx.nvm_dir}",
-            "bash",
-            "-c",
-            NVM_WHICH,
-            "bash",
-            node,
-        ]
-    )
-    if res and res[0] == 0:
-        return t("already done")
-    code, out = runner.run(
-        ["bash", "-c", NVM_INSTALL, "bash", node], env=ctx.env()
-    )
-    if code:
-        raise StepError(t("nvm cannot install Node %s.") % node, tail(out))
-    return f"Node {node}"
 
 
 def sao_version(path):
@@ -1031,81 +862,18 @@ def step_unit(ctx, runner):
         mkdirs(runner, os.path.dirname(ctx.unit_path), mode=0o755)
         runner.write(ctx.unit_path, text, mode=0o644)
         ctx.restart = True
-    user = ctx.facts["user"]
-    res = runner.probe(
-        ["loginctl", "show-user", user, "--property=Linger", "--value"]
-    )
-    if not (res and res[0] == 0 and res[1].strip() == "yes"):
-        code, out = runner.run(["sudo", "loginctl", "enable-linger", user])
-        if code:
-            raise StepError(
-                t("Cannot enable linger for %s.") % user, tail(out)
-            )
-    if not runner.dry_run and not wait_user_manager(ctx.facts["uid"]):
-        raise StepError(
-            t("The systemd manager of %s does not start: no socket in %s.")
-            % (user, user_runtime_dir(ctx.facts["uid"]))
-        )
-    env = user_bus_env(ctx.facts["uid"])
-    commands = [
-        ["systemctl", "--user", "daemon-reload"],
-        ["systemctl", "--user", "enable", ctx.unit],
-    ]
     # Un serveur qui tourne garde en mémoire le code, sao et la
     # configuration qu'il a chargés : il repart sur ceux de ce passage.
     # try-restart ne démarre pas une unité arrêtée.
-    if ctx.restart:
-        commands.append(["systemctl", "--user", "try-restart", ctx.unit])
-    for argv in commands:
-        code, out = runner.run(argv, env=env)
-        if code:
-            raise StepError(
-                t("systemctl --user does not answer: %s") % shlex.join(argv),
-                tail(out),
-            )
-    return ctx.unit
-
-
-def user_runtime_dir(uid):
-    """Dossier d'exécution du compte : XDG_RUNTIME_DIR, /run/user/<uid>
-    à défaut."""
-    return os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{uid}"
-
-
-def wait_user_manager(
-    uid, tries=USER_MANAGER_WAIT, exists=os.path.exists, sleep=time.sleep
-):
-    """Vrai dès que le gestionnaire systemd du compte écoute.
-
-    logind ne fait que mettre en file le démarrage de user@<uid>.service :
-    sans session de connexion (sudo -u, cron, cloud-init), enable-linger
-    rend la main avant que le gestionnaire n'ouvre ses sockets, et
-    systemctl --user échoue faute de bus. La sonde attend, une seconde à
-    la fois et `tries` fois au plus, la socket privée de systemd ou le bus
-    du compte.
-    """
-    runtime = user_runtime_dir(uid)
-    sockets = (
-        os.path.join(runtime, "systemd", "private"),
-        os.path.join(runtime, "bus"),
+    native.enable_user_unit(
+        runner,
+        ctx.facts["user"],
+        ctx.facts["uid"],
+        ctx.unit,
+        action="try-restart" if ctx.restart else None,
+        wait=wait_user_manager,
     )
-    for attempt in range(tries):
-        if any(exists(path) for path in sockets):
-            return True
-        if attempt + 1 < tries:
-            sleep(1)
-    return False
-
-
-def user_bus_env(uid):
-    """XDG_RUNTIME_DIR que systemctl --user exige, quand il manque.
-
-    Une session ouverte par sudo ou su n'en hérite pas, et systemctl
-    --user ne trouve alors pas le gestionnaire du compte.
-    """
-    if os.environ.get("XDG_RUNTIME_DIR"):
-        return None
-    return {"XDG_RUNTIME_DIR": f"/run/user/{uid}"}
+    return ctx.unit
 
 
 def step_check(ctx, runner):
@@ -1329,19 +1097,6 @@ def main(argv=None, facts=None, runner=None):
                 % f"python3 script/tryton/run.py start --instance {ctx.instance}"
             )
     return status
-
-
-def valid_email(email):
-    """Vrai pour une adresse qui passe telle quelle dans argv : ASCII
-    imprimable sans espace, une arobase entre deux parties non vides, et
-    rien qui ressemble à une option."""
-    email = email or ""
-    local, at, domain = email.partition("@")
-    return (
-        bool(at and local and "." in domain)
-        and not email.startswith("-")
-        and all(33 <= ord(c) < 127 for c in email)
-    )
 
 
 if __name__ == "__main__":

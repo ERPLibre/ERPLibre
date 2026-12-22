@@ -63,6 +63,9 @@ private/todo/todo_override_private.json
 # que les outils d'exploitation y déposeront. install_native.py refuse
 # d'installer tant que git pourrait commiter le registre.
 /private/tryton/
+# ERPNext : registre des instances de CETTE machine (chemins, ports).
+# install_native.py refuse d'installer tant que git pourrait le commiter.
+/private/erpnext/
 .erplibre.error.txt
 /mobile/erplibre_home_mobile/
 /dolibarr/

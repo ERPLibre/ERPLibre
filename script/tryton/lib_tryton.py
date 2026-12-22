@@ -25,11 +25,16 @@ import os
 import re
 
 from script.erp_common import instances as common_instances
+from script.erp_common import native
 from script.erp_common.db import db_name
 from script.erp_common.instances import (  # noqa: F401
     RegistryError,
     free_port,
     parse_port,
+)
+from script.erp_common.native import (  # noqa: F401
+    read_os_release,
+    refusal_text,
 )
 
 # Nom d'ERP que les fonctions de script/erp_common reçoivent d'ici.
@@ -54,11 +59,8 @@ ENV_ADMIN_PASSWORD = "EL_TRYTON_ADMIN_PASSWORD"
 
 # Gabarits des téléchargements, remplis par les versions épinglées.
 SAO_URL = "https://downloads.tryton.org/{series}/tryton-sao-{version}.tgz"
-UV_URL = (
-    "https://github.com/astral-sh/uv/releases/download/{version}/"
-    "uv-x86_64-unknown-linux-gnu.tar.gz"
-)
-NVM_URL = "https://raw.githubusercontent.com/nvm-sh/nvm/{version}/nvm.sh"
+UV_URL = native.UV_URL
+NVM_URL = native.NVM_URL
 
 # Systèmes reçus : (ID de /etc/os-release, plus petite VERSION_ID admise,
 # plus grande ou None sans borne). Debian se limite à sa version 13, Ubuntu
@@ -242,45 +244,15 @@ def system_support(os_id, version_id, machine):
     anglais : une clé i18n à %s, que l'appelant traduit par
     refusal_text().
     """
-    if (machine or "").lower() not in SUPPORTED_MACHINES:
-        return False, (REFUSE_MACHINE, machine or "?")
-    shown = f"{os_id or '?'} {version_id or ''}".strip()
-    bounds = SUPPORTED_SYSTEMS.get((os_id or "").lower())
-    version = _version_tuple(version_id)
-    if bounds is None or version is None:
-        return False, (REFUSE_SYSTEM, shown)
-    low, high = bounds
-    if version < low or (high is not None and version[: len(high)] > high):
-        return False, (REFUSE_SYSTEM, shown)
-    return True, ""
-
-
-def refusal_text(reason, t=lambda key: key):
-    """Le texte d'un refus de system_support, traduit par `t`."""
-    key, value = reason
-    return t(key) % value
-
-
-def _version_tuple(text):
-    """(24, 4) pour « 24.04 », (13,) pour « 13 », None si illisible."""
-    parts = (text or "").strip().split(".")
-    if not all(p.isdigit() for p in parts):
-        return None
-    return tuple(int(p) for p in parts)
-
-
-def read_os_release(path="/etc/os-release"):
-    """(ID, VERSION_ID) de `path`, ("", "") s'il ne se lit pas."""
-    values = {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                if "=" in line:
-                    key, value = line.rstrip("\n").split("=", 1)
-                    values[key] = value.strip().strip('"')
-    except OSError:
-        return "", ""
-    return values.get("ID", "").lower(), values.get("VERSION_ID", "")
+    return native.system_support(
+        os_id,
+        version_id,
+        machine,
+        SUPPORTED_SYSTEMS,
+        REFUSE_MACHINE,
+        REFUSE_SYSTEM,
+        SUPPORTED_MACHINES,
+    )
 
 
 def valid_instance_name(name):

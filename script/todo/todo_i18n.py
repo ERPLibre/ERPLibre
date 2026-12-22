@@ -27994,6 +27994,208 @@ TRANSLATIONS = {
         "fr": "L'instance ne s'arrête pas : %s",
         "en": "The instance does not stop: %s",
     },
+    "%s exists but is not a git clone: remove it, then run again.": {
+        "fr": "%s existe mais n'est pas un clone git : supprimez-le, puis relancez.",
+        "en": "%s exists but is not a git clone: remove it, then run again.",
+    },
+    "%s is an incomplete bench: remove it, then run again.": {
+        "fr": "%s est un bench incomplet : supprimez-le, puis relancez.",
+        "en": "%s is an incomplete bench: remove it, then run again.",
+    },
+    "%s is at commit %s, the pin %s is commit %s.": {
+        "fr": "%s est au commit %s, l'épinglage %s est le commit %s.",
+        "en": "%s is at commit %s, the pin %s is commit %s.",
+    },
+    "%s is missing from the bench.": {
+        "fr": "%s manque au bench.",
+        "en": "%s is missing from the bench.",
+    },
+    "%s still holds %s: remove them, then run again.": {
+        "fr": "%s porte encore %s : les retirer, puis relancer.",
+        "en": "%s still holds %s: remove them, then run again.",
+    },
+    "Admin password": {
+        "fr": "Mot de passe de l'administrateur",
+        "en": "Admin password",
+    },
+    "Apps on the site": {
+        "fr": "Applications du site",
+        "en": "Apps on the site",
+    },
+    "Bench and frappe": {
+        "fr": "Bench et frappe",
+        "en": "Bench and frappe",
+    },
+    "Bench ports": {
+        "fr": "Ports du bench",
+        "en": "Bench ports",
+    },
+    "Cannot create the MariaDB account %s.": {
+        "fr": "Impossible de créer le compte MariaDB %s.",
+        "en": "Cannot create the MariaDB account %s.",
+    },
+    "Cannot install frappe-bench %s.": {
+        "fr": "Impossible d'installer frappe-bench %s.",
+        "en": "Cannot install frappe-bench %s.",
+    },
+    "Cannot set the admin password.": {
+        "fr": "Impossible de poser le mot de passe de l'administrateur.",
+        "en": "Cannot set the admin password.",
+    },
+    "Chromium does not run: %s": {
+        "fr": "Chromium ne se lance pas : %s",
+        "en": "Chromium does not run: %s",
+    },
+    "Chromium for PDF": {
+        "fr": "Chromium pour les PDF",
+        "en": "Chromium for PDF",
+    },
+    "Default site": {
+        "fr": "Site par défaut",
+        "en": "Default site",
+    },
+    "Development server": {
+        "fr": "Serveur de développement",
+        "en": "Development server",
+    },
+    "ERPNext %s installed: %s": {
+        "fr": "ERPNext %s installé : %s",
+        "en": "ERPNext %s installed: %s",
+    },
+    "ERPNext %s serves %s": {
+        "fr": "ERPNext %s sert %s",
+        "en": "ERPNext %s serves %s",
+    },
+    "ERPNext and apps": {
+        "fr": "ERPNext et applications",
+        "en": "ERPNext and apps",
+    },
+    "ERPNext installs on Debian 13 or Ubuntu 24.04 and later only, not on %s: Frappe v16 asks for these systems.": {
+        "fr": "ERPNext s'installe sur Debian 13 ou Ubuntu 24.04 et suivantes seulement, pas sur %s : Frappe v16 demande ces systèmes.",
+        "en": "ERPNext installs on Debian 13 or Ubuntu 24.04 and later only, not on %s: Frappe v16 asks for these systems.",
+    },
+    "ERPNext installs on amd64 (x86_64) only, not on %s.": {
+        "fr": "ERPNext s'installe sur amd64 (x86_64) seulement, pas sur %s.",
+        "en": "ERPNext installs on amd64 (x86_64) only, not on %s.",
+    },
+    "ERPNext needs systemd: its server runs as a user unit.": {
+        "fr": "ERPNext a besoin de systemd : son serveur tourne en unité utilisateur.",
+        "en": "ERPNext needs systemd: its server runs as a user unit.",
+    },
+    "ERPNext pin unreadable: %s": {
+        "fr": "Épinglage ERPNext illisible : %s",
+        "en": "ERPNext pin unreadable: %s",
+    },
+    "ERPNext registry unreadable: %s": {
+        "fr": "Registre ERPNext illisible : %s",
+        "en": "ERPNext registry unreadable: %s",
+    },
+    "MariaDB does not restart with %s.": {
+        "fr": "MariaDB ne redémarre pas avec %s.",
+        "en": "MariaDB does not restart with %s.",
+    },
+    "MariaDB for Frappe": {
+        "fr": "MariaDB pour Frappe",
+        "en": "MariaDB for Frappe",
+    },
+    "No ERPNext instance named %s.": {
+        "fr": "Aucune instance ERPNext nommée %s.",
+        "en": "No ERPNext instance named %s.",
+    },
+    "No ERPNext instance.": {
+        "fr": "Aucune instance ERPNext.",
+        "en": "No ERPNext instance.",
+    },
+    "Port %s (%s) is already taken on 127.0.0.1: choose another --port.": {
+        "fr": "Le port %s (%s) est déjà pris sur 127.0.0.1 : choisissez un autre --port.",
+        "en": "Port %s (%s) is already taken on 127.0.0.1: choose another --port.",
+    },
+    "Site": {
+        "fr": "Site",
+        "en": "Site",
+    },
+    "The redis of the bench do not answer on ports %s and %s.": {
+        "fr": "Les redis du bench ne répondent pas sur les ports %s et %s.",
+        "en": "The redis of the bench do not answer on ports %s and %s.",
+    },
+    "The site %s does not answer.": {
+        "fr": "Le site %s ne répond pas.",
+        "en": "The site %s does not answer.",
+    },
+    "Unknown app: %s (choose among %s).": {
+        "fr": "Application inconnue : %s (choisir parmi %s).",
+        "en": "Unknown app: %s (choose among %s).",
+    },
+    "Warning: %s MB of RAM, ERPNext recommends %s MB.": {
+        "fr": "Attention : %s Mo de RAM, ERPNext en recommande %s Mo.",
+        "en": "Warning: %s MB of RAM, ERPNext recommends %s MB.",
+    },
+    "Warning: MariaDB %s is older than %s, the version Frappe v%s is tested on.": {
+        "fr": (
+            "Attention : MariaDB %s est antérieur à %s, la version sur"
+            " laquelle Frappe v%s est testé."
+        ),
+        "en": (
+            "Warning: MariaDB %s is older than %s, the version Frappe v%s"
+            " is tested on."
+        ),
+    },
+    "bench %s failed.": {
+        "fr": "bench %s a échoué.",
+        "en": "bench %s failed.",
+    },
+    "bench get-app %s failed.": {
+        "fr": "bench get-app %s a échoué.",
+        "en": "bench get-app %s failed.",
+    },
+    "bench get-app left no %s clone.": {
+        "fr": "bench get-app n'a laissé aucun clone de %s.",
+        "en": "bench get-app left no %s clone.",
+    },
+    "bench init failed.": {
+        "fr": "bench init a échoué.",
+        "en": "bench init failed.",
+    },
+    "bench init left no frappe clone.": {
+        "fr": "bench init n'a laissé aucun clone de frappe.",
+        "en": "bench init left no frappe clone.",
+    },
+    "bench install-app %s failed.": {
+        "fr": "bench install-app %s a échoué.",
+        "en": "bench install-app %s failed.",
+    },
+    "bench new-site failed.": {
+        "fr": "bench new-site a échoué.",
+        "en": "bench new-site failed.",
+    },
+    "bench setup-chrome failed.": {
+        "fr": "bench setup-chrome a échoué.",
+        "en": "bench setup-chrome failed.",
+    },
+    "bench use failed.": {
+        "fr": "bench use a échoué.",
+        "en": "bench use failed.",
+    },
+    "frappe-bench": {
+        "fr": "frappe-bench",
+        "en": "frappe-bench",
+    },
+    "npm cannot install yarn %s.": {
+        "fr": "npm ne peut pas installer yarn %s.",
+        "en": "npm cannot install yarn %s.",
+    },
+    "restarted": {
+        "fr": "relancé",
+        "en": "restarted",
+    },
+    "yarn": {
+        "fr": "yarn",
+        "en": "yarn",
+    },
+    "ERPNext installs under a regular account with sudo: bench refuses to run as root.": {
+        "fr": "ERPNext s'installe sous un compte ordinaire qui a sudo : bench refuse de tourner en root.",
+        "en": "ERPNext installs under a regular account with sudo: bench refuses to run as root.",
+    },
 }
 
 

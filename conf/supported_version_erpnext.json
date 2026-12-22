@@ -1,0 +1,53 @@
+{
+    "default": "16",
+    "series": {
+        "16": {
+            "frappe": {
+                "tag": "v16.67.1",
+                "commit": "ecba56a120e6b251d74146d4f7727887222973db"
+            },
+            "erpnext": {
+                "tag": "v16.64.0",
+                "commit": "d22758970c61af330a666f1e2720eb8ed78750c4"
+            },
+            "apps": {
+                "hrms": {
+                    "tag": "v16.61.0",
+                    "commit": "89e50d1d9ab6c6e9cc843f38d47b910baf6e88ba"
+                },
+                "crm": {
+                    "tag": "v16.10.0",
+                    "commit": "3f710ff8f656032a52e9ba7a582d760d78df0d2a",
+                    "git_dependencies": ["frappe/whatsapp"]
+                },
+                "payments": {
+                    "tag": "v16.0.2",
+                    "commit": "b51f7a9887e1182d114598f0b8ab3ff06150ca0e"
+                }
+            },
+            "git_dependencies": [
+                "frappe/air-datepicker",
+                "frappe/gunicorn",
+                "frappe/pypika"
+            ],
+            "tarball_dependencies": [
+                "frappe/frappe-ui#85de151a6937f61fc4bf46ff71a3ae40eb0ac2f0"
+            ],
+            "bench": "5.32.0",
+            "python": "3.14",
+            "mariadb": "11.8",
+            "node": "24",
+            "yarn": "1.22.22"
+        }
+    },
+    "tools": {
+        "uv": {
+            "version": "0.13.8",
+            "sha256": "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91"
+        },
+        "nvm": {
+            "version": "v0.41.0",
+            "sha256": "e7ffd3d192735da61e5eb04e68f1aca4a293af4cd0000864568d6de7aa8f6fc4"
+        }
+    }
+}
