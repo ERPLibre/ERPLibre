@@ -106,9 +106,12 @@ qu'une construction en échec reprend à la version fautive.
   dans le conteneur reçoivent la même profondeur.
 - `--versions="12.0 18.0"` construit une image d'essai avec ces seules
   versions ; `--dry-run` affiche la commande docker.
-- L'image complète pèse de 25 à 40 Go, et la construction en écrit autant en
-  couches intermédiaires : le script s'arrête sous 100 Go libres sous la
-  racine de Docker, seuil que change `--min-free-gb=<N>`.
+- L'image complète des 13 versions occupe environ 60 Go décompressée,
+  surtout les addons extraits et un venv par version ; `docker images` en
+  affiche environ 76 Go avec le magasin d'images de containerd, qui garde
+  aussi les couches compressées. La construction prend environ 80 Go de
+  disque : le script s'arrête sous 100 Go libres sous la racine de Docker,
+  seuil que change `--min-free-gb=<N>`.
 - Firefox ESR et geckodriver y sont pour le rapport HTML, la migration
   coupant le réseau des processus d'Odoo.
 

@@ -104,9 +104,11 @@ version, so a failed build resumes at the failed version.
   container get the same depth.
 - `--versions="12.0 18.0"` builds a trial image with those versions only;
   `--dry-run` prints the docker command.
-- The full image weighs 25 to 40 GB, and the build writes as much in
-  intermediate layers: the script stops below 100 GB free under Docker's
-  root, which `--min-free-gb=<N>` changes.
+- The full image of the 13 versions takes about 60 GB unpacked, mostly the
+  checked-out addons and one venv per version; `docker images` shows about
+  76 GB under the containerd image store, which also keeps the compressed
+  layers. The build takes about 80 GB of disk: the script stops below 100 GB
+  free under Docker's root, which `--min-free-gb=<N>` changes.
 - Firefox ESR and geckodriver are in it for the HTML report, the migration
   cutting the network of Odoo's processes.
 

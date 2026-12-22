@@ -140,9 +140,11 @@ version, so a failed build resumes at the failed version.
   container get the same depth.
 - `--versions="12.0 18.0"` builds a trial image with those versions only;
   `--dry-run` prints the docker command.
-- The full image weighs 25 to 40 GB, and the build writes as much in
-  intermediate layers: the script stops below 100 GB free under Docker's
-  root, which `--min-free-gb=<N>` changes.
+- The full image of the 13 versions takes about 60 GB unpacked, mostly the
+  checked-out addons and one venv per version; `docker images` shows about
+  76 GB under the containerd image store, which also keeps the compressed
+  layers. The build takes about 80 GB of disk: the script stops below 100 GB
+  free under Docker's root, which `--min-free-gb=<N>` changes.
 - Firefox ESR and geckodriver are in it for the HTML report, the migration
   cutting the network of Odoo's processes.
 
@@ -255,9 +257,12 @@ qu'une construction en échec reprend à la version fautive.
   dans le conteneur reçoivent la même profondeur.
 - `--versions="12.0 18.0"` construit une image d'essai avec ces seules
   versions ; `--dry-run` affiche la commande docker.
-- L'image complète pèse de 25 à 40 Go, et la construction en écrit autant en
-  couches intermédiaires : le script s'arrête sous 100 Go libres sous la
-  racine de Docker, seuil que change `--min-free-gb=<N>`.
+- L'image complète des 13 versions occupe environ 60 Go décompressée,
+  surtout les addons extraits et un venv par version ; `docker images` en
+  affiche environ 76 Go avec le magasin d'images de containerd, qui garde
+  aussi les couches compressées. La construction prend environ 80 Go de
+  disque : le script s'arrête sous 100 Go libres sous la racine de Docker,
+  seuil que change `--min-free-gb=<N>`.
 - Firefox ESR et geckodriver y sont pour le rapport HTML, la migration
   coupant le réseau des processus d'Odoo.
 
