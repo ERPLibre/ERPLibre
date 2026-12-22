@@ -2930,10 +2930,19 @@ class TodoUpgrade:
 
         print(f"✅ -> {t('Search missing modules')}")
 
-        print(
-            f"❌ -> {t('Install the missing modules, search for them or')}"
-            f" {t('ask to uninstall them (can break data)')}"
-        )
+        # Un module installé dans la sauvegarde sans code dans cette version
+        # n'arrête rien : l'étape 1 propose de le retirer de la base, et la
+        # cible le réinstalle si elle a son code. Une liste vide ne dit rien.
+        if lst_module_missing:
+            print(
+                "⚠️ -> "
+                + t(
+                    "Modules without code in this version: step 1 offers to"
+                    " remove them from the database, the target version"
+                    " reinstalls those it has code for"
+                )
+                + f" : {', '.join(lst_module_missing)}"
+            )
 
         msg = "1 - Import database from zip"
         self.print_step(msg)

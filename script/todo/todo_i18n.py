@@ -17300,13 +17300,15 @@ TRANSLATIONS = {
         "fr": "Recherche des modules manquants",
         "en": "Search missing modules",
     },
-    "Install the missing modules, search for them or": {
-        "fr": "Installer les modules manquants, les chercher ou",
-        "en": "Install the missing modules, search for them or",
-    },
-    "ask to uninstall them (can break data)": {
-        "fr": "demander à les désinstaller (peut casser des données)",
-        "en": "ask to uninstall them (can break data)",
+    "Modules without code in this version: step 1 offers to remove them"
+    " from the database, the target version reinstalls those it has code"
+    " for": {
+        "fr": "Modules sans code dans cette version : l'étape 1 propose de"
+        " les retirer de la base, la version cible réinstalle ceux dont elle"
+        " a le code",
+        "en": "Modules without code in this version: step 1 offers to remove"
+        " them from the database, the target version reinstalls those it has"
+        " code for",
     },
     "Cannot set up the environment to begin.": {
         "fr": "Impossible de préparer l'environnement pour commencer.",
