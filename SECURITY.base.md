@@ -15,10 +15,10 @@ ERPLibre supports officially.
 | ERPLibre | Odoo | Security fixes |
 | -------- | ---- | -------------- |
 | 1.8.x | 18.0 | :white_check_mark: |
-| 1.8.x | 12.0 to 17.0 | :x: best effort, no commitment |
+| 1.8.x | 8.0 to 17.0, 19.0, 20.0 | :x: best effort, no commitment |
 | < 1.8 | any | :x: |
 
-Odoo 12.0 to 15.0 are deprecated in ERPLibre. Upgrade to the latest release
+Odoo 8.0 to 15.0 are deprecated in ERPLibre. Upgrade to the latest release
 on Odoo 18.0 to receive fixes.
 
 ## Reporting a vulnerability
@@ -68,10 +68,10 @@ Les correctifs de sécurité vont à la dernière version d'ERPLibre sur Odoo
 | ERPLibre | Odoo | Correctifs de sécurité |
 | -------- | ---- | ---------------------- |
 | 1.8.x | 18.0 | :white_check_mark: |
-| 1.8.x | 12.0 à 17.0 | :x: au mieux, sans engagement |
+| 1.8.x | 8.0 à 17.0, 19.0, 20.0 | :x: au mieux, sans engagement |
 | < 1.8 | toutes | :x: |
 
-Odoo 12.0 à 15.0 sont dépréciées dans ERPLibre. Passez à la dernière version
+Odoo 8.0 à 15.0 sont dépréciées dans ERPLibre. Passez à la dernière version
 sur Odoo 18.0 pour recevoir les correctifs.
 
 ## Signaler une vulnérabilité

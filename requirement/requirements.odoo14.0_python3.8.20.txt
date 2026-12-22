@@ -136,3 +136,9 @@ pygments==2.7.4
 setuptools==65.5.1
 Werkzeug==0.16.1
 future==0.18.3
+
+# libsass : la version d'Odoo n'a pas de roue pour Python 3.8 et se compile
+# sur place ; avec un compilateur récent, son module _sass ne se charge plus
+# (« undefined symbol »). Odoo bascule alors sur l'exécutable sassc, absent,
+# et le site s'affiche sans style. La 0.22.0 a une roue abi3, la même API.
+libsass==0.22.0

@@ -144,6 +144,10 @@ class FausseBaseVues:
             return "UPDATE 1\n"
         assert read_only, f"une lecture doit rester en lecture seule : {sql}"
         if "information_schema.columns" in sql:
+            # website_id et arch_updated : la base les porte toutes deux.
+            colonne = re.search(r"column_name='(website_id|arch_updated)'", sql)
+            if colonne:
+                return f"{colonne[1]}\n"
             return "jsonb\n" if self.jsonb else "character varying\n"
         if sql.startswith("SELECT key FROM ir_ui_view"):
             return "".join(f"{v['key']}\n" for v in self.vues.values() if v.get("key"))
@@ -157,9 +161,19 @@ class FausseBaseVues:
                 {"id": v["id"], "key": v["key"], "arch": self.arch(v, sql)}
                 for v in vues
                 if v.get("website_id")
-                and not v.get("arch_fs")
+                and (not v.get("arch_fs") or v.get("arch_updated"))
                 and v.get("active", True)
             ]
+        if "WHERE key IN (" in sql:
+            # module_twins : la plus ancienne vue module de chaque clé.
+            cles = set(re.findall(r"'([^']*)'", sql.split("IN (", 1)[1].split(")")[0]))
+            jumelles = {}
+            for v in sorted(vues, key=lambda v: v["id"]):
+                if v["key"] in cles and not v.get("website_id"):
+                    jumelles.setdefault(
+                        v["key"], {"key": v["key"], "arch": self.arch(v, sql)}
+                    )
+            return list(jumelles.values())
         if "inherit_id IN (" in sql:
             parents = {int(i) for i in re.search(r"IN \(([\d,]+)\)", sql)[1].split(",")}
             return [

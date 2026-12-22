@@ -322,10 +322,11 @@ class TestLeRelevePsqlDesCopies(CowCase):
     def test_query_cow_views_garde_les_barres_de_l_arch(self):
         """La sortie `id|clé|mode|site|arch` se découpe en cinq champs au
         plus : une barre verticale dans l'arch reste dans l'arch."""
-        self.subprocess_run.side_effect = None
-        self.subprocess_run.return_value = psql_termine(
-            stdout="7|website.layout|primary|1|<t t-att-x='a|b'/>\n\n"
-        )
+        # Première requête : la colonne website_id existe-t-elle ?
+        self.subprocess_run.side_effect = [
+            psql_termine(stdout="website_id\n"),
+            psql_termine(stdout="7|website.layout|primary|1|<t t-att-x='a|b'/>\n\n"),
+        ]
         self.assertEqual(
             [(7, "website.layout", "primary", "1", "<t t-att-x='a|b'/>")],
             check.query_cow_views(BASE),
@@ -347,6 +348,8 @@ class TestLeRelevePsqlDesCopies(CowCase):
 
         def faux(database, sql):
             appels.append(sql)
+            if "column_name='website_id'" in sql:
+                return "website_id\n"
             if "information_schema" in sql:
                 return "jsonb\n"
             return json.dumps(
@@ -369,7 +372,7 @@ class TestLeRelevePsqlDesCopies(CowCase):
         self.assertIn(" 'arch', arch_db)", appels[-1])
 
         with mock.patch.object(
-            check, "run_sql", side_effect=["text\n", "pas du json"]
+            check, "run_sql", side_effect=["website_id\n", "text\n", "pas du json"]
         ) as sql:
             self.assertEqual([], check.query_cow_archs(BASE))
         self.assertIn("json_build_object('', arch_db)", sql.call_args[0][1])
@@ -501,6 +504,8 @@ class TestLeRapportDeCheck(CowCase):
                 return_value=(list(a_risque), list(absents), list(sans)),
             ),
             mock.patch.object(check, "will_not_render", return_value=list(rendu)),
+            # Les pages supprimées avec leur vue générique ont leurs tests.
+            mock.patch.object(check, "doomed_with_generic", return_value=[]),
         ):
             return self.lancer(check.main, argv=argv)
 
@@ -1330,9 +1335,16 @@ class TestLeMainDeReset(CowCase):
 
     def test_une_cle_hors_detection_est_remise_quand_meme(self):
         """Une copie périmée sans enfant cassé échappe à la détection ; la
-        demander par sa clé la remet quand même, après sauvegarde."""
+        demander par sa clé la remet quand même, après sauvegarde. Elle
+        porte des retouches : --overwrite-edits en donne l'accord."""
         del self.vues[3]
-        code, texte = self.lancer_main("--reset", "website.footer", "--apply")
+        code, texte = self.lancer_main(
+            "--reset",
+            "website.footer",
+            "--overwrite-edits",
+            "website.footer",
+            "--apply",
+        )
         self.assertEqual(0, code)
         self.assertIn("found nothing; resetting", texte)
         (update,) = self.updates()
@@ -1385,7 +1397,7 @@ class TestLeMainDeReset(CowCase):
 # --------------------------------------------------------------------------
 
 
-def psql_releve(lignes, colonnes=("id", "key", "mode", "active")):
+def psql_releve(lignes, colonnes=("id", "key", "mode", "active", "website_id")):
     """(faux run_psql, requêtes reçues) pour snapshot_cow_views.collect."""
     appels = []
 
@@ -1402,10 +1414,15 @@ class TestLeReleve(CowCase):
     def test_seules_les_colonnes_presentes_sont_lues(self):
         """Une colonne absente de cette version d'ir_ui_view n'entre pas
         dans la requête ; l'arch est toujours lue en texte."""
-        psql, appels = psql_releve([], colonnes=("id", "key", "mode"))
+        psql, appels = psql_releve([], colonnes=("id", "key", "mode", "website_id"))
         with mock.patch.object(snapshot, "run_psql", side_effect=psql):
             self.assertEqual([], snapshot.collect(BASE))
-        self.assertIn("SELECT id, key, mode, arch_db::text AS arch_db", appels[1])
+        self.assertIn(
+            "SELECT v.id, v.key, v.mode, v.website_id, v.arch_db::text AS arch_db",
+            appels[1],
+        )
+        # La vue standard de même clé, sans site, est relevée à côté.
+        self.assertIn("s.key = v.key AND s.website_id IS NULL", appels[1])
         self.assertNotIn("arch_updated", appels[1])
 
     def test_chaque_vue_recoit_l_empreinte_et_la_taille_de_son_arch(self):
@@ -1492,6 +1509,36 @@ class TestLaComparaisonDesReleves(CowCase):
         self.assertIn("key: website.v2 -> website.renamed", texte)
         self.assertIn("arch rewritten (10 -> 12 chars)", texte)
         self.assertIn("2 COW view(s) changed", texte)
+
+    def test_une_copie_recreee_sous_un_nouvel_id_n_a_pas_disparu(self):
+        """La même clé sur le même site, sous un autre id : recréée, et
+        ses changements sont nommés. Seule une clé absente de l'après est
+        signalée disparue, en avertissement et non en erreur."""
+        code, texte = self.comparer(
+            [
+                self.v(1, key="x_mod.page", website_id=1),
+                self.v(2, key="x_mod.gone", website_id=1),
+                self.v(3, key="x_mod.dup", website_id=1),
+                self.v(4, key="x_mod.dup", website_id=1),
+            ],
+            [
+                self.v(10, key="x_mod.page", website_id=1, arch_md5="b", arch_len=12),
+                self.v(11, key="x_mod.dup", website_id=1),
+                self.v(12, key="x_mod.page", website_id=2),
+            ],
+        )
+        self.assertEqual(0, code)
+        self.assertIn("⚠️ 1 COW view(s) disappeared", texte)
+        self.assertNotIn("❌", texte)
+        self.assertIn("- id=2 x_mod.gone", texte)
+        self.assertIn("3 COW view(s) recreated under a new id", texte)
+        self.assertIn("- id=1 -> id=10 x_mod.page", texte)
+        self.assertIn("arch rewritten (10 -> 12 chars)", texte)
+        self.assertIn("- id=3 -> id=11 x_mod.dup", texte)
+        self.assertIn("- id=4 x_mod.dup (duplicate removed, the key remains)", texte)
+        # La même clé sur un autre site est une autre copie : elle apparaît.
+        self.assertIn("1 COW view(s) appeared", texte)
+        self.assertIn("- id=12 x_mod.page (primary)", texte)
 
     def test_deux_releves_identiques(self):
         """Rien n'a bougé : une seule ligne verte, aucune rubrique."""

@@ -225,7 +225,9 @@ def cible_python(serie, racine=RACINE):
     """Rend (« py312 », « 3.12.16 ») pour la série « 18.0 ».
 
     La clé « odoo<série>_python<X.Y.Z> » de supported_version_erplibre.json
-    fait autorité ; une série absente est un refus.
+    fait autorité ; une série absente est un refus. Une série en Python 2
+    (Odoo 8 à 10) est aussi un refus : ni ruff ni black n'acceptent de
+    cible « py27 ».
     """
     try:
         with open(os.path.join(racine, VERSIONS)) as fichier:
@@ -236,6 +238,11 @@ def cible_python(serie, racine=RACINE):
         trouve = re.fullmatch(r"odoo(\d+\.\d+)_python((\d+)\.(\d+)\.\d+)", cle)
         if trouve and trouve.group(1) == serie:
             majeur, mineur = trouve.group(3), trouve.group(4)
+            if int(majeur) < 3:
+                raise Refus(
+                    f"série Odoo {serie} en Python {trouve.group(2)} :"
+                    " ruff et black ne formatent pas du Python 2"
+                )
             return f"py{majeur}{mineur}", trouve.group(2)
     raise Refus(f"série Odoo {serie} absente de {VERSIONS}")
 

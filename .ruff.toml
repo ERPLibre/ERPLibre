@@ -30,6 +30,9 @@ extend-exclude = [
   "odoo[0-9]*",
   "script/OCA_maintainer-tools",
   "script/OCA_odoo-module-migrator",
+  # Chargé dans l'Odoo d'origine, de Python 2.7 à 3.14 : ruff ne cible rien
+  # d'antérieur à py37, et sa virgule après **kwargs ne compile pas en 2.7.
+  "script/odoo/cli_addons",
   "script/gnome-extension/erplibre_home",
   "script/stream_deck/deck",
   "script/stream_deck/games",

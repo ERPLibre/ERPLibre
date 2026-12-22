@@ -321,6 +321,12 @@ class Execute:
             f"\n[{datetime.datetime.now():%H:%M:%S}] $ {redact_secrets(command)}\n"
         )
         output_lines = []
+        # Pendant une migration, un outil qui démarre un serveur Odoo et
+        # l'interroge tourne entier sans réseau sortant (netns.py) ; toute
+        # autre commande reste telle quelle.
+        from script.odoo.outbound_guard import netns
+
+        command = netns.wrap_command(command)
 
         try:
             process = subprocess.Popen(

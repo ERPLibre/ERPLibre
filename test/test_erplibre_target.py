@@ -1112,6 +1112,62 @@ class LeShellDistant(unittest.TestCase):
         self.assertNotIn("-t", shlex.split(erplibre_target.bloc_distant(ALIAS, "true")))
 
 
+class LePlancherPostgreSQL(unittest.TestCase):
+    """install_os reçoit le PostgreSQL qu'exige la version d'Odoo que la cible
+    installe, et non celui du `.odoo-version` que la copie apporte de la
+    source."""
+
+    def test_la_cible_make_fixe_le_plancher(self):
+        from unittest.mock import patch
+
+        demandees = []
+
+        def requise(version, catalogue=None):
+            demandees.append(version)
+            return 21
+
+        with patch("script.todo.version_manager.postgresql_requise", requise):
+            for nom, bloc in (
+                ("copie", erplibre_target.bloc_copie(une_cible(), cible_make=MAKE)),
+                (
+                    "clone",
+                    erplibre_target.bloc_reprise(une_cible(), cible_make=MAKE),
+                ),
+            ):
+                with self.subTest(nom):
+                    self.assertIn("make install_os PG_VERSION=21 && ", bloc)
+        self.assertEqual(set(demandees), {"18.0"})
+
+    def test_le_catalogue_reel_exige_18_pour_odoo_18(self):
+        """Le catalogue se lit dans le checkout, même hors de sa racine."""
+        import tempfile
+
+        ici = os.getcwd()
+        with tempfile.TemporaryDirectory() as ailleurs:
+            os.chdir(ailleurs)
+            try:
+                bloc = erplibre_target.bloc_copie(une_cible(), cible_make=MAKE)
+            finally:
+                os.chdir(ici)
+        self.assertIn("make install_os PG_VERSION=18 && make install_odoo_18", bloc)
+
+    def test_sans_exigence_la_commande_reste_nue(self):
+        from unittest.mock import patch
+
+        with patch(
+            "script.todo.version_manager.postgresql_requise", return_value=None
+        ):
+            bloc = erplibre_target.bloc_copie(une_cible(), cible_make=MAKE)
+        self.assertIn("make install_os && make install_odoo_18", bloc)
+        self.assertNotIn("PG_VERSION", bloc)
+        self.assertNotIn(
+            "PG_VERSION",
+            erplibre_target.bloc_copie(
+                une_cible(), cible_make="install_odoo_all_version"
+            ),
+        )
+
+
 class LInstallationPrete(unittest.TestCase):
     """Le transfert de la configuration IA écrit chez un ERPLibre DÉJÀ là :
     la sonde y lit en plus l'environnement Python et l'écrivain, et seul un

@@ -163,6 +163,7 @@ from script.todo import (
     healthcheck,
     install_non_interactif,
     mobile_build,
+    postgresql_upgrade,
     ssh_config,
     todo_etat,
     todo_install,
@@ -179,6 +180,7 @@ from script.todo.format_menu import FormatMenuMixin
 from script.todo.geocoder_menu import GeocoderMenuMixin
 from script.todo.git_fork_menu import GitForkMenuMixin
 from script.todo.git_worktree_menu import GitWorktreeMenuMixin
+from script.todo.worktree_checkout_menu import WorktreeCheckoutMenuMixin
 from script.todo.git_repo_menu import GitRepoMenuMixin, gel_des_sources
 from script.todo.install_update_menu import InstallUpdateMenuMixin
 from script.todo.kdbx_manager import KdbxManager
@@ -212,8 +214,9 @@ from script.todo.system_watch_menu import SystemWatchMenuMixin
 from script.todo.todo_couleur import bleu_poudre, quitter, retour
 from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
 from script.todo.transform_menu import TransformMenuMixin
-from script.todo.version_manager import get_odoo_version
+from script.todo.version_manager import get_odoo_version, odoo_tree_layout
 from script.todo.vpn_menu import VpnMenuMixin
+from script.version import install_odoo_versions
 
 ERROR_LOG_PATH = ".erplibre.error.txt"
 # Le générateur des images de image_db/, lancé avec le Python des outils.
@@ -303,6 +306,7 @@ class TODO(
     GitRepoMenuMixin,
     GitForkMenuMixin,
     GitWorktreeMenuMixin,
+    WorktreeCheckoutMenuMixin,
     InstallUpdateMenuMixin,
     ErplibreTargetMenuMixin,
     ModuleMenuMixin,
@@ -706,7 +710,9 @@ class TODO(
         print(f"❌ {t('sudo refused: nothing was installed.')}")
         return False
 
-    def _install_system_step(self, systeme=None, non_interactif=False, prefixe=""):
+    def _install_system_step(
+        self, systeme=None, non_interactif=False, prefixe="", pg_version=None
+    ):
         """Installe la pile de l'OS pour Odoo si l'utilisateur le demande,
         et propose d'ouvrir PyCharm.
 
@@ -716,20 +722,35 @@ class TODO(
         interactif, l'installation système tourne dans ce terminal et
         l'appelant attend sa fin, au lieu d'une fenêtre à part ; PyCharm
         n'est pas proposé. Rend le code de l'installation système, 0 quand
-        elle n'a pas lieu."""
+        elle n'a pas lieu.
+
+        `pg_version`, le PostgreSQL majeur minimum des versions choisies,
+        atteint install_debian_dependency.sh par la variable PG_VERSION, à
+        travers update_env_version.py --install ; None laisse l'installeur
+        choisir."""
         if systeme is None:
             systeme = self._demander_systeme()
         if systeme:
             cmd = prefixe + "./script/version/update_env_version.py --install"
+            pg_env = (
+                {"new_env": {"PG_VERSION": str(pg_version)}}
+                if pg_version
+                else {}
+            )
             if non_interactif:
                 code = self.execute.exec_command_live(
-                    cmd, source_erplibre=False, single_source_erplibre=True
+                    cmd,
+                    source_erplibre=False,
+                    single_source_erplibre=True,
+                    **pg_env,
                 )
                 if code:
                     print(f"❌ {t('The system installation failed with code')} {code}.")
                     return code
             else:
-                self.execute.exec_command_live(cmd, source_erplibre=True)
+                self.execute.exec_command_live(
+                    cmd, source_erplibre=True, **pg_env
+                )
                 print(
                     t("Wait for the system installation to finish before continuing.")
                 )
@@ -859,7 +880,12 @@ class TODO(
         suite : sans interaction par défaut, ses valeurs par défaut
         prises, ou interactive (_choisir_suite). La cible « m » n'offre pas ce
         choix : sa dernière étape fait choisir un appareil Android au
-        clavier."""
+        clavier.
+
+        Plusieurs numéros séparés par des espaces installent ces versions
+        en lot (_install_lot) : l'environnement, le type et l'étape système
+        valent pour tout le lot, et un échec n'arrête pas les versions
+        suivantes ni ne relance TODO."""
         depuis_cli = reponses is not None
         reponses = reponses or {}
         key_i = 0
@@ -872,7 +898,7 @@ class TODO(
             "w": (
                 "w",
                 f"w: {t('All Odoo versions with ERPLibre')}",
-                "make install_odoo_all_version",
+                "./script/version/install_odoo_versions.py --all",
             ),
             "m": (
                 "m",
@@ -903,10 +929,12 @@ class TODO(
                     return None
 
         version_par_cle = {}
+        entree_par_cle = {}
         for version_info in versions[::-1]:
             key_i += 1
             key_s = str(key_i)
             version_par_cle[key_s] = version_info.get("odoo_version")
+            entree_par_cle[key_s] = version_info
             label = f"{key_s}: Odoo {version_info.get('odoo_version')}"
 
             odoo_version = f"odoo{version_info.get('odoo_version')}"
@@ -928,72 +956,82 @@ class TODO(
         # Add final command
         install_commands = {**commands_begin, **commands_end}
 
-        odoo_version_input = ""
+        selection = None
         cible = reponses.get("cible")
         if cible is not None:
-            odoo_version_input = self._cle_de_cible(cible, version_par_cle)
-            if odoo_version_input is None:
-                valides = ", ".join(["q", "w", "m"] + list(version_par_cle.values()))
+            cle = self._cle_de_cible(cible, version_par_cle)
+            if cle is None:
+                valides = ", ".join(
+                    ["q", "w", "m"] + list(version_par_cle.values())
+                )
                 print(
                     f"❌ {t('Unknown install target:')} '{cible}'"
                     f" ({t('expected')} {valides})"
                 )
                 return 2
-        while odoo_version_input not in install_commands:
-            if odoo_version_input:
-                print(f"{t('Error, cannot understand value')} '{odoo_version_input}'")
+            selection = [cle]
+        while selection is None:
             str_input_dyn_odoo_version = (
-                f"💬 {t('Choose a version:')}\n\t"
+                f"💬 {t('Choose one or more versions:')}\n\t"
                 + "\n\t".join([a[1] for a in install_commands.values()])
+                + "\n"
+                + t(
+                    "Several numbers separated by spaces install those"
+                    " versions one after the other, in the order typed."
+                )
                 + f"\n{t('Select: ')}"
             )
-            odoo_version_input = input(str_input_dyn_odoo_version).strip().lower()
+            saisie = input(str_input_dyn_odoo_version).strip().lower()
+            selection, erreur = self._lire_selection_installation(
+                saisie, install_commands
+            )
+            if erreur:
+                print(erreur)
 
-        if odoo_version_input == "0":
+        if selection == ["0"]:
             return
-        if odoo_version_input == "s":
+        if selection == ["s"]:
             self._erplibre_home_choose_install()
             return
 
-        cmd_intern = install_commands.get(odoo_version_input)[2]
-
-        # For numbered version selections, offer extra modules sub-menu
-        if odoo_version_input.isdigit():
-            environnement = reponses.get("environnement")
-            mode = self._choisir_mode_installation(
-                version_par_cle[odoo_version_input],
-                saisie={"dev": "1", "prod": "2"}.get(environnement),
+        entrees, active_avant = [], None
+        if not selection[0].isdigit():
+            commandes = [install_commands[selection[0]][2]]
+            # « w » installe tout le catalogue : le PostgreSQL le plus exigeant.
+            pg_version = (
+                self._postgresql_minimum(versions)
+                if selection == ["w"]
+                else None
             )
-            if mode is None:
+        else:
+            entrees = [entree_par_cle[cle] for cle in selection]
+            odoo_versions = [entree.get("odoo_version") for entree in entrees]
+            prefixes = self._choisir_mode_installation_lot(
+                odoo_versions,
+                saisie={"dev": "1", "prod": "2"}.get(
+                    reponses.get("environnement")
+                ),
+            )
+            if prefixes is None:
                 return
-            cmd_intern = f"{mode} {cmd_intern}"
-            extra_choices = {
-                "1": (
-                    "1",
-                    f"1: {t('Standard install (without extra modules)')}"
-                    f" {t('(default)')}",
-                ),
-                "2": (
-                    "2",
-                    f"2: {t('Install with extra modules (CybroOdoo - large, slow)')}",
-                ),
-                "0": ("0", bleu_poudre(f"0: {t('Back')}")),
-            }
-            extra_input = {"standard": "1", "extra": "2"}.get(reponses.get("type"), "")
-            while extra_input not in extra_choices:
-                if extra_input:
-                    print(f"{t('Error, cannot understand value')} '{extra_input}'")
-                str_extra = (
-                    f"💬 {t('Install type:')}\n\t"
-                    + "\n\t".join([a[1] for a in extra_choices.values()])
-                    + f"\n{t('Select [1]: ')}"
+            avec_extra = self._choisir_modules_extra(
+                saisie={"standard": "1", "extra": "2"}.get(
+                    reponses.get("type")
                 )
-                # Entrée : l'installation standard.
-                extra_input = input(str_extra).strip() or "1"
-            if extra_input == "0":
+            )
+            if avec_extra is None:
                 return
-            if extra_input == "2":
-                cmd_intern = cmd_intern + " --with_extra"
+            commandes = []
+            for cle, odoo_version in zip(selection, odoo_versions):
+                cmd_intern = (
+                    f"{prefixes[odoo_version]} {install_commands[cle][2]}"
+                )
+                if avec_extra:
+                    cmd_intern = cmd_intern + " --with_extra"
+                commandes.append(cmd_intern)
+            pg_version = self._postgresql_minimum(entrees)
+            # Lue avant l'étape système : la version à retrouver à la fin.
+            active_avant = self._poetry_drift_version()
 
         # Ici et pas plus tôt : le choix est entier, plus rien ne revient.
         systeme = reponses.get("systeme")
@@ -1003,7 +1041,7 @@ class TODO(
         # par leur préfixe et non par os.environ : TODO, relancé après un
         # échec, refuserait son menu sous EL_NON_INTERACTIVE=1.
         sans_interaction, prefixe = non_interactif, ""
-        if not non_interactif and odoo_version_input != "m":
+        if not non_interactif and selection != ["m"]:
             sans_interaction = self._choisir_suite()
             if sans_interaction:
                 print(
@@ -1026,18 +1064,69 @@ class TODO(
                     f" EL_INSTALL_MISE={'0' if mise is False else '1'} "
                 )
         # « q » n'installe qu'ERPLibre et ne lance pas repo init.
-        if odoo_version_input != "q":
+        if selection != ["q"]:
             self._proposer_identite_git(
                 nom=reponses.get("git_nom"),
                 courriel=reponses.get("git_courriel"),
                 non_interactif=sans_interaction,
             )
         code = self._install_system_step(
-            systeme=systeme, non_interactif=sans_interaction, prefixe=prefixe
+            systeme=systeme,
+            non_interactif=sans_interaction,
+            prefixe=prefixe,
+            pg_version=pg_version,
         )
         if code:
             return code
-        cmd_intern = prefixe + cmd_intern
+        commandes = [prefixe + cmd for cmd in commandes]
+        if len(commandes) == 1:
+            return self._install_lancer_unique(commandes[0], depuis_cli)
+        return self._install_lot(entrees, commandes, active_avant)
+
+    @staticmethod
+    def _lire_selection_installation(saisie, install_commands):
+        """Découpe la saisie du menu Installation sur les espaces.
+
+        Rend (clés, erreur) : les clés de `install_commands` dans l'ordre
+        tapé, ou None avec le message à afficher avant de reposer la
+        question. Une saisie vide rend (None, None). Une clé seule est
+        acceptée telle quelle ; plusieurs ne peuvent être que des numéros de
+        version, chacun une seule fois. Les lettres et « 0 » restent des
+        choix uniques : mêlés à des numéros, ils sont refusés.
+        """
+        cles = saisie.split()
+        if not cles:
+            return None, None
+        if len(cles) == 1:
+            if cles[0] in install_commands:
+                return cles, None
+            return None, f"{t('Error, cannot understand value')} '{saisie}'"
+        vues = []
+        for cle in cles:
+            if cle in install_commands and (not cle.isdigit() or cle == "0"):
+                return None, (
+                    f"{t('Letters and 0 are single choices, to type alone:')}"
+                    f" '{saisie}'"
+                )
+            if not cle.isdigit():
+                return None, f"{t('Error, cannot understand value')} '{cle}'"
+            if cle not in install_commands:
+                return None, f"{t('Unknown version number:')} '{cle}'"
+            if cle in vues:
+                return None, f"{t('Version number given twice:')} '{cle}'"
+            vues.append(cle)
+        return vues, None
+
+    @staticmethod
+    def _postgresql_minimum(entrees):
+        """Le PostgreSQL majeur qu'exigent ensemble des entrées du catalogue,
+        ou None (voir install_odoo_versions.postgresql_minimum)."""
+        return install_odoo_versions.postgresql_minimum(entrees)
+
+    def _install_lancer_unique(self, cmd_intern, depuis_cli=False):
+        """Lance une commande d'installation et rend son code, 0 si elle
+        réussit. Lancé depuis le menu (`depuis_cli` faux), un échec relance
+        TODO avant de rendre son code."""
         print(f"{t('Will execute:')}\n{cmd_intern}")
 
         # TODO use external script to detect terminal to use on system
@@ -1061,16 +1150,73 @@ class TODO(
             return e.returncode
         return 0
 
+    def _install_lot(self, entrees, commandes, active_avant):
+        """Installe plusieurs versions d'Odoo l'une après l'autre, par le même
+        chemin que « w » et « make install_odoo_all_version »
+        (install_odoo_versions.installer_lot). `active_avant` est la version
+        à retrouver, lue avant l'étape système. Rend 0 si toutes ont
+        réussi, 1 sinon."""
+        return install_odoo_versions.installer_lot(
+            entrees,
+            commandes,
+            lancer=lambda cmd: todo_journal.lancer_au_terminal(
+                cmd, shell=True, executable="/bin/bash"
+            ).returncode,
+            active=self._poetry_drift_version,
+            marquer=self._python_versions_marquer_courante,
+            t=t,
+            active_avant=active_avant,
+            installees=lambda: get_odoo_version()[1],
+        )
+
+    def _choisir_modules_extra(self, saisie=None):
+        """Installation standard ou avec les modules extra (CybroOdoo).
+
+        `saisie` (« 1 » ou « 2 ») répond d'avance à la question ; sinon,
+        Entrée choisit l'installation standard. Rend True pour les modules
+        extra, False sans eux, None pour revenir.
+        """
+        extra_choices = {
+            "1": (
+                "1",
+                f"1: {t('Standard install (without extra modules)')}"
+                f" {t('(default)')}",
+            ),
+            "2": (
+                "2",
+                f"2: {t('Install with extra modules (CybroOdoo - large, slow)')}",
+            ),
+            "0": ("0", bleu_poudre(f"0: {t('Back')}")),
+        }
+        extra_input = saisie or ""
+        while extra_input not in extra_choices:
+            if extra_input:
+                print(f"{t('Error, cannot understand value')} '{extra_input}'")
+            str_extra = (
+                f"💬 {t('Install type:')}\n\t"
+                + "\n\t".join([a[1] for a in extra_choices.values()])
+                + f"\n{t('Select [1]: ')}"
+            )
+            # Entrée : l'installation standard.
+            extra_input = input(str_extra).strip() or "1"
+        if extra_input == "0":
+            return None
+        return extra_input == "2"
+
     @staticmethod
     def _versions_installees_presentes(installed_versions):
         """Les versions de `installed_versions` (« odoo18.0 ») dont les
         sources sont encore sur disque. La liste installée n'est qu'un
         fichier : une version retirée à la main y reste, et la proposer à
-        la mise à jour ne mènerait à rien."""
+        la mise à jour ne mènerait à rien. Le lanceur cherché suit
+        `odoo_tree_layout` : openerp-server jusqu'à 9.0, odoo-bin
+        ensuite."""
         return [
             version
             for version in installed_versions
-            if os.path.isfile(os.path.join(version, "odoo", "odoo-bin"))
+            if os.path.isfile(
+                odoo_tree_layout(os.path.join(version, "odoo"))[0]
+            )
         ]
 
     def _choisir_maj_ou_installation(self, presentes):
@@ -1216,12 +1362,40 @@ class TODO(
         dans les deux cas : une valeur exportée par le shell ne décide pas à
         la place du choix.
         """
-        etat = gel_des_sources(odoo_version=odoo_version)
-        geles = etat[0] if etat else 0
-        if geles:
-            detail = f"{geles}/{etat[1]} {t('projects frozen')}"
+        prefixes = self._choisir_mode_installation_lot([odoo_version], saisie)
+        if prefixes is None:
+            return None
+        return prefixes[odoo_version]
+
+    def _choisir_mode_installation_lot(self, odoo_versions, saisie=None):
+        """Le choix de _choisir_mode_installation, posé une seule fois pour
+        toutes les `odoo_versions`.
+
+        Rend {version: préfixe}, ou None pour revenir. La production se
+        décide version par version : celle dont aucun manifeste ne porte de
+        gel se rabat sur le développement, et le message la nomme dès que
+        le lot en compte plusieurs.
+        """
+        geles, details = {}, {}
+        for odoo_version in odoo_versions:
+            etat = gel_des_sources(odoo_version=odoo_version)
+            geles[odoo_version] = etat[0] if etat else 0
+            if geles[odoo_version]:
+                details[odoo_version] = (
+                    f"{geles[odoo_version]}/{etat[1]} {t('projects frozen')}"
+                )
+            else:
+                details[odoo_version] = t(
+                    "no freeze, falls back to development"
+                )
+        seule = len(odoo_versions) == 1
+        if seule:
+            detail = details[odoo_versions[0]]
         else:
-            detail = t("no freeze, falls back to development")
+            detail = "; ".join(
+                f"Odoo {odoo_version}: {details[odoo_version]}"
+                for odoo_version in odoo_versions
+            )
         choix = {
             "1": f"1: {t('Development: follows the branches (revision)')}",
             "2": (
@@ -1244,14 +1418,21 @@ class TODO(
             )
         if saisie == "0":
             return None
-        if saisie == "2" and geles:
-            print(f"🧊 {t('Production: each repository on its frozen commit.')}")
-            return "EL_FREEZE=1"
-        if saisie == "2":
-            print(
-                f"⚠  {t('No frozen commit for this Odoo version: installing the development, on the branches.')}"
-            )
-        return "EL_FREEZE=0"
+        prefixes = {}
+        for odoo_version in odoo_versions:
+            nom = "" if seule else f"Odoo {odoo_version}: "
+            if saisie == "2" and geles[odoo_version]:
+                print(
+                    f"🧊 {nom}{t('Production: each repository on its frozen commit.')}"
+                )
+                prefixes[odoo_version] = "EL_FREEZE=1"
+                continue
+            if saisie == "2":
+                print(
+                    f"⚠  {nom}{t('No frozen commit for this Odoo version: installing the development, on the branches.')}"
+                )
+            prefixes[odoo_version] = "EL_FREEZE=0"
+        return prefixes
 
     def execute_from_configuration(
         self, instance, exec_run_db=False, ignore_makefile=False
@@ -1366,6 +1547,15 @@ class TODO(
         "prompt_execute_coverage": "Coverage",
         "prompt_execute_shell": "Shell",
         "prompt_execute_git_repo": "Repo",
+        "prompt_execute_git_manifest": "Manifest",
+        "prompt_execute_git_forks": "Forks",
+        "prompt_execute_git_branches": "Branches",
+        "prompt_execute_git_worktrees": "Worktrees",
+        "prompt_execute_git_checkouts": "Working checkouts",
+        "prompt_execute_git_pull_requests": "Pull requests",
+        "prompt_execute_git_settings": "Settings",
+        "prompt_execute_git_tools": "Tools",
+        "prompt_execute_git_server": "Server",
         "prompt_execute_git_local_server": "Git local server",
         "_prompt_git_server_actions": "Actions",
         "_prompt_claude_configs": "Claude configs",
@@ -1384,6 +1574,7 @@ class TODO(
         "prompt_execute_instance": "Run",
         "prompt_execute_rtk": "RTK",
         "prompt_execute_update": "Update",
+        "_migration_reports": "Migration reports",
         "prompt_execute_deploy": "Deploy",
         "prompt_execute_deploy_ssh": "SSH",
         "_deploy_erplibre": "Install ERPLibre",
@@ -1552,7 +1743,61 @@ class TODO(
                 ("cli", "Classic questions (line by line)"),
             ),
         ),
+        "migration_postgresql": (
+            "PostgreSQL of the migration",
+            (
+                ("system", "The system server"),
+                ("16", "PostgreSQL 16 cluster of the migration"),
+            ),
+        ),
+        "migration_batch_first_here": (
+            "Migration batch: first database in this checkout",
+            (
+                (False, "No, a working checkout for each database"),
+                (True, "Yes, the others in working checkouts"),
+            ),
+        ),
+        "migration_multiplexer": (
+            "Terminal multiplexer of the migration",
+            (
+                ("byobu", "byobu (tmux with a status bar)"),
+                ("tmux", "tmux"),
+            ),
+        ),
+        "worktree_location": (
+            "Location of the working checkouts",
+            (
+                ("common", "Under a common folder"),
+                ("beside", "Beside the checkout, <checkout>_<name>"),
+            ),
+        ),
+        "worktree_reference": (
+            "Git objects of the working checkouts",
+            (
+                ("main", "Borrowed from the main checkout"),
+                ("mirror", "Borrowed from the dedicated mirror"),
+            ),
+        ),
     }
+
+    def _worktree_location_label(self):
+        """« Sous un dossier commun (~/erplibre_worktree) » ou « À côté… »."""
+        label = self._pref_label("worktree_location")
+        if todo_prefs.get("worktree_location") == "common":
+            label += f" ({todo_prefs.get('worktree_root')})"
+        return label
+
+    def _worktree_location_edit(self):
+        """Le mode d'emplacement, puis, en dossier commun, son chemin."""
+        self._pref_edit("worktree_location")
+        if todo_prefs.get("worktree_location") != "common":
+            return
+        titre = t("Common folder of the working checkouts")
+        actuel = todo_prefs.get("worktree_root")
+        chemin = input(f"{titre} ({actuel}, {t('blank = keep')}) : ")
+        if chemin.strip():
+            todo_prefs.set("worktree_root", chemin.strip())
+            print(f"  ✅ {titre} : {chemin.strip()}")
 
     def _pref_label(self, key):
         """Libellé traduit de la valeur courante d'une préférence."""
@@ -1777,7 +2022,24 @@ class TODO(
                         f"({self._pref_label('migration_ui')})"
                     )
                 },
-                {"prompt_description": t("Fork - Open TODO in a new tab")},
+                {
+                    "prompt_description": (
+                        f"{t('PostgreSQL of the migration')}  "
+                        f"({self._pref_label('migration_postgresql')})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Migration batch: first database in this checkout')}"
+                        f"  ({self._pref_label('migration_batch_first_here')})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Terminal multiplexer of the migration')}  "
+                        f"({self._pref_label('migration_multiplexer')})"
+                    )
+                },
                 {
                     "prompt_description": (
                         f"{t('Display while installing Apertus')}  "
@@ -1789,6 +2051,21 @@ class TODO(
                         f"{t('Chat interface')}  ({self._pref_label('chat_ui')})"
                     )
                 },
+                {"section": t("Working checkouts")},
+                {
+                    "prompt_description": (
+                        f"{t('Location of the working checkouts')}  "
+                        f"({self._worktree_location_label()})"
+                    )
+                },
+                {
+                    "prompt_description": (
+                        f"{t('Git objects of the working checkouts')}  "
+                        f"({self._pref_label('worktree_reference')})"
+                    )
+                },
+                {"section": t("Other")},
+                {"prompt_description": t("Fork - Open TODO in a new tab")},
                 {"section": t("Maintenance")},
                 {"prompt_description": t("Reset all preferences")},
             ]
@@ -1805,12 +2082,24 @@ class TODO(
             elif status == "4":
                 self._pref_edit("migration_ui")
             elif status == "5":
-                self.execute.exec_command_live("make todo", source_erplibre=True)
+                self._pref_edit("migration_postgresql")
             elif status == "6":
-                self._pref_edit("apertus_progress")
+                self._pref_edit("migration_batch_first_here")
             elif status == "7":
-                self._pref_edit("chat_ui")
+                self._pref_edit("migration_multiplexer")
             elif status == "8":
+                self._pref_edit("apertus_progress")
+            elif status == "9":
+                self._pref_edit("chat_ui")
+            elif status == "10":
+                self._worktree_location_edit()
+            elif status == "11":
+                self._pref_edit("worktree_reference")
+            elif status == "12":
+                self.execute.exec_command_live(
+                    "make todo", source_erplibre=True
+                )
+            elif status == "13":
                 n = todo_prefs.reset()
                 print(f"✅ {t('Preferences reset')} ({n})")
             else:
@@ -1937,8 +2226,20 @@ class TODO(
         )
         choices.append(
             {
+                "prompt_description": t("Migration dashboard"),
+                "method": "_migration_dashboard",
+            }
+        )
+        choices.append(
+            {
                 "prompt_description": t("Upgrade Poetry - Dependency of Odoo"),
                 "method": "upgrade_poetry",
+            }
+        )
+        choices.append(
+            {
+                "prompt_description": t("Migration reports - archive index"),
+                "method": "_migration_reports",
             }
         )
         help_info = self.fill_help_info(choices)
@@ -1964,12 +2265,43 @@ class TODO(
             if cmd_no_found:
                 print(t("Command not found !"))
 
-    def _update_odoo_migration(self):
-        """La migration d'une base d'une version d'Odoo vers la suivante."""
-        upgrade = todo_upgrade.TodoUpgrade(self)
+    def _update_odoo_migration(self, preset=None):
+        """La migration d'une base d'une version d'Odoo vers la suivante.
+
+        `preset` : les réponses données d'avance
+        (todo_upgrade.parse_migration_args). Quand la migration pose
+        `pending_tui`, la TUI du lot s'ouvre ici, APRÈS la libération du
+        verrou du checkout : une session qu'elle lance dans ce checkout doit
+        le trouver libre.
+
+        Rend True quand la migration a atteint son étape finale, ou quand
+        la TUI a pris la suite (rien n'a échoué ici) ; False sur tout arrêt
+        anticipé. C'est le code de sortie d'une session du lot.
+        """
+        upgrade = todo_upgrade.TodoUpgrade(self, preset=preset)
+        if (preset or {}).get("dashboard"):
+            # Aucune migration ne démarre, donc aucun verrou n'est pris.
+            upgrade.pending_tui = {"screen": "dashboard"}
+            self._run_pending_tui(upgrade)
+            return True
+        # La migration peut brancher ce processus sur son cluster
+        # PostgreSQL et y poser son journal des réponses : le reste du menu
+        # retrouve le serveur d'avant, et ses invites ne s'y journalisent pas.
+        from script.todo.auto_ask import ENV_ANSWERS_FILE
+
+        pg_avant = {
+            cle: os.environ.get(cle)
+            for cle in ("PGHOST", "PGPORT", ENV_ANSWERS_FILE)
+        }
+        # Toute fin de session archive son essai — réussite, échec, arrêt,
+        # interruption, retour en arrière. Ce dernier est marqué « rewound » :
+        # la session suivante réécrit la progression, la copie d'avant le
+        # rembobinage n'existe plus que dans l'archive.
+        rembobine = False
         try:
             upgrade.execute_odoo_upgrade()
         except todo_upgrade.MigrationRewind:
+            rembobine = True
             # L'état est déjà rembobiné et écrit : il ne reste qu'à
             # relancer, et l'écran de reprise repartira de l'étape
             # choisie. Sortir d'ici plutôt que de rappeler la méthode
@@ -1978,6 +2310,114 @@ class TODO(
                 f"\n⏪ {t('Rewound.')}"
                 f" {t('Relaunch the migration to resume from there.')}"
             )
+        finally:
+            upgrade.archive_session(rewound=rembobine)
+            for cle, valeur in pg_avant.items():
+                if valeur is None:
+                    os.environ.pop(cle, None)
+                else:
+                    os.environ[cle] = valeur
+        if isinstance(getattr(upgrade, "pending_tui", None), dict):
+            return self._run_pending_tui(upgrade)
+        return bool(getattr(upgrade, "finished", False))
+
+    def _migration_dashboard(self):
+        """Le tableau de bord des migrations du lot : rien ne démarre,
+        aucun verrou n'est pris ; `./todo.sh migration --dashboard`."""
+        self._update_odoo_migration(preset={"dashboard": True})
+
+    def _migration_reports(self):
+        """L'archive commune des rapports de migration
+        (script/odoo/migration/migration_archive.py) : ouvrir son index,
+        rapatrier les rapports dispersés dans les checkouts, l'index
+        régénéré dans les deux cas."""
+        from script.odoo.migration import migration_archive as archive
+
+        principal = archive.main_root(".")
+        choices = [
+            {"prompt_description": t("Open the index of the reports")},
+            {
+                "prompt_description": t(
+                    "Bring back the reports scattered in the checkouts"
+                )
+            },
+        ]
+        help_info = self.fill_help_info(choices)
+        while True:
+            status = click.prompt(help_info)
+            print()
+            if status == "0":
+                return False
+            if status == "1":
+                # Un dossier non inscriptible ou un disque plein est dit,
+                # et l'on reste dans le sous-menu plutôt que d'en sortir
+                # sur une trace.
+                try:
+                    chemin = archive.write_index(principal)
+                except OSError as exc:
+                    print(
+                        f"⚠️ {t('Could not archive the migration reports')}"
+                        f" : {exc}"
+                    )
+                    continue
+                print(f"🗂️ {chemin}")
+                if not archive.open_in_browser(chemin):
+                    print(
+                        f"ℹ️  {t('No xdg-open: open the file above in a browser.')}"
+                    )
+            elif status == "2":
+                if not archive.run_import(principal, dry_run=True):
+                    print(f"ℹ️  {t('Nothing to bring back.')}")
+                    continue
+                reponse = click.prompt(
+                    f"💬 {t('Copy these attempts into the archive? The originals stay.')}"
+                    " (Y/n)",
+                    default="y",
+                    show_default=False,
+                )
+                if reponse.strip().lower() in ("", "y", "o", "yes", "oui"):
+                    try:
+                        archive.run_import(principal)
+                    except OSError as exc:
+                        print(
+                            f"⚠️ {t('Could not archive the migration reports')}"
+                            f" : {exc}"
+                        )
+                        continue
+                    print(f"🗂️ {archive.index_path(principal)}")
+            else:
+                print(t("Command not found !"))
+
+    def _run_pending_tui(self, upgrade):
+        """Ouvrir l'écran `upgrade.pending_tui` de la TUI du lot.
+
+        `migration_batch_tui.run(pending)` rend None quand tout s'est fait
+        dans la TUI, ou un dict de préréglages pour continuer en ligne de
+        commande dans ce checkout : la migration est alors relancée avec
+        ces préréglages, interface « cli » imposée, l'auto-exécution déjà
+        choisie reprise si le dict ne la donne pas. Module absent : l'écran
+        de préparation retombe sur la ligne de commande, le tableau de bord
+        le dit et rend la main. Rend le résultat de la migration relancée,
+        True quand la TUI a tout pris en charge.
+        """
+        pending = upgrade.pending_tui
+        upgrade.pending_tui = None
+        try:
+            from script.todo import migration_batch_tui
+        except ImportError as exc:
+            print(f"⚠️ {t('The migration TUI is unavailable')} : {exc}")
+            if pending.get("screen") == "dashboard":
+                return True
+            suite = {}
+        else:
+            suite = migration_batch_tui.run(pending)
+            if not isinstance(suite, dict):
+                return True
+        suite = dict(suite, ui="cli")
+        if "auto" not in suite and hasattr(upgrade, "auto_execute"):
+            suite["auto"] = upgrade.auto_execute
+        print(f"\n➤ {t('Continuing the migration in CLI.')}")
+        return self._update_odoo_migration(preset=suite)
 
     def prompt_execute_deploy(self):
         title = t(
@@ -4478,12 +4918,38 @@ class TODO(
     # outils : c'est la forme qu'écrit « Ajouter une automatisation ».
     _GIT_MENU_GROUPS = ("repositories", "configuration", "tools")
 
-    def _git_menu_choices(self, config_entries):
-        """La liste du menu Git, sections comprises, dans l'ordre affiché.
+    # Sous-menus du menu Git, dans l'ordre affiché : (clé, titre, méthode
+    # qui l'ouvre). « repositories » reste à plat dans le menu Git : ce sont
+    # les commandes de tous les jours, à un seul chiffre.
+    _GIT_SUBMENUS = (
+        ("manifest", "prompt_execute_git_manifest"),
+        ("forks", "prompt_execute_git_forks"),
+        ("branches", "prompt_execute_git_branches"),
+        ("worktrees", "prompt_execute_git_worktrees"),
+        ("checkouts", "prompt_execute_git_checkouts"),
+        ("pull_requests", "prompt_execute_git_pull_requests"),
+        ("settings", "prompt_execute_git_settings"),
+        ("tools", "prompt_execute_git_tools"),
+        ("server", "prompt_execute_git_server"),
+    )
+    _GIT_SUBMENU_ICONS = {
+        "manifest": "📜",
+        "forks": "🍴",
+        "branches": "🌿",
+        "worktrees": "🗂 ",
+        "checkouts": "🧳",
+        "pull_requests": "📬",
+        "settings": "🪝",
+        "tools": "🧰",
+        "server": "🗄 ",
+    }
+
+    def _git_menu_groups(self, config_entries):
+        """{clé: (titre, entrées)} du menu Git, dans l'ordre affiché.
 
         Chaque entrée codée en dur porte sa destination dans « method » : les
-        entrées de todo.json s'insèrent au milieu des sections, donc aucun
-        rang n'est connu à la lecture du source.
+        entrées de todo.json s'insèrent dans le groupe que nomme leur
+        « menu_group », donc aucun rang n'est connu à la lecture du source.
         """
         groupes = {nom: [] for nom in self._GIT_MENU_GROUPS}
         for entree in config_entries or []:
@@ -4491,8 +4957,7 @@ class TODO(
             if groupe not in groupes:
                 groupe = "tools"
             groupes[groupe].append(entree)
-        return [
-            {"section": t("Repositories")},
+        lst_repositories = [
             {
                 "prompt_description": t("🔃 Update git repo"),
                 "method": "prompt_execute_git_repo",
@@ -4506,7 +4971,8 @@ class TODO(
                 "prompt_description": t("🧊 Freeze one repository on a commit"),
                 "method": "_git_regeler_depot",
             },
-            {"section": t("Manifest")},
+        ]
+        lst_manifest = [
             {
                 "prompt_description": t("➕ Add a repository to a manifest"),
                 "method": "_git_ajouter_depot",
@@ -4521,7 +4987,8 @@ class TODO(
                 "prompt_description": t("➖ Remove a repository from a manifest"),
                 "method": "_git_retirer_depot",
             },
-            {"section": t("Forks")},
+        ]
+        lst_forks = [
             {
                 "prompt_description": t("🍴 Fork a repository for an organisation"),
                 "method": "_git_fork_organisation",
@@ -4546,7 +5013,8 @@ class TODO(
                 ),
                 "method": "_git_verifier_jeton",
             },
-            {"section": t("Branches")},
+        ]
+        lst_branches = [
             {
                 "prompt_description": t("🌿 Create a branch in a repository"),
                 "method": "_git_creer_branche",
@@ -4561,7 +5029,8 @@ class TODO(
                 "prompt_description": t("🧹 Clean the merged branches of a repository"),
                 "method": "_git_nettoyer_branches",
             },
-            {"section": t("Worktrees")},
+        ]
+        lst_worktrees = [
             {
                 "prompt_description": t("🗂  List the worktrees with their path"),
                 "method": "_git_worktree_lister",
@@ -4584,7 +5053,36 @@ class TODO(
                 "prompt_description": t("📍 Find the worktree that holds a branch"),
                 "method": "_git_worktree_branche",
             },
-            {"section": t("Pull requests")},
+        ]
+        lst_checkouts = [
+            {
+                "prompt_description": t(
+                    "🧳 List the working checkouts (one per migration)"
+                ),
+                "method": "_wt_checkout_lister",
+            },
+            {
+                "prompt_description": t("➕ Create a working checkout"),
+                "method": "_wt_checkout_creer",
+            },
+            {
+                "prompt_description": t(
+                    "📦 Add an Odoo version to a working checkout"
+                ),
+                "method": "_wt_checkout_ajouter_version",
+            },
+            {
+                "prompt_description": t("🗑  Remove a working checkout"),
+                "method": "_wt_checkout_retirer",
+            },
+            {
+                "prompt_description": t(
+                    "🪞 Create or update the dedicated mirror"
+                ),
+                "method": "_wt_checkout_miroir",
+            },
+        ]
+        lst_pull_requests = [
             {
                 "prompt_description": t("📋 List the pull requests of an organisation"),
                 "method": "_git_lister_pull_requests",
@@ -4601,7 +5099,8 @@ class TODO(
                 ),
                 "method": "_git_statut_mes_pull_requests",
             },
-            {"section": t("Settings")},
+        ]
+        lst_settings = [
             {
                 "prompt_description": t("Install git hooks (commit-msg, pre-commit)"),
                 "method": "_git_install_hooks",
@@ -4611,13 +5110,15 @@ class TODO(
                 "method": "_git_set_conflict_style",
             },
             *groupes["configuration"],
-            {"section": t("Tools")},
+        ]
+        lst_tools = [
             {
                 "prompt_description": t("Add a remote to a local repository"),
                 "method": "_git_add_remote",
             },
             *groupes["tools"],
-            {"section": t("Server")},
+        ]
+        lst_server = [
             {
                 "prompt_description": t("Local git server"),
                 "method": "prompt_execute_git_local_server",
@@ -4627,6 +5128,95 @@ class TODO(
                 "method": "process_kill_git_daemon",
             },
         ]
+        return {
+            "repositories": (t("Repositories"), lst_repositories),
+            "manifest": (t("Manifest"), lst_manifest),
+            "forks": (t("Forks"), lst_forks),
+            "branches": (t("Branches"), lst_branches),
+            "worktrees": (t("Worktrees"), lst_worktrees),
+            "checkouts": (t("Working checkouts"), lst_checkouts),
+            "pull_requests": (t("Pull requests"), lst_pull_requests),
+            "settings": (t("Settings"), lst_settings),
+            "tools": (t("Tools"), lst_tools),
+            "server": (t("Server"), lst_server),
+        }
+
+    def _git_menu_choices(self, config_entries):
+        """La liste du menu Git : les dépôts à plat, puis un sous-menu par
+        sujet, avec son nombre d'entrées."""
+        groupes = self._git_menu_groups(config_entries)
+        titre, depots = groupes["repositories"]
+        choices = [{"section": titre}, *depots]
+        for rang, (cle, methode) in enumerate(self._GIT_SUBMENUS):
+            # Deux sections de cinq au plus : le code et ses copies, puis
+            # le partage et l'outillage.
+            if rang == 0:
+                choices.append({"section": t("Code")})
+            elif rang == 5:
+                choices.append({"section": t("Other")})
+            titre, entrees = groupes[cle]
+            choices.append(
+                {
+                    "prompt_description": (
+                        f"{self._GIT_SUBMENU_ICONS[cle]} {titre}"
+                        f" ({len(entrees)})"
+                    ),
+                    "method": methode,
+                }
+            )
+        return choices
+
+    def _git_sous_menu_choices(self, cle):
+        """Les entrées du sous-menu cle du menu Git, sous leur titre."""
+        titre, entrees = self._git_menu_groups(
+            self.config_file.get_config("git_from_makefile")
+        )[cle]
+        return [{"section": titre}, *entrees]
+
+    def prompt_execute_git_manifest(self):
+        choices = self._git_sous_menu_choices("manifest")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_forks(self):
+        choices = self._git_sous_menu_choices("forks")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_branches(self):
+        choices = self._git_sous_menu_choices("branches")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_worktrees(self):
+        choices = self._git_sous_menu_choices("worktrees")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_checkouts(self):
+        choices = self._git_sous_menu_choices("checkouts")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_pull_requests(self):
+        choices = self._git_sous_menu_choices("pull_requests")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_settings(self):
+        choices = self._git_sous_menu_choices("settings")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_tools(self):
+        choices = self._git_sous_menu_choices("tools")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
+
+    def prompt_execute_git_server(self):
+        choices = self._git_sous_menu_choices("server")
+        self._lancer_par_methodes(choices, self.fill_help_info(choices))
+        return False
 
     def _git_add_remote(self):
         remote_name = (
@@ -5861,6 +6451,11 @@ class TODO(
             else:
                 print(t("Command not found !"))
 
+    def execute_postgresql_upgrade(self):
+        """Passe le cluster du port 5432 à la version de PostgreSQL qu'exige
+        l'Odoo actif ; tout le travail est dans postgresql_upgrade."""
+        postgresql_upgrade.mettre_a_niveau()
+
     def prompt_execute_database(self):
         print(f"🤖 {t('Make changes to databases!')}")
         choices = [
@@ -5871,6 +6466,8 @@ class TODO(
             {"prompt_description": t("Restore from backup (.zip)")},
             {"section": t("Duplicate")},
             {"prompt_description": t("Duplicate a database")},
+            {"section": t("PostgreSQL server")},
+            {"prompt_description": t("Upgrade the PostgreSQL server")},
             {"section": t("Danger zone")},
             {"prompt_description": t("Erase databases")},
         ]
@@ -5890,6 +6487,8 @@ class TODO(
             elif status == "4":
                 self.db_manager.duplicate_database()
             elif status == "5":
+                self.execute_postgresql_upgrade()
+            elif status == "6":
                 self.db_manager.drop_database()
             else:
                 print(t("Command not found !"))
@@ -6186,18 +6785,11 @@ class TODO(
         ).strip().lower() not in ("y", "yes", "o"):
             print(f"ℹ️  {t('Nothing was moved.')}")
             return False
-        deplaces, effaces = 0, 0
-        for source, cible in remonter:
-            os.makedirs(os.path.dirname(cible), exist_ok=True)
-            shutil.move(source, cible)
-            deplaces += 1
-        for source, _cible in doublons:
-            os.remove(source)
-            effaces += 1
-        dossier = filestore.nested_dir(rapport)
-        if dossier:
-            shutil.rmtree(dossier, ignore_errors=True)
-        print(f"✅ {deplaces} {t('moved up')}, {effaces} {t('duplicate(s) removed')}.")
+        deplaces, effaces = filestore.tidy_nested(rapport, remonter, doublons)
+        print(
+            f"✅ {deplaces} {t('moved up')}, {effaces}"
+            f" {t('duplicate(s) removed')}."
+        )
         return True
 
     def _analyse_offer_install(self, database, rapport):
@@ -7895,7 +8487,12 @@ class TODO(
         self, db_name, extra_cmd_web_login="", web_login_env=None
     ):
         cmd_server = f"./run.sh -d {db_name};bash"
-        self.execute.exec_command_live(cmd_server)
+        # Ce serveur se teste depuis le navigateur de la personne : il garde
+        # le réseau, même lancé par une migration qui le coupe à ses autres
+        # processus (netns.py). Le verrou des envois, lui, reste armé.
+        self.execute.exec_command_live(
+            cmd_server, new_env={"ERPLIBRE_NETNS": "0"}
+        )
         cmd_client = f"sleep 3;./script/selenium/web_login.py{extra_cmd_web_login};bash"
         self.execute.exec_command_live(cmd_client, new_env=web_login_env or None)
 
@@ -8455,6 +9052,23 @@ if __name__ == "__main__":
         # quand même la durée et le journal.
         if sys.argv[1:2] == ["install"]:
             raise SystemExit(todo.install_cli(sys.argv[2:]))
+        # La migration d'une base, sans passer par le menu : c'est ainsi
+        # qu'une migration se lance dans un checkout de travail.
+        # Les options (--file, --database, --target, --auto, --ui, --resume,
+        # --dashboard) répondent d'avance aux invites : c'est ainsi que la
+        # TUI du lot lance une migration par base sans rien demander.
+        # Code de sortie : 0 quand la migration atteint son étape finale,
+        # 1 sur un arrêt anticipé, 130 sur une interruption — le tableau de
+        # bord du lot en tire « finie » ou « échouée ».
+        if sys.argv[1:2] == ["migration"]:
+            try:
+                reussi = todo._update_odoo_migration(
+                    preset=todo_upgrade.parse_migration_args(sys.argv[2:])
+                )
+            except (KeyboardInterrupt, click.exceptions.Abort):
+                print(t("Keyboard interrupt"))
+                raise SystemExit(130)
+            raise SystemExit(0 if reussi else 1)
         if sys.argv[1:2] == ["fd-limit"]:
             raise SystemExit(todo.fd_limit_cli(sys.argv[2:]))
         if (

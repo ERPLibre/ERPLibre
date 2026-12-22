@@ -283,15 +283,19 @@ class TestLeRenduDesVues(unittest.TestCase):
         self.assertEqual(self.appels, ["get_views"])
         self.assertIsNone(session._views_method)
 
-    def test_deux_noms_absents_rendent_une_erreur(self):
+    def test_trois_noms_absents_rendent_une_erreur(self):
         absent = {"name": "x", "message": "The method does not exist"}
         session = self.session(
-            {"get_views": (None, absent), "load_views": (None, absent)}
+            {
+                "get_views": (None, absent),
+                "load_views": (None, absent),
+                "fields_view_get": (None, absent),
+            }
         )
-        resultat, erreur = session.views_of("demo.modele", [])
+        resultat, erreur = session.views_of("demo.modele", [[False, "form"]])
         self.assertIsNone(resultat)
         self.assertIs(erreur, absent)
-        self.assertEqual(self.appels, ["get_views", "load_views"])
+        self.assertEqual(self.appels, ["get_views", "load_views", "fields_view_get"])
 
     @unittest.expectedFailure
     def test_l_erreur_du_nom_moderne_n_est_pas_masquee(self):
@@ -760,7 +764,7 @@ class TestLEtatDuCompteTest(unittest.TestCase):
 class TestLePointDEntreeDuBackOffice(EnAnglais):
     """Les sorties de `main` qui précèdent le démarrage du serveur."""
 
-    def lancer(self, etat, mismatch=None, pris=False):
+    def lancer(self, etat, mismatch=None, pris=False, argv=()):
         sortie = io.StringIO()
         with (
             mock.patch.object(ui, "user_state", return_value=etat) as etat_mock,
@@ -783,7 +787,7 @@ class TestLePointDEntreeDuBackOffice(EnAnglais):
             ),
             contextlib.redirect_stdout(sortie),
         ):
-            code = ui.main(["-d", "demo_base", "--login", "demo_login"])
+            code = ui.main(["-d", "demo_base", "--login", "demo_login", *argv])
         self.garde, self.port, self.etat = garde, port, etat_mock
         return code, sortie.getvalue()
 
@@ -802,13 +806,22 @@ class TestLePointDEntreeDuBackOffice(EnAnglais):
         self.garde.assert_not_called()
 
     def test_une_autre_version_d_odoo_est_refusee(self):
-        code, texte = self.lancer("present", mismatch="18.0 contre 12.0")
+        # -p : sans lui, free_port interroge le port avant la garde.
+        code, texte = self.lancer(
+            "present",
+            mismatch="18.0 contre 12.0",
+            argv=["-p", str(smoke_public_url.DEFAULT_PORT)],
+        )
         self.assertEqual(code, 2)
         self.assertIn("18.0 contre 12.0", texte)
         self.port.assert_not_called()
 
-    def test_un_port_deja_pris_est_refuse(self):
-        code, texte = self.lancer("present", pris=True)
+    def test_un_port_demande_deja_pris_est_refuse(self):
+        # Sans -p, un port pris est remplacé par un libre (free_port) ;
+        # seul un port demandé explicitement est refusé.
+        code, texte = self.lancer(
+            "present", pris=True, argv=["-p", str(smoke_public_url.DEFAULT_PORT)]
+        )
         self.assertEqual(code, 2)
         self.port.assert_called_once_with(smoke_public_url.DEFAULT_PORT)
         self.assertIn(str(smoke_public_url.DEFAULT_PORT), texte)

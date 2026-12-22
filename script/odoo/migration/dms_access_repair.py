@@ -131,7 +131,10 @@ try:
             "directory_ids": [(6, 0, racines.ids)],
         }})
         env.cr.commit()
-        env.registry.clear_cache()
+        (
+            getattr(env.registry, "clear_cache", None)
+            or env.registry.clear_caches
+        )()
         rapport["created"] = True
         rapport["after"] = visible()
     rapport["access_groups_after"] = Groupe.search_count([])

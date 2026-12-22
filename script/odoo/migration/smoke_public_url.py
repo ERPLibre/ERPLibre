@@ -83,9 +83,17 @@ RE_CONTEXT = re.compile(r"\[view_id: (\d+),.*?parent_id: (\d+)\]")
 
 # « Template: website.submenu ». Une QWebException de RENDU ne porte pas le
 # bloc [view_id …] : elle nomme le gabarit. Une copie figée qui appelle une
-# méthode que la version a renommée fait rendre 500 à presque toutes les URL,
-# et seul ce nom de gabarit désigne alors la vue fautive.
+# méthode renommée depuis casse ainsi toutes les pages qui la rendent, sans
+# que rien d'autre ne désigne la vue fautive.
 RE_TEMPLATE = re.compile(r"^Template:\s*([\w.]+)\s*$", re.M)
+
+# « Node: <t t-call="module.gabarit"/> ». La ligne
+# `Template:` nomme le gabarit qui APPELLE ; quand l'élément fautif est un
+# `t-call`, c'est le gabarit appelé qui ne se rend pas, et c'est lui qui
+# porte la copie. Guillemets simples ou doubles, autres attributs permis.
+RE_NODE_CALL = re.compile(
+    r"^\s*Node:\s*<[^>]*?\bt-call=([\"'])([\w.]+)\1", re.M
+)
 
 # Un port à part : la migration tourne souvent à côté d'une instance vivante,
 # et lui voler 8069 ferait échouer le test pour une raison sans rapport.
@@ -106,6 +114,32 @@ def run_psql(database, sql):
     if done.returncode:
         return []
     return [line.split("\x1f") for line in done.stdout.splitlines() if line]
+
+
+# Odoo garde son sitemap douze heures en pièce jointe, et une base
+# dupliquée hérite de celui de la version d'avant : le servir ferait
+# interroger les URL de cette version-là, et jamais les nouvelles.
+SQL_FORGET_SITEMAP = (
+    "DELETE FROM ir_attachment WHERE type = 'binary'"
+    " AND url LIKE '/sitemap%.xml'"
+)
+
+
+def forget_cached_sitemap(database):
+    """Effacer le sitemap en cache, pour qu'Odoo le recalcule.
+
+    La seule écriture de l'outil hors réparation : un cache, que le
+    premier /sitemap.xml reconstruit. Rend True si la commande a abouti.
+    """
+    env = os.environ.copy()
+    env["PSQLRC"] = ""
+    done = subprocess.run(
+        ["psql", "-X", "-w", "-q", "-d", database, "-c", SQL_FORGET_SITEMAP],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return not done.returncode
 
 
 def require_matching_version(database):
@@ -161,6 +195,10 @@ def start_server(database, port, config_path="./config.conf", log_path=None):
             config_path,
             "-d",
             database,
+            # -d ne restreint pas les bases servies quand la configuration
+            # porte un dbfilter — Odoo 10 écrit « .* » par défaut : /web/login
+            # menait alors au sélecteur de bases, sans formulaire à remplir.
+            "--db-filter=^%s$" % re.escape(database),
             "--http-port",
             str(port),
             "--log-level=warn",
@@ -168,6 +206,9 @@ def start_server(database, port, config_path="./config.conf", log_path=None):
             # elles une trace du journal ne se rattache à aucune requête, et
             # irait à la dernière, qui n'est pas forcément la sienne.
             "--log-handler=werkzeug:INFO",
+            # Sans fil de tâches planifiées : config.conf en demande, et
+            # chaque tâche en retard — envoi, sauvegarde — y serait éligible.
+            "--max-cron-threads=0",
         ],
         stdout=handle or subprocess.DEVNULL,
         stderr=subprocess.STDOUT,
@@ -186,17 +227,38 @@ def read_log(log_path):
         return handle.read().splitlines()
 
 
-def fetch(url, timeout=30):
+def lang_headers(lang):
+    """Les en-têtes qui demandent une langue au site Odoo. {} sans langue.
+
+    `lang` est un code Odoo (« fr_CA »). Deux en-têtes, parce que le site
+    n'écoute pas le même selon la version : `Accept-Language` (forme
+    « fr-CA », repli sur la langue seule), et le cookie `frontend_lang`,
+    qu'Odoo pose lui-même quand on change de langue et qui fait rediriger
+    une URL sans préfixe vers la version de cette langue. urllib garde
+    ces en-têtes en suivant les redirections.
+    """
+    if not lang:
+        return {}
+    tiret = lang.replace("_", "-")
+    langue = tiret.split("-")[0]
+    accept = tiret if langue == tiret else f"{tiret},{langue};q=0.9"
+    return {"Accept-Language": accept, "Cookie": f"frontend_lang={lang}"}
+
+
+def fetch(url, timeout=30, lang=None):
     """(statut, corps, url finale). Statut 0 si la connexion échoue.
 
-    L'URL FINALE, pas seulement celle qu'on a demandée. Sur ce site
-    chaque page traverse deux ou trois redirections — mesuré, 146 pour
-    55 pages — et quand la dernière rend 500, l'outil nommait la
-    première. On allait vérifier une page saine et l'on concluait que le
-    test se trompait.
+    `lang` (code Odoo, « fr_CA ») demande la page dans cette langue, par
+    les en-têtes de `lang_headers` ; sans lui, la langue par défaut du
+    site.
+
+    L'URL FINALE, pas seulement celle qu'on a demandée. Une page de site
+    traverse souvent deux ou trois redirections ; quand la dernière rend
+    500, nommer la première enverrait vérifier une page saine.
     """
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as answer:
+        demande = urllib.request.Request(url, headers=lang_headers(lang))
+        with urllib.request.urlopen(demande, timeout=timeout) as answer:
             return (
                 answer.getcode(),
                 answer.read().decode("utf-8", errors="replace"),
@@ -223,14 +285,25 @@ def wait_ready(base_url, timeout=180, sleep=2):
     return False
 
 
-def sitemap_urls(base_url):
+def _fetch(url, timeout=30, lang=None):
+    """`fetch`, sans passer `lang` quand il est vide.
+
+    Les doublures de `fetch` dans les tests et chez les appelants ne
+    prennent que (url, timeout) : ne leur passer `lang` que s'il sert.
+    """
+    if lang:
+        return fetch(url, timeout=timeout, lang=lang)
+    return fetch(url, timeout=timeout)
+
+
+def sitemap_urls(base_url, lang=None):
     """Les URL du sitemap, index compris, ramenées sur l'hôte local.
 
     Le sitemap porte le domaine du site (technolibre.ca) ; on teste une base
     servie en local. Garder le domaine ferait interroger la production —
     c'est le genre d'erreur qui ne se voit qu'après.
     """
-    status, body, _fin = fetch(base_url + "/sitemap.xml")
+    status, body, _fin = _fetch(base_url + "/sitemap.xml", lang=lang)
     if not status or status >= 400:
         return [], status
     lst_loc = RE_LOC.findall(body)
@@ -238,7 +311,7 @@ def sitemap_urls(base_url):
     if "<sitemapindex" in body.lower():
         lst_page = []
         for loc in lst_loc:
-            _status, sub, _fin = fetch(local_url(base_url, loc))
+            _status, sub, _fin = _fetch(local_url(base_url, loc), lang=lang)
             lst_page.extend(RE_LOC.findall(sub))
         lst_loc = lst_page
     seen, lst_url = set(), []
@@ -298,7 +371,7 @@ def attach_missing_parents(lst_failure, lst_log):
     return rebuilt
 
 
-def check_urls(lst_url, timeout=30):
+def check_urls(lst_url, timeout=30, lang=None):
     """[(url, statut, [vues], url finale)] pour celles qui ont échoué.
 
     TOUJOURS quatre éléments, le dernier étant l'URL réellement atteinte.
@@ -307,10 +380,12 @@ def check_urls(lst_url, timeout=30):
     Les vues en cause sont rattachées après coup, en relisant le journal du
     serveur : elles y arrivent quand Odoo vide son tampon, pas quand la
     requête revient.
+
+    `lang` fait demander chaque page dans cette langue (voir `fetch`).
     """
     lst_failure = []
     for url in lst_url:
-        status, _body, finale = fetch(url, timeout=timeout)
+        status, _body, finale = _fetch(url, timeout=timeout, lang=lang)
         if status == 0 or status >= 400:
             lst_failure.append((url, status, [], finale))
     return lst_failure
@@ -319,12 +394,20 @@ def check_urls(lst_url, timeout=30):
 def template_keys(lst_log, database):
     """Les gabarits nommés par une QWebException, s'ils ont une copie COW.
 
+    Deux lignes de la trace nomment un gabarit : `Template:` (celui qui
+    se rendait) et `Node: <t t-call=...>` (celui qu'il appelait quand
+    l'erreur est survenue). Les deux sont lus : quand seul l'appelé a une
+    copie, ne lire que `Template:` ne nommait aucune vue réinitialisable.
+
     Nommer une clé sans copie enverrait réinitialiser une vue module — donc
     ne rien faire, en silence. On ne propose que ce qui peut l'être.
     """
     lst_key = []
     for line in lst_log:
-        for key in RE_TEMPLATE.findall(line):
+        trouvees = RE_TEMPLATE.findall(line) + [
+            cle for _guillemet, cle in RE_NODE_CALL.findall(line)
+        ]
+        for key in trouvees:
             if key not in lst_key:
                 lst_key.append(key)
     if not lst_key:
@@ -400,13 +483,53 @@ def render(lst_url, lst_failure, lst_key=None):
     return "\n".join(lines) + "\n"
 
 
-def apply_reset(database, lst_key):
+def edited_copies(database, lst_key):
+    """{clé: [retouches]} des copies de ces clés qui portent des retouches.
+
+    Une retouche est ce que la copie porte et que sa vue module n'a pas
+    (`reset_stale_cow_views.copy_edits`) : ce qu'une réinitialisation
+    effacerait. Une clé sans retouche n'apparaît pas. {} quand la base ne
+    se lit pas : `reset_stale_cow_views` refait la même vérification
+    avant d'écrire et garde la copie, ce repli ne coûte donc que
+    l'affichage.
+    """
+    if not lst_key:
+        return {}
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import reset_stale_cow_views as stale
+
+        stale.require_lxml()
+        views = stale.fetch_views(database)
+    except (ImportError, RuntimeError, ValueError, SystemExit):
+        return {}
+    dct = {}
+    for key in lst_key:
+        copy, twin = stale.find_copy_by_key(views, key)
+        if copy is None or twin is None:
+            continue
+        edits = stale.copy_edits(copy, twin)
+        if edits:
+            dct[key] = edits
+    return dct
+
+
+# Code de sortie de reset_stale_cow_views : chaque copie demandée a été
+# gardée parce qu'elle porte des retouches, rien n'a été écrit.
+RESET_EXIT_KEPT = 3
+
+
+def apply_reset(database, lst_key, lst_overwrite=()):
     """Réinitialiser ces copies sur leur vue module. ÉCRIT en base.
 
     On délègue à reset_stale_cow_views : il sauvegarde l'arch précédente
     avant d'écrire, et c'est déjà lui qu'on documente partout ailleurs. En
     refaire une seconde version ici, c'est se donner deux comportements à
     tenir d'accord.
+
+    `lst_overwrite` : les clés dont les retouches peuvent être effacées,
+    par consentement explicite. Une copie retouchée hors de cette liste
+    est gardée par l'outil, qui liste ses retouches.
     """
     cmd = [
         sys.executable,
@@ -416,6 +539,8 @@ def apply_reset(database, lst_key):
     ]
     for key in lst_key:
         cmd += ["--reset", key]
+    for key in lst_overwrite:
+        cmd += ["--overwrite-edits", key]
     cmd.append("--apply")
     done = subprocess.run(cmd, capture_output=True, text=True)
     return done.returncode, done.stdout + done.stderr
@@ -424,16 +549,36 @@ def apply_reset(database, lst_key):
 DEFAULT_ANSWER = "a"
 
 
+def print_edited(dct_edit, limit=3):
+    """Lister les copies retouchées et leurs premières retouches."""
+    for key, edits in dct_edit.items():
+        print(
+            f"   ✋ {key} : {len(edits)}"
+            f" {t('edit(s) a reset would remove')}"
+        )
+        for edit in edits[:limit]:
+            print(f"        - {edit}")
+        if len(edits) > limit:
+            print(f"        … {len(edits) - limit} {t('more')}")
+
+
 def prompt(database, lst_failure, lst_key, ask=None):
     """Proposer de corriger, puis dire ce qu'il reste. Rend les clés traitées.
 
     Détecter sans offrir le geste, c'est laisser relever des identifiants
     dans une trace pour les traduire en clés à la main — au moment précis où
     l'on veut juste que la page réponde.
+
+    Une copie qui porte des retouches (`edited_copies`) est marquée ✋.
+    « a », la réponse par défaut, ne réinitialise que les copies SANS
+    retouche : les autres sont gardées et listées. Choisir une copie
+    retouchée par son NUMÉRO est le consentement explicite à effacer ses
+    retouches ; la sauvegarde est faite quand même.
     """
     if not lst_key:
         print(f"ℹ -> {t('No parent view named: nothing to offer.')}")
         return []
+    dct_edit = edited_copies(database, lst_key)
     if ask is None:
         # Lancé à part par la migration : sans lecteur temporisé, cette
         # question arrêtait net une exécution automatique.
@@ -444,8 +589,20 @@ def prompt(database, lst_failure, lst_key, ask=None):
         )
     print(f"\n✨ {t('Copies to reset onto their module view')} :")
     for index, key in enumerate(lst_key, start=1):
-        print(f"   [{index}] {key}")
-    print(f"   [a] {t('All of the list above')}")
+        marque = " ✋" if key in dct_edit else ""
+        print(f"   [{index}] {key}{marque}")
+    if dct_edit:
+        print(
+            f"   [a] {t('All of the list above, except the copies marked')}"
+            " ✋"
+        )
+        print_edited(dct_edit)
+        print(
+            f"   {t('A copy marked ✋ is reset only when chosen by its')}"
+            f" {t('number: its edits are then removed (a backup is kept).')}"
+        )
+    else:
+        print(f"   [a] {t('All of the list above')}")
     answer = (
         ask(
             f"💬 {t('Which one(s) to reset?')}"
@@ -460,8 +617,15 @@ def prompt(database, lst_failure, lst_key, ask=None):
     if not answer or answer == "n":
         print(f"ℹ -> {t('Kept. Nothing was reset.')}")
         return []
+    lst_overwrite = []
     if answer == "a":
-        lst_chosen = list(lst_key)
+        lst_chosen = [key for key in lst_key if key not in dct_edit]
+        if not lst_chosen:
+            print(
+                f"ℹ -> "
+                f"{t('Every copy carries edits: kept. Nothing was reset.')}"
+            )
+            return []
     else:
         lst_chosen = []
         for part in answer.replace(" ", "").split(","):
@@ -470,10 +634,17 @@ def prompt(database, lst_failure, lst_key, ask=None):
         if not lst_chosen:
             print(f"⚠️ {t('Unknown choice, nothing was reset.')}")
             return []
-    status, output = apply_reset(database, lst_chosen)
+        lst_overwrite = [key for key in lst_chosen if key in dct_edit]
+    if lst_overwrite:
+        status, output = apply_reset(database, lst_chosen, lst_overwrite)
+    else:
+        status, output = apply_reset(database, lst_chosen)
     print(output.strip()[-2000:])
     if status == 2:
         print(f"❌ {t('Reset failed, nothing was changed.')}")
+        return []
+    if status == RESET_EXIT_KEPT:
+        print(f"ℹ -> {t('Kept. Nothing was reset.')}")
         return []
     return lst_chosen
 
@@ -531,6 +702,37 @@ def internal_needs_retry(internal_report):
     if not internal_report:
         return False
     return bool(internal_report.get("failures") or internal_report.get("skipped"))
+
+
+def prepare_test_user(database, config_path="./config.conf", enabled=True):
+    """Recréer l'utilisateur test d'une base neutralisée qui l'a perdu.
+
+    Rend True quand l'utilisateur est là. La neutralisation installe puis
+    désinstalle `user_test`, dont le `uninstall_hook` de 14.0 à 16.0 efface
+    le compte : sans lui, la passe back-office ne se fait jamais. Délègue à
+    `report_migration.ensure_test_user`, qui porte déjà la création et ses
+    refus. Une base non neutralisée n'est jamais lue ni touchée : un compte
+    au mot de passe connu n'a rien à faire sur une copie de production.
+
+    À appeler AVANT le serveur : le shell Odoo qui crée le compte et le
+    serveur ne tiennent pas la base en même temps.
+    """
+    if not enabled:
+        return False
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import report_migration
+        from database_cleanup import database_version
+    except ImportError:
+        return False
+    if not report_migration.is_neutralized(database):
+        return False
+    version = database_version(database)
+    if not version:
+        return False
+    return report_migration.ensure_test_user(
+        version, database, report_migration.read_settings(config_path), print
+    )
 
 
 def internal_phase(
@@ -644,6 +846,9 @@ def run(
             f"{t('Something already listens on port')} {port} :"
             f" {t('it would be tested instead of this database.')}"
         )
+    if not forget_cached_sitemap(database):
+        print(f"⚠ {t('The cached sitemap could not be cleared:')} {database}")
+    prepare_test_user(database, config_path, enabled=internal)
     server = start_server(database, port, config_path, log_path=log_path)
     try:
         if not wait_ready(base_url, timeout=boot):
@@ -687,11 +892,17 @@ def run(
 
     print(render(lst_url, lst_failure, lst_key))
     if auto_apply:
-        lst_done = lst_key
+        # Sans question, donc sans consentement : seules les copies SANS
+        # retouche sont réinitialisées, les autres sont listées et gardées.
+        dct_edit = edited_copies(database, lst_key)
+        lst_done = [key for key in lst_key if key not in dct_edit]
+        if dct_edit:
+            print(f"✋ {t('Kept, they carry edits a reset would remove')} :")
+            print_edited(dct_edit)
         if lst_done:
             code, output = apply_reset(database, lst_done)
             print(output.strip()[-2000:])
-            if code == 2:
+            if code in (2, RESET_EXIT_KEPT):
                 lst_done = []
     else:
         # `ask=None` et non `input` : c'est `prompt` qui sait quel défaut
@@ -790,6 +1001,22 @@ def stop_server(server):
         handle.close()
 
 
+def free_port(prefer, host="127.0.0.1"):
+    """prefer s'il est libre, sinon un port libre que donne le système.
+
+    Deux migrations en parallèle, dans deux checkouts de travail, testent
+    chacune sa base sur son propre serveur : un port fixe ferait refuser le
+    second. Le port reste celui d'habitude tant qu'il est libre. Entre ce
+    choix et l'écoute d'Odoo, un autre processus peut encore le prendre ;
+    start_server le voit alors par port_is_taken et refuse.
+    """
+    if not port_is_taken(prefer, host):
+        return prefer
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return sock.getsockname()[1]
+
+
 def port_is_taken(port, host="127.0.0.1"):
     """Quelqu'un écoute-t-il déjà là ?
 
@@ -811,7 +1038,8 @@ def main(argv=None):
     )
     parser.add_argument("-d", "--database", required=True)
     parser.add_argument("-c", "--config", default="./config.conf")
-    parser.add_argument("-p", "--port", type=int, default=DEFAULT_PORT)
+    # Sans -p : DEFAULT_PORT s'il est libre, sinon un autre (free_port).
+    parser.add_argument("-p", "--port", type=int, default=None)
     parser.add_argument(
         "--limit", type=int, default=None, help="test only the first N URLs"
     )
@@ -861,6 +1089,8 @@ def main(argv=None):
         help="portal paths opened while signed in (comma separated, empty to skip)",
     )
     config = parser.parse_args(argv)
+    if config.port is None:
+        config.port = free_port(DEFAULT_PORT)
 
     print(f"⧖ {t('Starting Odoo on')} '{config.database}' ({t('port')} {config.port})…")
     interactive = not config.report_only and can_ask()

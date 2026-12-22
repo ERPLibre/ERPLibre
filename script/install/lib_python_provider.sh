@@ -13,7 +13,8 @@
 #          machine récente, bien plus sous émulation, et il lui faut une
 #          douzaine de -dev (openssl, zlib, readline, sqlite, bzip2, xz, tk…).
 #   mise   pose un CPython PRÉCOMPILÉ (astral python-build-standalone) :
-#          quelques secondes, aucun compilateur requis.
+#          quelques secondes, aucun compilateur requis. Seulement à partir
+#          de 3.8 : en deçà, pyenv est le seul fournisseur.
 #
 # EL_PYTHON_PROVIDER choisit : auto (défaut), mise, ou pyenv.
 #
@@ -61,6 +62,19 @@ el_mise_exec_path() {
   out="$("${mise}" where "python@$1" 2> /dev/null)" || return 1
   [ -n "${out}" ] && [ -x "${out}/bin/python" ] || return 1
   echo "${out}/bin/python"
+}
+
+# Vrai si mise peut POSER cette version sans la compiler. Ses CPython
+# précompilés viennent de python-build-standalone, qui commence à la série
+# 3.8 : pour 2.x et 3.0 à 3.7, MISE_PYTHON_COMPILE=false le fait échouer, et
+# seul pyenv fournit la version. Lancé à la main, sans cette variable, mise la
+# compilerait lui-même, sans les drapeaux qu'el_pyenv_install ajoute pour 2.7 :
+# rien ne doit donc proposer, appeler ni conseiller mise pour ces versions.
+el_mise_a_precompile() {
+  case "$1" in
+    [0-2] | [0-2].* | 3.[0-7] | 3.[0-7].*) return 1 ;;
+  esac
+  return 0
 }
 
 # Peut-on poser une question ? Il faut stdin pour lire la réponse et stderr
@@ -245,6 +259,8 @@ el_mise_proposer_permanent() {
 #
 # Rien n'est demandé quand mise est déjà là, sur s390x (aucun binaire), sans
 # terminal, ni quand pyenv porte déjà la version : rien ne serait compilé.
+# Rien non plus pour une version sans CPython précompilé : mise n'y gagnerait
+# rien, et pyenv la compilerait quand même.
 # Le défaut est oui, pour Entrée comme sans réponse au bout du délai : mise
 # pose un CPython précompilé en quelques secondes, là où pyenv le compile et
 # exige une douzaine de -dev. Le délai laisse le temps de refuser.
@@ -265,6 +281,7 @@ el_mise_proposer_permanent() {
 EL_MISE_REFUS="${EL_MISE_REFUS:-.erplibre-mise-refus}"
 el_mise_proposer() {
   local version="$1" provider="${EL_PYTHON_PROVIDER:-auto}" suite
+  el_mise_a_precompile "${version}" || return 1
   el_mise_cmd > /dev/null && return 1
   [ "$(uname -m 2> /dev/null)" = "s390x" ] && return 1
   if [ "${provider}" != "mise" ] \
@@ -394,8 +411,19 @@ el_distro_python_exec() {
 }
 
 # Installe la version via mise. Renvoie le chemin, ou échoue.
+#
+# Une version sans CPython précompilé échoue sans appeler mise. En mode
+# « auto », el_warn_pyenv_fallback annonce ensuite pyenv ; avec
+# EL_PYTHON_PROVIDER=mise, rien ne suit, d'où la raison dite ici.
 el_mise_install() {
   local version="$1" exe mise
+  if ! el_mise_a_precompile "${version}"; then
+    if [ "${EL_PYTHON_PROVIDER:-auto}" = "mise" ]; then
+      echo "mise ne publie aucun CPython precompile pour ${version} :" \
+        "seul pyenv le fournit, et EL_PYTHON_PROVIDER=mise l'exclut." >&2
+    fi
+    return 1
+  fi
   mise="$(el_mise_cmd)" || return 1
   echo "---- Python ${version} via mise (precompile) ----" >&2
   if [ "${EL_NON_INTERACTIVE:-}" = "1" ]; then
@@ -437,6 +465,79 @@ lzma.h liblzma-dev xz-devel
 sqlite3.h libsqlite3-dev sqlite-devel
 readline/readline.h libreadline-dev readline-devel
 EOF
+}
+
+# Le module ssl de CPython 2.7 à 3.9 ne compile que contre OpenSSL 1.0.2
+# ou 1.1.1 — OpenSSL 3 n'est pris en charge qu'à partir de 3.10 : face à
+# OpenSSL 3 ou au-delà, configure le désactive en silence et python-build
+# échoue à la fin sur « The Python ssl extension was not compiled ». Les
+# recettes de pyenv pour ces versions ne bâtissent leur propre OpenSSL que
+# sous macOS. Pour les autres, OpenSSL 1.1.1w est compilé ici, en statique :
+# le module ssl l'embarque et le Python n'en dépend plus au chargement.
+# --openssldir pointe vers /etc/ssl, où Arch, Debian et Fedora rangent leurs
+# certificats : le Python obtenu vérifie HTTPS avec ceux du système.
+EL_PY2_OPENSSL_VERSION="1.1.1w"
+EL_PY2_OPENSSL_SHA256="cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8"
+EL_PY2_OPENSSL_URL="https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz"
+
+# Vrai pour une version de CPython antérieure à 3.10, « 2.7.18 » ou
+# « 3.8.20 » : celles qui ne compilent pas contre OpenSSL 3.
+el_python_exige_openssl_111() {
+  local version="$1" majeure mineure
+  majeure="${version%%.*}"
+  mineure="${version#*.}"
+  mineure="${mineure%%.*}"
+  [[ "${majeure}" == 2 ]] && return 0
+  [[ "${majeure}" == 3 && "${mineure}" =~ ^[0-9]+$ && "${mineure}" -lt 10 ]]
+}
+
+# Vrai quand l'OpenSSL du système est en version 3 ou au-delà.
+el_openssl_trop_recent_pour_py2() {
+  local version
+  version="$(pkg-config --modversion openssl 2> /dev/null \
+    || openssl version 2> /dev/null | awk '{print $2}')"
+  [[ "${version%%.*}" =~ ^[0-9]+$ ]] && [ "${version%%.*}" -ge 3 ]
+}
+
+# Imprime le préfixe d'un OpenSSL 1.1.1 statique sous la racine de pyenv,
+# compilé au premier appel. Rend non nul, en disant pourquoi, si le
+# téléchargement, la somme de contrôle ou la compilation échoue.
+el_py2_openssl_prefix() {
+  local prefix build
+  prefix="$(el_pyenv_root)/openssl-${EL_PY2_OPENSSL_VERSION}"
+  if [[ -f "${prefix}/lib/libssl.a" ]]; then
+    echo "${prefix}"
+    return 0
+  fi
+  build="$(mktemp -d)" || return 1
+  echo "---- OpenSSL ${EL_PY2_OPENSSL_VERSION} pour Python < 3.10 (compilation) ----" >&2
+  if ! curl -fsSL -o "${build}/openssl.tar.gz" "${EL_PY2_OPENSSL_URL}"; then
+    echo "Telechargement d'OpenSSL ${EL_PY2_OPENSSL_VERSION} impossible." >&2
+    rm -rf "${build}"
+    return 1
+  fi
+  if ! echo "${EL_PY2_OPENSSL_SHA256}  ${build}/openssl.tar.gz" \
+    | sha256sum -c --quiet - >&2; then
+    echo "Somme de controle d'OpenSSL ${EL_PY2_OPENSSL_VERSION} invalide." >&2
+    rm -rf "${build}"
+    return 1
+  fi
+  if ! (
+    cd "${build}" \
+      && tar -xzf openssl.tar.gz \
+      && cd "openssl-${EL_PY2_OPENSSL_VERSION}" \
+      && ./config --prefix="${prefix}" --openssldir=/etc/ssl \
+        no-shared -fPIC \
+      && make -j"$(nproc 2> /dev/null || echo 2)" \
+      && make install_sw
+  ) > "${build}.log" 2>&1; then
+    echo "Compilation d'OpenSSL ${EL_PY2_OPENSSL_VERSION} echouee :" \
+      "${build}.log" >&2
+    rm -rf "${build}"
+    return 1
+  fi
+  rm -rf "${build}" "${build}.log"
+  echo "${prefix}"
 }
 
 # Installe la version via pyenv, en posant pyenv lui-même au besoin.
@@ -506,9 +607,35 @@ el_pyenv_install() {
     # La liste des versions connues vient du dépôt git de pyenv : sans ce
     # « pull », une version récente est « not a known version ».
     (cd "${root}" && git pull) >&2 || true
+    # Le configure de CPython 2.7 teste le signe de wchar_t par un programme
+    # qui appelle exit() sans <stdlib.h>. Depuis GCC 14, une déclaration
+    # implicite est une erreur en C99 : le test échoue, Py_UNICODE devient un
+    # wchar_t signé, et une extension C compilée ensuite qui convertit un
+    # char en Py_UNICODE corrompt chaque octet UTF-8 non ASCII. -fpermissive
+    # rend ces tests à leur réponse ; la recette de pyenv y ajoute -std=c99.
+    local cflags="${PYTHON_CFLAGS:-}"
+    if [[ "${version}" == 2.7* ]]; then
+      cflags="${cflags:+${cflags} }-fpermissive"
+    fi
     # Le contrôle d'erreur d'origine testait un $retVal jamais affecté ici :
     # un échec de compilation passait inaperçu jusqu'au test d'existence.
-    if ! yes n | pyenv install "${version}" >&2; then
+    local cppflags="${CPPFLAGS:-}" ldflags="${LDFLAGS:-}" openssl_py2
+    local configure_opts="${PYTHON_CONFIGURE_OPTS:-}"
+    if el_python_exige_openssl_111 "${version}" \
+      && el_openssl_trop_recent_pour_py2; then
+      # 2.7 n'a pas --with-openssl : les -I et -L de CPPFLAGS et LDFLAGS
+      # passent devant ceux du système dans son setup.py. À partir de 3.7,
+      # configure prend --with-openssl. ssl et hashlib y trouvent 1.1.1.
+      openssl_py2="$(el_py2_openssl_prefix)" || return 1
+      cppflags="-I${openssl_py2}/include${cppflags:+ ${cppflags}}"
+      ldflags="-L${openssl_py2}/lib${ldflags:+ ${ldflags}}"
+      if [[ "${version}" != 2.* ]]; then
+        configure_opts="--with-openssl=${openssl_py2}${configure_opts:+ ${configure_opts}}"
+      fi
+    fi
+    if ! yes n | CPPFLAGS="${cppflags}" LDFLAGS="${ldflags}" \
+      PYTHON_CONFIGURE_OPTS="${configure_opts}" \
+      PYTHON_CFLAGS="${cflags}" pyenv install "${version}" >&2; then
       echo "pyenv install ${version} a echoue." >&2
       return 1
     fi
@@ -519,11 +646,15 @@ el_pyenv_install() {
 
 # Annonce la compilation pyenv AVANT de la subir, et le geste qui l'évite :
 # poser mise, ou lire ce que mise reproche quand il est déjà là. Muet si pyenv
-# porte déjà la version, puisque rien ne sera compilé.
+# porte déjà la version, puisque rien ne sera compilé. Sans CPython
+# précompilé pour la version, aucun geste ne l'évite : seule la durée est dite.
 el_warn_pyenv_fallback() {
   local version="$1"
   [ -d "$(el_pyenv_root)/versions/${version}" ] && return 0
-  if el_mise_cmd > /dev/null; then
+  if ! el_mise_a_precompile "${version}"; then
+    echo "pyenv va COMPILER CPython ${version} : aucun Python precompile" >&2
+    echo "  n'existe pour cette version. Quelques minutes." >&2
+  elif el_mise_cmd > /dev/null; then
     echo "mise n'a pas pu fournir Python ${version} : repli sur pyenv," >&2
     echo "  qui COMPILE CPython. Pour lire ce que mise reproche :" >&2
     echo "    $(el_mise_cmd) install python@${version}   (reseau requis)" >&2

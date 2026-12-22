@@ -197,14 +197,81 @@ class TestTheServerIsAlwaysStopped(unittest.TestCase):
         self.addCleanup(setattr, smoke, "wait_ready", original_wait)
         self.addCleanup(setattr, smoke, "stop_server", original_stop)
         self.addCleanup(setattr, smoke, "port_is_taken", original_port)
+        original_forget = smoke.forget_cached_sitemap
+        smoke.forget_cached_sitemap = lambda db: stopped.append("forget")
+        self.addCleanup(
+            setattr, smoke, "forget_cached_sitemap", original_forget
+        )
         with self.assertRaises(RuntimeError):
             smoke.run("db", 8169, "./config.conf")
-        self.assertEqual(stopped, ["terminate"])
+        # Le cache part AVANT le démarrage : effacé après, le premier
+        # /sitemap.xml aurait déjà été servi.
+        self.assertEqual(stopped, ["forget", "terminate"])
 
     def test_a_distinct_port_by_default(self):
         # 8069 est souvent pris par l'instance de travail : le lui voler
         # ferait échouer le test pour une raison sans rapport.
         self.assertNotEqual(smoke.DEFAULT_PORT, 8069)
+
+
+class TestAParallelMigrationGetsItsOwnPort(unittest.TestCase):
+    """Deux migrations en parallèle démarrent chacune leur Odoo."""
+
+    def test_the_usual_port_when_it_is_free(self):
+        import socket
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            libre = sock.getsockname()[1]
+        self.assertEqual(smoke.free_port(libre), libre)
+
+    def test_another_one_when_it_is_taken(self):
+        import socket
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen()
+            pris = sock.getsockname()[1]
+            autre = smoke.free_port(pris)
+            self.assertNotEqual(autre, pris)
+            self.assertFalse(smoke.port_is_taken(autre))
+
+    def test_every_tool_asks_for_one(self):
+        dossier = os.path.join(
+            os.path.dirname(__file__), "..", "script", "odoo", "migration"
+        )
+        for nom, attendu in (
+            ("report_migration.py", 3),
+            ("smoke_internal_ui.py", 1),
+            ("smoke_public_url.py", 1),
+        ):
+            with open(os.path.join(dossier, nom), encoding="utf-8") as f:
+                source = f.read()
+            self.assertEqual(
+                source.count("free_port(") - source.count("def free_port("),
+                attendu,
+                nom,
+            )
+
+
+class TestTheSitemapIsRecomputed(unittest.TestCase):
+    """Une base dupliquée hérite du sitemap en cache de la version d'avant :
+    le relire testait les URL de cette version-là, jamais les nouvelles."""
+
+    def test_only_the_cached_sitemaps_are_deleted(self):
+        sql = smoke.SQL_FORGET_SITEMAP
+        self.assertTrue(sql.startswith("DELETE FROM ir_attachment"))
+        self.assertIn("type = 'binary'", sql)
+        self.assertIn("url LIKE '/sitemap%.xml'", sql)
+
+    def test_both_names_odoo_gives_its_sitemap_match(self):
+        # /sitemap-<site>.xml jusqu'à la 16, /sitemap-<site>-<hôte>.xml
+        # depuis la 17 : le motif doit couvrir les deux.
+        import fnmatch
+
+        motif = "/sitemap*.xml"
+        for nom in ("/sitemap-1.xml", "/sitemap-1-f7d765c7.xml"):
+            self.assertTrue(fnmatch.fnmatch(nom, motif), nom)
 
 
 class TestTheCulpritViewsAreNamed(unittest.TestCase):
@@ -544,6 +611,105 @@ class TestTheMigrationOffersIt(unittest.TestCase):
             source.index("prompt_smoke_public_url"),
             source.index("Open the server with Selenium"),
         )
+
+
+class TestLeServeurNeSertQueLaBaseTestee(unittest.TestCase):
+    """-d ne restreint pas les bases servies quand la configuration porte un
+    dbfilter, et Odoo 10 écrit « .* » par défaut : /web/login menait alors au
+    sélecteur de bases, et le back-office n'était jamais parcouru."""
+
+    def test_le_filtre_ne_laisse_passer_que_cette_base(self):
+        import re
+
+        vus = []
+
+        class FauxGroupe:
+            pass
+
+        def lancer(args, **kwargs):
+            vus.append(args)
+            return FauxGroupe()
+
+        original = smoke.lib_processus.lancer
+        smoke.lib_processus.lancer = lancer
+        self.addCleanup(setattr, smoke.lib_processus, "lancer", original)
+        smoke.start_server("ma.base", 8169)
+        filtre = [a for a in vus[0] if a.startswith("--db-filter=")]
+        self.assertEqual(1, len(filtre), vus[0])
+        motif = filtre[0].split("=", 1)[1]
+        self.assertTrue(re.match(motif, "ma.base"))
+        self.assertIsNone(re.match(motif, "maxbase"))
+        self.assertIsNone(re.match(motif, "ma.base_upgrade_11"))
+
+
+class TestTheTestUserIsRecreatedBeforeTheBackOffice(unittest.TestCase):
+    """De 14.0 à 16.0, désinstaller `user_test` efface le compte test : la
+    passe back-office d'une base neutralisée ne se faisait alors jamais."""
+
+    def setUp(self):
+        from unittest import mock
+
+        import database_cleanup
+        import report_migration
+
+        self.created = []
+        self.versions = []
+
+        def ensure(version, database, settings, log, racine="."):
+            self.created.append((version, database))
+            return True
+
+        def version_of(database):
+            self.versions.append(database)
+            return "15.0"
+
+        for cible, nom, faux in (
+            (report_migration, "ensure_test_user", ensure),
+            (database_cleanup, "database_version", version_of),
+        ):
+            patcher = mock.patch.object(cible, nom, faux)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_neutralized_database_gets_it(self):
+        self.assertTrue(smoke.prepare_test_user("x_db_neutralize_upgrade_15"))
+        self.assertEqual(
+            self.created, [("15.0", "x_db_neutralize_upgrade_15")]
+        )
+
+    def test_a_production_database_is_never_touched(self):
+        self.assertFalse(smoke.prepare_test_user("test_db"))
+        self.assertEqual(self.created, [])
+        self.assertEqual(self.versions, [])
+
+    def test_nothing_when_the_back_office_is_skipped(self):
+        self.assertFalse(
+            smoke.prepare_test_user("x_db_neutralize", enabled=False)
+        )
+        self.assertEqual(self.created, [])
+
+    def test_run_prepares_it_before_starting_the_server(self):
+        # Le shell qui crée le compte passe AVANT le serveur, et non pendant.
+        ordre = []
+        for nom, faux in (
+            ("require_matching_version", lambda db: None),
+            ("port_is_taken", lambda port, host="127.0.0.1": False),
+            ("forget_cached_sitemap", lambda db: True),
+            ("start_server", lambda *a, **k: ordre.append("start")),
+            ("wait_ready", lambda base, timeout=180, sleep=2: False),
+            ("stop_server", lambda server: None),
+            (
+                "prepare_test_user",
+                lambda db, cfg="./config.conf", enabled=True: ordre.append(
+                    ("prepare", db, enabled)
+                ),
+            ),
+        ):
+            self.addCleanup(setattr, smoke, nom, getattr(smoke, nom))
+            setattr(smoke, nom, faux)
+        with self.assertRaises(RuntimeError):
+            smoke.run("x_db_neutralize", 8169, "./config.conf")
+        self.assertEqual(ordre, [("prepare", "x_db_neutralize", True), "start"])
 
 
 if __name__ == "__main__":

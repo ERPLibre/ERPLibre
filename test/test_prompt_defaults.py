@@ -309,9 +309,14 @@ class TestTheMigrationUsesThatName(unittest.TestCase):
 
         source = inspect.getsource(TodoUpgrade.execute_odoo_upgrade)
         pose = source.index("database_name_from_file(")
-        invite = source.index("Which database name do you want to work with?")
+        # L'invite vit dans ask_database_name, qui reçoit le défaut.
+        invite = source.index("self.ask_database_name(")
         # Il faut le calculer AVANT de le proposer.
         self.assertLess(pose, invite)
+        self.assertIn(
+            "Which database name do you want to work with?",
+            inspect.getsource(TodoUpgrade.ask_database_name),
+        )
 
     def test_a_remote_download_keeps_the_name_the_server_gave(self):
         # Le serveur sait mieux que le nom du fichier téléchargé.
@@ -536,6 +541,13 @@ class TestWhatEnterDoesIsWritten(unittest.TestCase):
         source = self.source("prompt_uninstall_missing")
         self.assertIn("Enter = 1", source)
         self.assertIn('default="1"', source)
+
+    def test_without_a_present_module_enter_still_removes_the_missing(self):
+        # Une seule invite, un seul défaut : sans module présent, [1] retire
+        # encore les absents de la base, et l'auto-exécution y passe.
+        source = self.source("prompt_uninstall_missing")
+        self.assertNotIn('default="3"', source)
+        self.assertIn("Remove the missing ones from the database", source)
 
     def test_every_default_has_a_way_to_say_no(self):
         # Un défaut qui agit sans issue n'est plus un défaut, c'est un ordre.

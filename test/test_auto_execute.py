@@ -190,8 +190,8 @@ class TestTheQuestionThatEnablesIt(EnvCase):
     def test_anything_else_is_off(self):
         self.assertFalse(self.answer("peut-être")[0])
 
-    def test_the_delay_is_five_seconds(self):
-        self.assertEqual(TodoUpgrade.AUTO_DELAY, 5)
+    def test_the_delay_is_ten_seconds(self):
+        self.assertEqual(TodoUpgrade.AUTO_DELAY, 10)
 
     def test_yes_also_arms_the_tools_launched_apart(self):
         # La moitié des invites d'une migration sont posées par d'autres

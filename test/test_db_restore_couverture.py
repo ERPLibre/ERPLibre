@@ -270,6 +270,13 @@ class _FauxCheckFilestore:
     def nested_dir(self, rapport):
         return self.imbrique
 
+    def tidy_nested(self, rapport, remonter, doublons):
+        # Le vrai rangement, sur le dossier imbriqué de ce faux.
+        from script.analyse import check_filestore
+
+        with mock.patch.object(check_filestore, "nested_dir", self.nested_dir):
+            return check_filestore.tidy_nested(rapport, remonter, doublons)
+
 
 class TestVerifyFilestore(_Dossier):
     """Le contrôle suit la restauration d'une archive présente."""

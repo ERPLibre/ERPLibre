@@ -7,6 +7,7 @@ import configparser
 import fcntl
 import getpass
 import grp
+import json
 import logging
 import mmap
 import os
@@ -26,7 +27,21 @@ from subprocess import check_output
 sys.path.append(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from script.database import pg_connexion  # noqa: E402
+from script.database.migration_cluster import version_du_dump  # noqa: E402
 from script.execute.execute import redact_secrets
+
+try:
+    from script.todo.todo_i18n import t
+except Exception:  # pragma: no cover - repli si i18n indisponible
+
+    def t(key: str) -> str:
+        return key
+
+
+try:
+    from script.todo import auto_ask
+except Exception:  # pragma: no cover - repli si le pilote est absent
+    auto_ask = None
 
 _logger = logging.getLogger(__name__)
 
@@ -94,6 +109,15 @@ SUGGESTION
             " (scheduled actions, outgoing mail servers, payment providers"
             " and the like are disabled). Odoo 16 and later only. The"
             " _cache_ copy itself is never neutralized."
+        ),
+    )
+    parser.add_argument(
+        "--filestore_json",
+        help=(
+            "Write the filestore check of the restore to this JSON file:"
+            " counts before, the tidy question and its answer, counts after."
+            " Only a real restore writes it: cloning a ready cache checks"
+            " nothing and leaves the file absent."
         ),
     )
     args = parser.parse_args()
@@ -313,6 +337,155 @@ def base_existe(database):
     return reponse == "1"
 
 
+def version_serveur():
+    """La version majeure du serveur PostgreSQL d'Odoo, ou None.
+
+    « server_version_num » vaut 160004 pour une 16.4 : depuis la 10, la
+    majeure en est le quotient par 10000. None quand « psql » ne répond pas
+    ou rend autre chose qu'un nombre.
+    """
+    reponse = interroger("postgres", "show server_version_num")
+    try:
+        return int(reponse) // 10000
+    except (TypeError, ValueError):
+        return None
+
+
+def refus_version_pg(image):
+    """None quand le serveur peut charger le dump de `image` ; sinon le
+    refus, avec la commande qui le lève.
+
+    Un serveur PostgreSQL ne charge pas le dump d'une majeure plus récente :
+    le dump porte la syntaxe de sa version, et « psql », lancé par Odoo
+    sans « ON_ERROR_STOP », saute chaque instruction refusée puis rend
+    zéro. La restauration s'annonce réussie, une partie des tables en
+    moins. Le contrôle se fait donc AVANT de toucher à la base cible ou au
+    cache : un refus ici ne laisse rien à nettoyer.
+
+    La version du dump est lue dans l'en-tête de « dump.sql », sans rien
+    extraire (« version_du_dump »). Ne refusent rien : une archive absente
+    ou illisible, que la restauration signale avec son propre message ; un
+    dump sans en-tête, ou un serveur muet, qui laissent la compatibilité
+    inconnue — le journal le dit.
+    """
+    chemin = chemin_image(image)
+    if not os.access(chemin, os.R_OK):
+        return None
+    dump = version_du_dump(chemin)
+    if dump is None:
+        _logger.info(
+            f"## {chemin} : aucune version PostgreSQL en tête de dump.sql,"
+            " compatibilité avec le serveur non vérifiée ##"
+        )
+        return None
+    serveur = version_serveur()
+    if serveur is None:
+        _logger.warning(
+            f"## {chemin} vient de PostgreSQL {dump} ; version du serveur"
+            " inconnue, compatibilité non vérifiée ##"
+        )
+        return None
+    if dump <= serveur:
+        return None
+    return (
+        f"❌ {chemin} vient de PostgreSQL {dump}, le serveur est en"
+        f" PostgreSQL {serveur} : il ne charge pas le dump d'une version plus"
+        " récente, et « psql » en sauterait des tables sans échouer.\n"
+        f"   Installez PostgreSQL {dump} : make install_os PG_VERSION={dump}\n"
+        "   puis, pour les bases existantes : TODO › Exécution › Database ›"
+        " « Mettre à niveau le serveur PostgreSQL »."
+    )
+
+
+# Une définition de table de « pg_dump » en texte, UNLOGGED comprise, dans
+# le schéma « public ». Le nom est nu, ou entre guillemets quand il en a
+# besoin, un guillemet interne doublé.
+CREATE_TABLE = re.compile(
+    r'CREATE (?:UNLOGGED )?TABLE public\.("(?:[^"]|"")+"|[^\s("]+)'
+)
+
+# Le début de la section des données d'un dump : « COPY », ou « INSERT »
+# pour un dump fait avec « --inserts ».
+DEBUT_DONNEES = (b"COPY ", b"INSERT INTO ")
+
+
+def tables_du_dump(chemin_zip):
+    """Les tables que le dump.sql de `chemin_zip` crée dans « public ».
+
+    « pg_dump » écrit toutes les définitions (section pre-data) avant la
+    première donnée : la lecture s'arrête au premier « COPY » ou
+    « INSERT », sans décompresser les données, qui font l'essentiel d'un
+    dump. Rien n'est écrit sur disque.
+
+    Un ensemble vide quand l'archive, ou son dump.sql, est illisible.
+    """
+    tables = set()
+    try:
+        with zipfile.ZipFile(chemin_zip) as archive:
+            with archive.open("dump.sql") as dump:
+                for brute in dump:
+                    if brute.startswith(DEBUT_DONNEES):
+                        break
+                    trouve = CREATE_TABLE.match(
+                        brute.decode("utf-8", "replace")
+                    )
+                    if not trouve:
+                        continue
+                    nom = trouve.group(1)
+                    if nom.startswith('"'):
+                        nom = nom[1:-1].replace('""', '"')
+                    tables.add(nom)
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return set()
+    return tables
+
+
+def tables_presentes(database):
+    """Les tables du schéma « public » de `database`, ou None sans réponse.
+
+    Lues dans « pg_class », que tout rôle peut lire, quels que soient ses
+    droits sur les tables elles-mêmes.
+    """
+    reponse = interroger(
+        database,
+        "select c.relname from pg_class c"
+        " join pg_namespace n on n.oid = c.relnamespace"
+        " where n.nspname = 'public' and c.relkind in ('r', 'p')",
+    )
+    if reponse is None:
+        return None
+    return set(reponse.splitlines())
+
+
+def tables_manquantes(image, database):
+    """Les tables que le dump de `image` crée et que `database` n'a pas,
+    triées.
+
+    Ce que « est_chargee » ne voit pas : une base qui porte ses tables,
+    mais pas TOUTES. « psql » saute l'instruction qu'il refuse et rend
+    zéro ; une table dont la définition est refusée manque alors sans
+    qu'aucun code de retour ne le dise.
+
+    Une liste vide quand rien ne manque, et aussi quand le contrôle ne peut
+    pas se faire — dump illisible, ou « psql » muet, que le journal dit.
+    """
+    attendues = tables_du_dump(chemin_image(image))
+    if not attendues:
+        return []
+    presentes = tables_presentes(database)
+    if presentes is None:
+        _logger.warning(
+            f"## {database} : tables non vérifiées, « psql » ne répond pas ##"
+        )
+        return []
+    return sorted(attendues - presentes)
+
+
+# Le nombre de tables manquantes nommées dans un échec : au-delà, le
+# message dit combien d'autres manquent.
+TABLES_NOMMEES = 10
+
+
 def chemin_image(image):
     """Le chemin de l'archive de `image`, construit comme Odoo le construit.
 
@@ -439,7 +612,7 @@ def nom_cache(image):
     return f"_cache_{nom}"
 
 
-def verify_filestore(database, image):
+def verify_filestore(database, image, json_path=None):
     """Contrôler qu'une restauration a bien posé ses fichiers.
 
     Une seule fois, à la restauration d'origine. Après un clone il n'y a
@@ -451,6 +624,9 @@ def verify_filestore(database, image):
     c'est la DISPOSITION des fichiers qui est suspecte. Refuser ici
     casserait des chaînes qui marchent, pour un défaut qui se répare
     d'une commande.
+
+    `json_path` reçoit le contrôle, voir `write_filestore_record` : le
+    pilote de la migration le reporte dans sa progression.
     """
     chemin = chemin_image(image)
     if not os.path.isfile(chemin):
@@ -459,14 +635,71 @@ def verify_filestore(database, image):
         from script.analyse import check_filestore
     except Exception:  # pragma: no cover - l'outil d'analyse est optionnel
         return
-    rapport = check_filestore.verify_restore(database, chemin)
+    avant = rapport = check_filestore.verify_restore(database, chemin)
     for ligne in check_filestore.render_verify(rapport):
         print(ligne)
-    if rapport.get("nested"):
-        offer_tidy(check_filestore, rapport)
+    if rapport.get("nested") and offer_tidy(check_filestore, rapport):
+        # Le journal garde l'état APRÈS rangement : sans ce second
+        # contrôle, l'avertissement d'avant resterait la dernière ligne
+        # lue et annoncerait des fichiers qui sont désormais en place.
+        # Un rangement interrompu en a déjà déplacé une partie : il se
+        # recontrôle aussi.
+        rapport = check_filestore.verify_restore(database, chemin)
+        for ligne in check_filestore.render_verify(rapport):
+            print(ligne)
+    write_filestore_record(json_path, avant, rapport)
 
 
-def offer_tidy(check_filestore, rapport):
+# Les comptes d'un contrôle de `check_filestore.verify_restore` gardés
+# dans l'enregistrement ; `root`, un chemin absolu, n'y entre pas.
+FILESTORE_COUNTS = (
+    "expected",
+    "placed",
+    "nested",
+    "nested_in_backup",
+    "missing",
+)
+
+
+def filestore_record(database, avant, apres):
+    """Le contrôle du filestore d'une restauration, en un dict JSON.
+
+    {database, expected, placed, nested, nested_in_backup, missing, tidy,
+    after}. `tidy` est la trace que `offer_tidy` laisse dans `avant`, None
+    quand rien n'était niché. `after` porte les comptes du second contrôle,
+    None quand aucun rangement n'a eu lieu.
+    """
+    record = {"database": database}
+    record.update({cle: avant.get(cle) or 0 for cle in FILESTORE_COUNTS})
+    record["tidy"] = avant.get("tidy")
+    record["after"] = (
+        None
+        if apres is avant
+        else {cle: apres.get(cle) or 0 for cle in FILESTORE_COUNTS}
+    )
+    return record
+
+
+def write_filestore_record(json_path, avant, apres):
+    """Écrire `filestore_record` dans `json_path`, si un chemin est donné.
+
+    Une erreur d'écriture avertit sans faire échouer une restauration
+    déjà faite.
+    """
+    if not json_path:
+        return
+    record = filestore_record(avant.get("database") or "", avant, apres)
+    try:
+        dossier = os.path.dirname(json_path)
+        if dossier:
+            os.makedirs(dossier, exist_ok=True)
+        with open(json_path, "w", encoding="utf-8") as fichier:
+            json.dump(record, fichier, ensure_ascii=False, indent=2)
+    except OSError as erreur:
+        print(f"⚠  {t('Cannot write the filestore check:')} {erreur}")
+
+
+def offer_tidy(check_filestore, rapport, ask=None):
     """Proposer de ranger TOUT DE SUITE, là où le défaut naît.
 
     C'est le seul endroit qui vaille. Le nichage se produit une fois, à
@@ -475,29 +708,103 @@ def offer_tidy(check_filestore, rapport):
     ranger une fois ; ranger plus tard, c'est autant de fois qu'il y a de
     copies.
 
-    Rien ne se fait sans réponse humaine, et rien du tout hors d'un
-    terminal : ce script tourne aussi sans personne devant, et une
-    question posée à un `stdin` fermé arrêterait la migration.
+    Oui par défaut : le rangement remonte ce qu'Odoo ne lit pas et
+    n'efface que des doublons vérifiés identiques octet par octet, donc
+    il ne perd rien et rend un filestore juste. La question passe par
+    `auto_ask` : en mode auto, le compte à rebours prend ce défaut, la
+    TUI du lot voit l'invite en attente, et le journal des réponses en
+    garde la trace. Sans terminal et sans mode auto, personne ne peut
+    répondre : on ne demande rien et rien ne bouge.
+
+    `ask(question, default)` se remplace pour l'épreuve : il rend la
+    réponse, ou (réponse, how) comme `auto_ask.ask_how`. Rend True si le
+    rangement a été lancé, même interrompu par une erreur : le filestore
+    a pu changer et appelle un second contrôle.
+
+    Ce qui s'est passé reste dans `rapport["tidy"]`, pour le rapport de
+    migration : {asked, answer, how, to_move, duplicates, moved, removed,
+    error, skipped}. `skipped` vaut « no_terminal » quand personne ne
+    peut répondre, « no_answer » quand stdin se ferme sur la question.
+    Après une erreur en cours de rangement, `moved` et `removed` comptent
+    ce qui était déjà fait ; `error` est la forme courte de `_short_error`.
     """
-    if not sys.stdin.isatty():
-        return
-    remonter, doublons = check_filestore.tidy_nested_plan(rapport)
-    if not remonter and not doublons:
-        return
-    print(f"   {len(remonter)} à remonter, {len(doublons)} doublons purs")
+    trace = rapport["tidy"] = {"asked": False}
+    if ask is None:
+        if auto_ask is None:
+            if not sys.stdin.isatty():
+                trace["skipped"] = "no_terminal"
+                return False
+            ask = _input_or_default
+        else:
+            if not sys.stdin.isatty() and not auto_ask.enabled():
+                trace["skipped"] = "no_terminal"
+                return False
+            ask = auto_ask.ask_how
     try:
-        reponse = input("💬 Ranger maintenant ? (y/N) : ").strip().lower()
+        remonter, doublons = check_filestore.tidy_nested_plan(rapport)
+    except OSError as erreur:
+        print(f"⚠  {t('Tidying failed, the restore goes on:')} {erreur}")
+        trace["error"] = _short_error(erreur)
+        return False
+    trace["to_move"], trace["duplicates"] = len(remonter), len(doublons)
+    if not remonter and not doublons:
+        return False
+    print(f"   {len(remonter)} {t('file(s) to move up')}")
+    print(f"   {len(doublons)} {t('pure duplicate(s) to delete')}")
+    try:
+        reponse = ask(f"💬 {t('Tidy now?')} (Y/n) : ", "y")
     except EOFError:
-        return
-    if reponse not in ("y", "yes", "o"):
-        return
-    for source, cible in remonter:
-        os.makedirs(os.path.dirname(cible), exist_ok=True)
-        shutil.move(source, cible)
-    for source, _cible in doublons:
-        os.remove(source)
-    shutil.rmtree(check_filestore.nested_dir(rapport), ignore_errors=True)
-    print(f"✅ {len(remonter)} remontés, {len(doublons)} doublons supprimés.")
+        trace["skipped"] = "no_answer"
+        return False
+    if isinstance(reponse, tuple):
+        reponse, how = reponse
+    else:
+        how = "typed" if reponse else "enter"
+    reponse = (reponse or "y").strip().lower()
+    trace.update(asked=True, answer=reponse, how=how)
+    if reponse not in ("y", "yes", "o", "oui"):
+        print(f"ℹ️  {t('Nothing was moved.')}")
+        return False
+    # Une erreur d'E/S ne doit pas faire échouer une restauration déjà
+    # faite (voir `verify_filestore`). Le plan se recalcule à chaque
+    # appel : un rangement interrompu se reprend sans rien perdre.
+    try:
+        deplaces, effaces = check_filestore.tidy_nested(
+            rapport, remonter, doublons
+        )
+    except OSError as erreur:
+        print(f"⚠  {t('Tidying failed, the restore goes on:')} {erreur}")
+        trace["error"] = _short_error(erreur)
+        trace["moved"], trace["removed"] = getattr(erreur, "tidied", (0, 0))
+        return True
+    trace["moved"], trace["removed"] = deplaces, effaces
+    print(
+        f"✅ {deplaces} {t('moved up')}, {effaces}"
+        f" {t('duplicate(s) removed')}."
+    )
+    return True
+
+
+def _short_error(erreur):
+    """Une OSError sans chemin absolu, pour le rapport de migration.
+
+    `str(erreur)` porte le chemin complet du fichier, donc le dossier
+    personnel et le nom de la base : seuls la cause et le nom du fichier
+    restent, « Permission denied (3f2a) ».
+    """
+    cause = erreur.strerror or type(erreur).__name__
+    if erreur.filename:
+        return f"{cause} ({os.path.basename(str(erreur.filename))})"
+    return cause
+
+
+def _input_or_default(question, default):
+    """`input()` dont la réponse vide vaut le défaut, sans `auto_ask`.
+
+    Rend (réponse, how), comme `auto_ask.ask_how`.
+    """
+    reponse = input(question).strip()
+    return (reponse, "typed") if reponse else (default, "enter")
 
 
 GIO = 1073741824
@@ -1133,8 +1440,8 @@ def restaurer(arg_base, image, database, neutralize=False):
     L'appelant tient le verrou EXCLUSIF de `database` : la liste lue ici
     pour `existait` vaut alors jusqu'à la fin de la restauration.
 
-    Tout échec — code non nul, interruption au clavier, base restée vide —
-    passe par « echec_restauration », qui supprime la base si ce passage
+    Tout échec — code non nul, interruption au clavier, base restée vide,
+    table du dump absente — passe par « echec_restauration », qui supprime la base si ce passage
     l'a créée. L'état INCONNU (« psql » muet) n'arrête rien et ne supprime
     rien : Odoo a rendu zéro, la base est peut-être bonne, et rien ne
     prouve le contraire — un avertissement le dit.
@@ -1187,6 +1494,22 @@ def restaurer(arg_base, image, database, neutralize=False):
             env,
             "« psql » a rendu zéro sans charger le dump, la base est VIDE",
         )
+    manquantes = tables_manquantes(image, database)
+    if manquantes:
+        noms = ", ".join(manquantes[:TABLES_NOMMEES])
+        if len(manquantes) > TABLES_NOMMEES:
+            noms += f" et {len(manquantes) - TABLES_NOMMEES} autres"
+        echec_restauration(
+            arg_base,
+            image,
+            database,
+            existait,
+            env,
+            f"« psql » a rendu zéro, mais {len(manquantes)} table(s) du dump"
+            f" manquent : {noms}. « psql » saute l'instruction qu'il refuse"
+            " — un dump d'un PostgreSQL plus récent que le serveur en est la"
+            " cause ordinaire",
+        )
     _logger.info(f"## {database} porte bien ses tables ##")
 
 
@@ -1234,7 +1557,11 @@ def restore_or_clone(config, arg_base, cache_database):
     « restaurer_cible ». Le reprendre ici bloquerait ce processus sur
     lui-même : « flock » verrouille par fichier ouvert, et un second
     « open » du même verrou en est un autre.
+
+    `config.filestore_json`, s'il est posé, reçoit le contrôle du
+    filestore de la restauration faite, directe ou celle du cache.
     """
+    json_path = getattr(config, "filestore_json", None)
     if config.ignore_cache:
         _logger.info(f"## Restoring {config.image} to database {config.database} ##")
         restaurer(
@@ -1243,7 +1570,7 @@ def restore_or_clone(config, arg_base, cache_database):
             config.database,
             neutralize=config.neutralize,
         )
-        verify_filestore(config.database, config.image)
+        verify_filestore(config.database, config.image, json_path)
         return
 
     with Verrou(cache_database) as verrou:
@@ -1262,7 +1589,7 @@ def restore_or_clone(config, arg_base, cache_database):
                     f"## Create cache {cache_database} from image {config.image} ##"
                 )
                 restaurer(arg_base, config.image, cache_database)
-                verify_filestore(cache_database, config.image)
+                verify_filestore(cache_database, config.image, json_path)
             verrou.prendre(exclusif=False)
 
         _logger.info(
@@ -1302,6 +1629,10 @@ def restaurer_cible(config, arg_base):
     AVANT celui du cache, et jamais l'inverse : deux passages ne peuvent
     s'attendre en croix. Une image donnée par un chemin est restaurée sans
     cache, voir « nom_cache ».
+
+    Une image que le serveur ne peut pas charger (« refus_version_pg ») est
+    refusée AVANT la suppression : la base cible et le cache restent
+    intacts. « --only_drop » ne charge rien et n'est pas contrôlé.
     """
     cache_database = nom_cache(config.image)
     if cache_database is None and not config.ignore_cache:
@@ -1312,6 +1643,10 @@ def restaurer_cible(config, arg_base):
             f"❌ {config.database} est le cache de l'image {config.image} :"
             " choisissez une autre base cible."
         )
+    if not config.only_drop:
+        refus = refus_version_pg(config.image)
+        if refus:
+            raise SystemExit(refus)
     with Verrou(config.database) as verrou:
         verrou.prendre(exclusif=True)
         if config.database in bases_existantes(arg_base):

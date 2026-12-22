@@ -6,35 +6,6 @@
 -- En SQL et non en Python : ce fichier tourne sur une base encore en
 -- 17, que le code de la 18 ne saurait pas charger.
 
--- forum_tag_rel : la colonne qui pointe vers forum.post s'appelait
--- `forum_id` — un nom trompeur, elle ne désignait pas un forum. La 18 la
--- nomme `forum_post_id`.
---
--- OpenUpgrade le DÉCLARE dans son analyse :
---   website_forum / forum.post / tag_ids (many2many)
---     : column1 is now 'forum_post_id' ('forum_id') [forum_tag_rel]
--- mais `website_forum/18.0.1.2/` ne contient aucun script : rien ne
--- l'applique. Le chargement casse alors sur
---   column "forum_post_id" referenced in foreign key constraint does not exist
--- et la base reste à moitié migrée.
---
--- Les deux conditions rendent l'ordre rejouable : rien à faire si la
--- table n'existe pas (website_forum non installé) ni si le renommage a
--- déjà eu lieu.
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'forum_tag_rel' AND column_name = 'forum_id'
-    ) AND NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'forum_tag_rel' AND column_name = 'forum_post_id'
-    ) THEN
-        ALTER TABLE forum_tag_rel RENAME COLUMN forum_id TO forum_post_id;
-        RAISE NOTICE 'forum_tag_rel.forum_id renommee en forum_post_id';
-    END IF;
-END $$;
-
 -- account_root : une VUE SQL qu'Odoo 17 créait pour le modèle
 -- `account.root` (son init() bâtissait la vue sur account_account.code),
 -- et que la 18 a orphelinée sans la retirer. En 18 le modèle porte
@@ -115,4 +86,46 @@ BEGIN
 
     DROP VIEW public.account_root;
     RAISE NOTICE 'vue morte account_root supprimee (Odoo 18 ne la recree pas)';
+END $$;
+
+-- Les crons nés avant Odoo 11 n'ont pas l'xmlid de leur action serveur.
+-- Depuis la 11, ir.cron hérite (_inherits) d'ir.actions.server, et charger
+-- un cron depuis le XML crée aussi « <xmlid>_ir_actions_server » pour
+-- l'action parente. La migration vers 11 relie un cron existant à une
+-- action sans créer cet xmlid, et la 18 le cite : le menu
+-- `stock.menu_procurement_compute` pointe sur
+-- `stock.ir_cron_scheduler_action_ir_actions_server`, et le chargement
+-- casse sur « External ID not found in the system ».
+--
+-- L'xmlid manquant est créé sur l'action du cron, avec le noupdate du
+-- cron, comme le ferait le chargement XML. Rejouable : un xmlid présent
+-- n'est jamais touché.
+DO $$
+DECLARE
+    combien integer;
+BEGIN
+    IF to_regclass('ir_cron') IS NULL
+            OR to_regclass('ir_model_data') IS NULL THEN
+        RETURN;
+    END IF;
+    INSERT INTO ir_model_data (
+        module, name, model, res_id, noupdate,
+        create_uid, write_uid, create_date, write_date
+    )
+    SELECT d.module, d.name || '_ir_actions_server', 'ir.actions.server',
+           c.ir_actions_server_id, d.noupdate,
+           1, 1, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC'
+    FROM ir_model_data d
+    JOIN ir_cron c ON c.id = d.res_id
+    WHERE d.model = 'ir.cron'
+      AND c.ir_actions_server_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM ir_model_data p
+          WHERE p.module = d.module
+            AND p.name = d.name || '_ir_actions_server'
+      );
+    GET DIAGNOSTICS combien = ROW_COUNT;
+    IF combien > 0 THEN
+        RAISE NOTICE '% xmlid(s) d''action serveur de cron cree(s)', combien;
+    END IF;
 END $$;

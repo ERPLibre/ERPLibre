@@ -195,6 +195,270 @@ class TestReadingTheFieldsOfAPage(unittest.TestCase):
         ancien = {"fields_views": {"list": {"arch": '<list><field name="x"/></list>'}}}
         self.assertEqual(ui.arch_fields(ancien), ["x"])
 
+    def test_a_subview_rendered_apart_is_NOT_read_either(self):
+        # Jusqu'à la 15, la sous-vue d'un one2many arrive à part, sous
+        # fields[<champ>]["views"] : ses champs sont ceux de la ligne.
+        ancien = {
+            "fields_views": {
+                "form": {
+                    "arch": '<form><field name="order_line"/></form>',
+                    "fields": {
+                        "order_line": {
+                            "views": {
+                                "tree": {
+                                    "arch": '<tree><field name="price_unit"/></tree>'
+                                }
+                            }
+                        }
+                    },
+                }
+            }
+        }
+        self.assertEqual(ui.arch_fields(ancien), ["order_line"])
+
+
+class TestLaConnexionSansJetonCsrf(unittest.TestCase):
+    """Odoo 8 n'a pas de jeton CSRF sur son formulaire : exiger le jeton
+    empêchait de parcourir le back-office. Sans formulaire, le refus reste."""
+
+    def session(self, page):
+        envois = []
+        session = ui.Session.__new__(ui.Session)
+        session.open = lambda chemin, data=None, headers=None: (
+            envois.append(data) or (200, page)
+        )
+        session.rpc = lambda chemin, params: ({"uid": 2}, None)
+        return session, envois
+
+    def test_un_formulaire_sans_jeton_se_soumet_sans_lui(self):
+        page = '<form><input name="login"/><input name="password"/></form>'
+        session, envois = self.session(page)
+        ok, _message = session.log_in("base", "test", "test")
+        self.assertTrue(ok)
+        self.assertNotIn(b"csrf_token", envois[-1])
+
+    def test_une_page_sans_formulaire_ni_jeton_est_refusee(self):
+        session, _envois = self.session("<html>rien</html>")
+        ok, message = session.log_in("base", "test", "test")
+        self.assertFalse(ok)
+        self.assertIn("CSRF", message)
+
+
+class TestLesVuesDOdoo8Et9(unittest.TestCase):
+    """load_views n'existe que depuis Odoo 10 : avant, chaque vue se rend
+    par fields_view_get, et le résultat prend la forme de load_views."""
+
+    def test_fields_view_get_prend_le_relais(self):
+        appels = []
+
+        def call_kw(model, method, args, kwargs):
+            appels.append(method)
+            if method in ("get_views", "load_views"):
+                return None, {
+                    "name": "exceptions.AttributeError",
+                    "message": "'x' object has no attribute '%s'" % method,
+                }
+            return {
+                "arch": '<tree><field name="%s"/></tree>' % kwargs["view_type"]
+            }, None
+
+        session = ui.Session.__new__(ui.Session)
+        session._views_method = None
+        session.call_kw = call_kw
+        vues, erreur = session.views_of(
+            "res.partner", [[False, "tree"], [7, "form"]]
+        )
+        self.assertIsNone(erreur)
+        self.assertEqual(
+            ["tree", "form"], sorted(vues["fields_views"], reverse=True)
+        )
+        self.assertEqual(["tree", "form"], ui.arch_fields(vues))
+        self.assertEqual("fields_view_get", session._views_method)
+
+
+class TestLesMenusVisibles(unittest.TestCase):
+    """Depuis Odoo 19, search_read d'ir.ui.menu rend aussi les menus que
+    les groupes de l'utilisateur cachent ; load_menus, non."""
+
+    LIGNES = [
+        {"id": 1, "name": "App", "parent_id": False, "action": False},
+        {"id": 2, "name": "Page", "parent_id": [1, "App"], "action": "a,1"},
+        {"id": 3, "name": "Cachée", "parent_id": False, "action": "a,2"},
+    ]
+
+    def session(self, menus, erreur=None):
+        session = ui.Session.__new__(ui.Session)
+
+        def call_kw(model, method, args, kwargs=None):
+            if method == "search_read":
+                return list(self.LIGNES), None
+            return menus, erreur
+
+        session.call_kw = call_kw
+        return session
+
+    def ids(self, session):
+        lst_menu, erreur = ui.menu_rows(session)
+        self.assertIsNone(erreur)
+        return [m["id"] for m in lst_menu]
+
+    def test_la_forme_a_plat_de_la_17_filtre(self):
+        menus = {"root": {"id": False, "children": [1]}, "1": {}, "2": {}}
+        self.assertEqual([1, 2], self.ids(self.session(menus)))
+
+    def test_l_arbre_jusqu_a_la_16_filtre(self):
+        menus = {
+            "id": False,
+            "all_menu_ids": [1, 2],
+            "children": [{"id": 1, "children": [{"id": 2, "children": []}]}],
+        }
+        self.assertEqual({1, 2}, ui.visible_menu_ids(menus))
+        self.assertEqual([1, 2], self.ids(self.session(menus)))
+
+    def test_sans_load_menus_rien_n_est_filtre(self):
+        erreur = {"name": "AttributeError", "message": "load_menus"}
+        self.assertEqual([1, 2, 3], self.ids(self.session(None, erreur)))
+
+    def test_une_forme_inconnue_ne_filtre_rien(self):
+        self.assertEqual([1, 2, 3], self.ids(self.session(["?"])))
+
+
+class TestUneActionFormulaireNeLitAucunePage(unittest.TestCase):
+    """Un tableau de bord s'ouvre sur un formulaire vierge : le client ne lit
+    aucune page. En lire une faisait échouer board.board d'Odoo 8, modèle
+    sans table, alors que le client s'y ouvre sans erreur."""
+
+    def session(self, view_mode):
+        lectures = []
+        session = ui.Session.__new__(ui.Session)
+        session.call_kw = lambda model, method, args, kwargs=None: (
+            [{"res_model": "board.board", "view_mode": view_mode}],
+            None,
+        )
+        session.views_of = lambda model, vues, contexte=None: (
+            {"fields_views": {"form": {"arch": "<form/>"}}},
+            None,
+        )
+        session.known_fields = lambda model, contexte=None: ([], None)
+        session.first_page = lambda *a, **k: lectures.append(a) or ([], None)
+        return session, lectures
+
+    def test_un_formulaire_d_abord_ne_lit_rien(self):
+        session, lectures = self.session("form")
+        entree = ui.check_entry(
+            session,
+            {"name": "Reporting"},
+            {"name": "My Dashboard", "action": "ir.actions.act_window,7"},
+        )
+        self.assertEqual([], lectures)
+        self.assertFalse(entree.get("error"))
+
+    def test_une_liste_d_abord_lit_sa_premiere_page(self):
+        session, lectures = self.session("tree,form")
+        ui.check_entry(
+            session,
+            {"name": "Sales"},
+            {"name": "Customers", "action": "ir.actions.act_window,8"},
+        )
+        self.assertEqual(1, len(lectures))
+
+
+class TestLesChampsDuFormulaireSeLisentUnParUn(unittest.TestCase):
+    """Le client web lit la page avec les champs de la première vue, et
+    ceux du formulaire un enregistrement à la fois. Les lire tous sur la
+    page faisait lever « Expected singleton » à un champ calculé qui ne
+    supporte pas le lot, et rapportait cassée une appli qui s'ouvre."""
+
+    VUES = {
+        "views": {
+            "list": {"arch": '<list><field name="name"/></list>'},
+            "form": {
+                "arch": '<form><field name="name"/>'
+                '<field name="x_single_only"/></form>'
+            },
+        }
+    }
+
+    def session(self, vues, erreur_formulaire=None):
+        lectures = []
+        session = ui.Session.__new__(ui.Session)
+        session.call_kw = lambda model, method, args, kwargs=None: (
+            [{"res_model": "x_mailing.item", "view_mode": "tree,form"}],
+            None,
+        )
+        session.views_of = lambda model, paires, contexte=None: (vues, None)
+        session.known_fields = lambda model, contexte=None: (
+            ["name", "x_single_only"],
+            None,
+        )
+
+        def lire(model, domain, context, limit, lst_field=None):
+            lectures.append((limit, list(lst_field or [])))
+            if limit == 1 and erreur_formulaire:
+                return None, erreur_formulaire
+            return [], None
+
+        session.first_page = lire
+        return session, lectures
+
+    def ouvrir(self, session):
+        return ui.check_entry(
+            session,
+            {"name": "Email Marketing"},
+            {"name": "Mailings", "action": "ir.actions.act_window,9"},
+        )
+
+    def test_la_page_ne_lit_que_la_premiere_vue(self):
+        session, lectures = self.session(self.VUES)
+        entree = self.ouvrir(session)
+        self.assertEqual(lectures, [(20, ["name"]), (1, ["x_single_only"])])
+        self.assertFalse(entree["error"])
+        self.assertEqual(entree["fields_read"], 2)
+
+    def test_tree_et_list_sont_la_meme_vue(self):
+        vues = {"fields_views": dict(self.VUES["views"])}
+        vues["fields_views"]["tree"] = vues["fields_views"].pop("list")
+        session, lectures = self.session(vues)
+        self.ouvrir(session)
+        self.assertEqual(lectures[0], (20, ["name"]))
+
+    def test_une_vraie_erreur_du_formulaire_reste_signalee(self):
+        erreur = {"name": "ValueError", "message": "x"}
+        session, _l = self.session(self.VUES, erreur)
+        entree = self.ouvrir(session)
+        self.assertEqual(entree["error"], erreur)
+        self.assertEqual(entree["stage"], "record")
+
+    def test_sans_arch_de_premiere_vue_tout_se_lit_sur_la_page(self):
+        self.assertEqual(
+            ui.split_page_fields({}, "list", ["a", "b"]), (["a", "b"], [])
+        )
+
+
+class TestLePortailInstalle(unittest.TestCase):
+    """/my n'existe que si portal (11+) ou website_portal (10-) est là."""
+
+    def test_un_module_de_portail_installe(self):
+        self.assertTrue(
+            ui.portal_installed("db", run_psql=lambda d, s: [["1"]])
+        )
+
+    def test_aucun_module_de_portail(self):
+        self.assertIs(
+            ui.portal_installed("db", run_psql=lambda d, s: [["0"]]), False
+        )
+
+    def test_une_base_qui_ne_repond_pas(self):
+        self.assertIsNone(ui.portal_installed("db", run_psql=lambda d, s: []))
+
+    def test_les_deux_noms_sont_cherches(self):
+        requetes = []
+        ui.portal_installed(
+            "db", run_psql=lambda d, s: requetes.append(s) or [["0"]]
+        )
+        self.assertIn("'portal'", requetes[0])
+        self.assertIn("'website_portal'", requetes[0])
+
 
 class TestTheThreeStatesOfTheTestUser(unittest.TestCase):
     """« je ne sais pas » n'est pas « il n'y en a pas ».
@@ -348,7 +612,8 @@ class TestLoadingTheFirstPage(unittest.TestCase):
 
         source = inspect.getsource(ui.check_entry)
         self.assertIn("arch_fields(views)", source)
-        self.assertIn("lst_field=lst_read", source)
+        self.assertIn("lst_field=lst_page", source)
+        self.assertIn("lst_field=lst_record", source)
 
     def test_a_field_the_model_lacks_is_never_requested(self):
         # Le demander ferait échouer la lecture par NOTRE faute, et l'on

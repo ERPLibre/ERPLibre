@@ -21,7 +21,7 @@ import sys
 new_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(new_path)
 
-from script.git import git_worktree  # noqa: E402
+from script.git import git_worktree, worktree_checkout  # noqa: E402
 from script.todo.todo_i18n import t  # noqa: E402
 
 RACINE = new_path
@@ -125,8 +125,19 @@ class GitWorktreeMenuMixin:
         if choisi is None:
             return False
         chemin = choisi["path"]
-        modifies = git_worktree.fichiers_modifies(chemin) if choisi["existe"] else 0
-        if not self._is_yes(input(f"{t('Delete the worktree')} {chemin} ? (y/N) : ")):
+        # Un checkout de travail a son propre retrait, qui respecte le
+        # verrou de sa migration et défait ses liens vers le principal.
+        if worktree_checkout.read_marker(chemin):
+            print(
+                f"⛔ {t('This is a working checkout: remove it from Working checkouts.')}"
+            )
+            return False
+        modifies = (
+            git_worktree.fichiers_modifies(chemin) if choisi["existe"] else 0
+        )
+        if not self._is_yes(
+            input(f"{t('Delete the worktree')} {chemin} ? (y/N) : ")
+        ):
             print(t("Nothing to do."))
             return False
         forcer = False

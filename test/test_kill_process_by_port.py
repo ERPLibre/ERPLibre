@@ -107,6 +107,16 @@ class TestChooseTarget(unittest.TestCase):
         self.assertEqual(target.pid, 99)
         self.assertEqual([p.pid for p in lst], [100, 99])
 
+    def test_odoo_8_and_9_launcher_climbs_to_run_sh(self):
+        """Odoo 8 et 9 se lancent par openerp-server, que odoo_bin.sh exécute."""
+        p1 = _make_proc(300, "python2.7", ["python2.7", "./odoo/openerp-server", "-c"])
+        p2 = _make_proc(299, "bash", ["/bin/bash", "./odoo_bin.sh", "-c"])
+        p3 = _make_proc(298, "bash", ["./run.sh"])
+        p4 = _make_proc(297, "bash", ["-bash"])
+        target, lst = choose_target([p1, p2, p3, p4])
+        self.assertEqual(target.pid, 298)
+        self.assertEqual([p.pid for p in lst], [300, 299, 298])
+
     def test_stops_at_odoo_bin_sh(self):
         p1 = _make_proc(200, "python", ["python", "odoo-bin"])
         p2 = _make_proc(199, "bash", ["/bin/bash", "./odoo_bin.sh", "-c"])

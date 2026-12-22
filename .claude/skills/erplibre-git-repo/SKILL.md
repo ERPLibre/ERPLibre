@@ -35,7 +35,7 @@ local, `.repo/local_manifests/erplibre_manifest.xml`.
   avant `repo sync`, qu'aucun commit local ne se perd, et refuse sinon.
 - **Interdit sans l'accord explicite de l'utilisateur** : `make
   repo_clear_all` et `./script/git/clean_repo_manifest.sh`. Ils font un
-  `rm -rf` des arbres `odoo1*/`, d'`image_db/` et de `script/OCA*` : les
+  `rm -rf` des arbres `odoo<V>/` (Odoo 8 et 9 compris), d'`image_db/` et de `script/OCA*` : les
   dépôts privés, `odoo<V>/addons/addons`, les commits non poussés et les
   sauvegardes partent avec.
 - Jamais de `git clone` à la main sous `odoo<V>/addons/` : `repo sync`

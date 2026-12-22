@@ -101,6 +101,30 @@ def user_state(database, login=DEFAULT_LOGIN, run_psql=None):
         return "unknown"
 
 
+def portal_installed(database, run_psql=None):
+    """Vrai si un module servant /my est installé, None si l'on ne sait pas.
+
+    /my vient de `portal` depuis Odoo 11, de `website_portal` jusqu'à la
+    10, qui exige `website`. Odoo 10 a aussi un module `portal`, l'ancien,
+    qui ne sert pas /my : la version se lit donc dans celle de `base`. Une
+    base sans le bon module rend un 404 légitime sur /my : le compter en
+    échec accuserait la migration d'une page que la base n'a jamais eue.
+    """
+    if run_psql is None:
+        from smoke_public_url import run_psql
+    sql = (
+        "SELECT count(*) FROM ir_module_module WHERE state = 'installed'"
+        " AND (name = 'website_portal' OR (name = 'portal' AND"
+        " (SELECT split_part(latest_version, '.', 1)::int"
+        " FROM ir_module_module WHERE name = 'base') >= 11))"
+    )
+    try:
+        rows = run_psql(database, sql)
+        return bool(int(rows[0][0]))
+    except Exception:
+        return None
+
+
 def user_exists(database, login=DEFAULT_LOGIN, run_psql=None):
     """Raccourci : seul « present » vaut oui."""
     return user_state(database, login, run_psql=run_psql) == "present"
@@ -216,9 +240,11 @@ class Session:
                 f" {error_from_page(body)}"
             )
         match = RE_CSRF.search(body)
-        if not match:
+        if not match and not RE_LOGIN_FORM.search(body or ""):
             # Sans jeton, Odoo refuse le POST et rend la page de connexion
             # avec un statut 200 : on croirait à un mot de passe refusé.
+            # Un formulaire SANS jeton est celui d'Odoo 8, qui n'a pas de
+            # protection CSRF : la connexion s'y tente sans lui.
             return False, t("No CSRF token on the login page")
         fields = {
             "login": login,
@@ -252,15 +278,22 @@ class Session:
         """Faire rendre les arch côté serveur. C'est LE test.
 
         `get_views` depuis la 16, `load_views` avant, et la 18 n'a plus que
-        le premier. On essaie le moderne, on retombe sur l'ancien.
+        le premier. On essaie le moderne, on retombe sur l'ancien. Odoo 8
+        et 9 n'ont ni l'un ni l'autre : fields_view_get, vue par vue, dont
+        le résultat prend la forme de `load_views`.
         """
         kwargs = {"views": lst_view, "options": {}, "context": context or {}}
         lst_try = (
-            [self._views_method] if self._views_method else ["get_views", "load_views"]
+            [self._views_method]
+            if self._views_method
+            else ["get_views", "load_views", "fields_view_get"]
         )
         last = None
         for method in lst_try:
-            result, error = self.call_kw(model, method, [], dict(kwargs))
+            if method == "fields_view_get":
+                result, error = self._fields_views(model, lst_view, context)
+            else:
+                result, error = self.call_kw(model, method, [], dict(kwargs))
             if error is None:
                 self._views_method = method
                 return result, None
@@ -268,6 +301,25 @@ class Session:
                 return None, error
             last = error
         return None, last
+
+    def _fields_views(self, model, lst_view, context):
+        """Chaque vue par fields_view_get, rangée comme le rend load_views."""
+        dct = {}
+        for view_id, view_type in lst_view:
+            result, error = self.call_kw(
+                model,
+                "fields_view_get",
+                [],
+                {
+                    "view_id": view_id or False,
+                    "view_type": view_type,
+                    "context": context or {},
+                },
+            )
+            if error is not None:
+                return None, error
+            dct[view_type] = result
+        return {"fields_views": dct}, None
 
     def first_page(self, model, domain, context, limit, lst_field=None):
         """Charger la première page d'enregistrements.
@@ -292,8 +344,18 @@ class Session:
 
     def known_fields(self, model, context=None):
         """Les champs que le modèle porte VRAIMENT, d'après le serveur."""
+        # Par mot-clé : dans l'ancienne API d'Odoo 8, le second argument
+        # positionnel de fields_get est « context », que call_kw fournit
+        # déjà — « got multiple values for keyword argument 'context' ».
         result, error = self.call_kw(
-            model, "fields_get", [[], ["type"]], {"context": context or {}}
+            model,
+            "fields_get",
+            [],
+            {
+                "allfields": [],
+                "attributes": ["type"],
+                "context": context or {},
+            },
         )
         if error:
             return None, error
@@ -323,7 +385,13 @@ def arch_fields(views):
             arch = noeud.get("arch")
             if isinstance(arch, str):
                 lst_arch.append(arch)
-            for valeur in noeud.values():
+            for cle, valeur in noeud.items():
+                # Jusqu'à la 15, les sous-vues d'un one2many sont rendues à
+                # part, sous fields[<champ>]["views"] : leurs arch sont
+                # celles du modèle de la LIGNE. Depuis la 16, elles sont
+                # dans l'arch principal, que parcourir() sait déjà borner.
+                if cle == "fields":
+                    continue
                 descendre(valeur)
         elif isinstance(noeud, list):
             for valeur in noeud:
@@ -362,6 +430,57 @@ def arch_fields(views):
     return lst_name
 
 
+def arch_fields_by_view(views):
+    """{type de vue: [champs]} pour chaque vue rendue, sans les sous-vues.
+
+    `get_views` (16+) range les vues sous « views », `load_views` et
+    `fields_view_get` sous « fields_views » ; la clé est le type de vue.
+    Chaque arch passe par arch_fields, qui ne descend pas dans un
+    `<field>`.
+    """
+    dct = {}
+    if not isinstance(views, dict):
+        return dct
+    for conteneur in ("views", "fields_views"):
+        vues = views.get(conteneur)
+        if not isinstance(vues, dict):
+            continue
+        for type_vue, vue in vues.items():
+            if isinstance(vue, dict) and isinstance(vue.get("arch"), str):
+                dct[type_vue] = arch_fields({type_vue: vue})
+    return dct
+
+
+# Le même type de vue sous ses deux noms : `tree` jusqu'à la 17, `list`
+# depuis la 18, et une action peut nommer l'un quand le serveur range
+# l'autre.
+VIEW_TYPE_ALIAS = {"tree": "list", "list": "tree"}
+
+
+def split_page_fields(views, first_type, lst_field):
+    """(champs de la page, champs de l'enregistrement) parmi `lst_field`.
+
+    Le client web lit la première page avec les champs de la PREMIÈRE
+    vue — liste, kanban — et les champs du formulaire un enregistrement
+    à la fois. Un champ calculé qui ne supporte pas le lot (« Expected
+    singleton ») passe dans le client et lève si on le lit sur la page :
+    ces champs-là se lisent donc sur un seul enregistrement. Sans arch
+    pour la première vue, tout est champ de page.
+    """
+    par_vue = arch_fields_by_view(views)
+    page = None
+    for cle in (first_type, VIEW_TYPE_ALIAS.get(first_type)):
+        if cle in par_vue:
+            page = par_vue[cle]
+            break
+    if page is None:
+        return list(lst_field), []
+    return (
+        [n for n in lst_field if n in page],
+        [n for n in lst_field if n not in page],
+    )
+
+
 def model_is_unregistered(error):
     """L'erreur dit-elle « ce modèle n'existe pas dans ce registre » ?
 
@@ -390,19 +509,59 @@ def _is_missing_method(error):
     )
 
 
+def visible_menu_ids(menus):
+    """Les identifiants que rend `load_menus`, quelle que soit sa forme.
+
+    Jusqu'à la 16, un arbre dont la racine porte `all_menu_ids` et des
+    `children` imbriqués ; depuis la 17, un dict à plat indexé par
+    identifiant, plus la clé `root`. Rend un ensemble vide pour toute autre
+    forme : l'appelant ne filtre alors rien.
+    """
+    if not isinstance(menus, dict):
+        return set()
+    lst_id = set()
+    for cle in menus:
+        if str(cle).isdigit():
+            lst_id.add(int(cle))
+    pile = [menus.get("root", menus)]
+    while pile:
+        menu = pile.pop()
+        if not isinstance(menu, dict):
+            continue
+        lst_id.update(i for i in menu.get("all_menu_ids") or [] if i)
+        if menu.get("id"):
+            lst_id.add(menu["id"])
+        pile.extend(
+            e for e in menu.get("children") or [] if isinstance(e, dict)
+        )
+    return lst_id
+
+
 def menu_rows(session):
     """Les menus que CET utilisateur voit, dans l'ordre où il les voit.
 
-    Par RPC et non par SQL : `ir.ui.menu` filtre selon les droits et rend
-    les noms traduits. Lire la table donnerait des menus inaccessibles et,
-    depuis la 16, un nom en jsonb qu'il faudrait décoder à la main.
+    Par RPC et non par SQL : la lecture rend les noms traduits, là où la
+    table porte, depuis la 16, un nom en jsonb qu'il faudrait décoder à la
+    main. Depuis la 19, `search_read` d'`ir.ui.menu` ne filtre plus selon
+    les groupes : seul `load_menus`, ce que charge le client web, le fait.
+    Ses identifiants restreignent donc la lecture ; s'il manque (Odoo 8 et
+    9) ou échoue, la lecture reste telle quelle, filtrée jusqu'à la 18.
     """
-    return session.call_kw(
+    lst_menu, error = session.call_kw(
         "ir.ui.menu",
         "search_read",
         [[], ["id", "name", "parent_id", "sequence", "action"]],
         {"context": {"lang": "en_US"}},
     )
+    if error or not lst_menu:
+        return lst_menu, error
+    menus, erreur_visible = session.call_kw(
+        "ir.ui.menu", "load_menus", [False], {"context": {"lang": "en_US"}}
+    )
+    lst_visible = set() if erreur_visible else visible_menu_ids(menus)
+    if lst_visible:
+        lst_menu = [m for m in lst_menu if m.get("id") in lst_visible]
+    return lst_menu, error
 
 
 def apps(lst_menu):
@@ -560,16 +719,36 @@ def check_entry(session, app, menu, limit=DEFAULT_RECORD_LIMIT):
     lst_read = [name for name in lst_arch if name in lst_known]
     resultat["fields_read"] = len(lst_read)
 
+    # Une action qui s'ouvre sur un formulaire — un tableau de bord, un
+    # assistant — ne lit aucune page : le client ouvre un enregistrement
+    # vierge. En lire une ferait échouer un modèle sans table, comme le
+    # board.board d'Odoo 8, là où le client s'ouvre sans erreur.
+    premiere_vue = (action.get("view_mode") or "").split(",")[0].strip()
+    if premiere_vue == "form":
+        return resultat
+    lst_page, lst_record = split_page_fields(
+        views, view_pairs(action.get("view_mode"))[0][1], lst_read
+    )
     _rows, error = session.first_page(
         model,
         domain,
         context,
         min(limit, action.get("limit") or limit),
-        lst_field=lst_read or ["display_name"],
+        lst_field=lst_page or ["display_name"],
     )
     if error:
         resultat["error"] = error
         resultat["stage"] = "records"
+        return resultat
+    if lst_record:
+        # Les champs du formulaire, comme le client les lit : un
+        # enregistrement à la fois.
+        _rows, error = session.first_page(
+            model, domain, context, 1, lst_field=lst_record
+        )
+        if error:
+            resultat["error"] = error
+            resultat["stage"] = "record"
     return resultat
 
 
@@ -818,6 +997,7 @@ def render(lst_result, lst_failure):
         "views": t("rendering the views"),
         "fields": t("listing the model fields"),
         "records": t("loading the first records"),
+        "record": t("loading one record with its form fields"),
         "registry": t("model absent from the running registry"),
     }
     for item in lst_failure:
@@ -899,6 +1079,7 @@ def main(argv=None):
 
     from smoke_public_url import (
         DEFAULT_PORT,
+        free_port,
         port_is_taken,
         read_log,
         start_server,
@@ -906,7 +1087,7 @@ def main(argv=None):
         wait_ready,
     )
 
-    port = config.port or DEFAULT_PORT
+    port = config.port or free_port(DEFAULT_PORT)
     etat = user_state(config.database, config.login)
     if etat == "unknown":
         # Ne PAS dire « pas neutralisée » : on ne le sait pas. Le dire
@@ -948,6 +1129,17 @@ def main(argv=None):
         if not wait_ready(base_url, timeout=config.boot_timeout):
             print(f"❌ {t('The server never answered on')} {base_url}")
             return 2
+        lst_portal = [
+            path.strip()
+            for path in (config.portal or "").split(",")
+            if path.strip()
+        ]
+        # Le défaut seulement : un --portal donné se teste toujours.
+        if tuple(lst_portal) == DEFAULT_PORTAL_PATHS and (
+            portal_installed(config.database) is False
+        ):
+            print(f"ℹ {t('No portal module installed: /my is not tested.')}")
+            lst_portal = []
         lst_result, lst_failure = run(
             base_url,
             config.database,
@@ -955,11 +1147,7 @@ def main(argv=None):
             config.password,
             config.limit,
             every_menu=config.all_menus,
-            lst_portal=[
-                path.strip()
-                for path in (config.portal or "").split(",")
-                if path.strip()
-            ],
+            lst_portal=lst_portal,
         )
     except RuntimeError as exc:
         print(f"❌ {exc}")

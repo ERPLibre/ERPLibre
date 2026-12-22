@@ -10078,14 +10078,6 @@ TRANSLATIONS = {
         "fr": "modules de la liste n'ont plus de code dans l'Odoo actif :",
         "en": "modules of the list have no code in the active Odoo:",
     },
-    "Odoo cannot uninstall a module whose code is gone;": {
-        "fr": "Odoo ne peut pas désinstaller un module dont le code a disparu ;",
-        "en": "Odoo cannot uninstall a module whose code is gone;",
-    },
-    "one of them fails the whole uninstall command.": {
-        "fr": "un seul d'entre eux fait échouer toute la désinstallation.",
-        "en": "one of them fails the whole uninstall command.",
-    },
     "are present and can be uninstalled:": {
         "fr": "sont présents et peuvent être désinstallés :",
         "en": "are present and can be uninstalled:",
@@ -10093,14 +10085,6 @@ TRANSLATIONS = {
     "No module of the list is present.": {
         "fr": "Aucun module de la liste n'est présent.",
         "en": "No module of the list is present.",
-    },
-    "Uninstall the present ones, skip the missing": {
-        "fr": "Désinstaller les présents, ignorer les manquants",
-        "en": "Uninstall the present ones, skip the missing",
-    },
-    "Try the whole list anyway (it will fail)": {
-        "fr": "Tout tenter quand même (ça échouera)",
-        "en": "Try the whole list anyway (it will fail)",
     },
     "Uninstall nothing, continue": {
         "fr": "Ne rien désinstaller, continuer",
@@ -13871,9 +13855,13 @@ TRANSLATIONS = {
         "fr": "Que veut-on installer sur la/les VM ?",
         "en": "What to install on the VM(s)?",
     },
-    "Choice (number, blank = Odoo 18): ": {
-        "fr": "Choix (numéro, vide = Odoo 18) : ",
-        "en": "Choice (number, blank = Odoo 18): ",
+    "Choice (number, blank = {label}): ": {
+        "fr": "Choix (numéro, vide = {label}) : ",
+        "en": "Choice (number, blank = {label}): ",
+    },
+    "image_db has no image for Odoo {ver}: create the database from Odoo instead": {
+        "fr": "image_db n'a aucune image pour Odoo {ver} : créer plutôt la base depuis Odoo",
+        "en": "image_db has no image for Odoo {ver}: create the database from Odoo instead",
     },
     "ERPLibre + all Odoo versions": {
         "fr": "ERPLibre + toutes les versions Odoo",
@@ -15903,6 +15891,10 @@ TRANSLATIONS = {
     "Erase": {"fr": "Effacer", "en": "Erase"},
     "recorded runs": {"fr": "runs enregistrés", "en": "recorded runs"},
     "runs erased": {"fr": "runs effacés", "en": "runs erased"},
+    "--test-tags needs Odoo 12 or later.": {
+        "fr": "--test-tags demande Odoo 12 ou plus récent.",
+        "en": "--test-tags needs Odoo 12 or later.",
+    },
     "Cancelled.": {"fr": "Annulé.", "en": "Cancelled."},
     # Database migration - resume menu
     "Migration in progress": {
@@ -16222,6 +16214,708 @@ TRANSLATIONS = {
         "fr": "vue(s) COW restaurées sur",
         "en": "COW view(s) restored on",
     },
+    "website page(s) would be deleted with the module view": {
+        "fr": "page(s) de site seraient supprimée(s) avec la vue de module",
+        "en": "website page(s) would be deleted with the module view",
+    },
+    "they replace, which": {
+        "fr": "qu'elles remplacent, que",
+        "en": "they replace, which",
+    },
+    "no longer ships:": {
+        "fr": "ne livre plus :",
+        "en": "no longer ships:",
+    },
+    "Keep them by detaching their key:": {
+        "fr": "Les garder en détachant leur clé :",
+        "en": "Keep them by detaching their key:",
+    },
+    "No website page is deleted with its module view in": {
+        "fr": "Aucune page de site n'est supprimée avec sa vue de module dans",
+        "en": "No website page is deleted with its module view in",
+    },
+    "Dry-run. Add --apply to give them a key of their own;": {
+        "fr": "Simulation. Ajouter --apply pour leur donner une clé à elles ;",
+        "en": "Dry-run. Add --apply to give them a key of their own;",
+    },
+    "they stay active and keep their URL.": {
+        "fr": "elles restent actives et gardent leur URL.",
+        "en": "they stay active and keep their URL.",
+    },
+    "website page(s) detached: they stay active": {
+        "fr": "page(s) de site détachée(s) : elles restent actives",
+        "en": "website page(s) detached: they stay active",
+    },
+    "and keep their URL. Undo with --detach --restore.": {
+        "fr": "et gardent leur URL. Annuler avec --detach --restore.",
+        "en": "and keep their URL. Undo with --detach --restore.",
+    },
+    "detached website page(s) given back their": {
+        "fr": "page(s) de site détachée(s) ont retrouvé leur",
+        "en": "detached website page(s) given back their",
+    },
+    "key on": {
+        "fr": "clé sur",
+        "en": "key on",
+    },
+    # Rapport HTML de migration (report_migration.py)
+    "Dry-run. Add --apply to write the palette and clean the": {
+        "fr": "Simulation. Ajouter --apply pour écrire la palette et nettoyer",
+        "en": "Dry-run. Add --apply to write the palette and clean the",
+    },
+    "Header option turned off for the site:": {
+        "fr": "Option d'en-tête désactivée pour le site :",
+        "en": "Header option turned off for the site:",
+    },
+    "Odoo default": {
+        "fr": "défaut d'Odoo",
+        "en": "Odoo default",
+    },
+    # Formulaire de la page « Contactez-nous » (contactus_form_*.py)
+    "The contact page already has its form.": {
+        "fr": "La page « Contactez-nous » a déjà son formulaire.",
+        "en": "The contact page already has its form.",
+    },
+    "The website module is not installed in": {
+        "fr": "Le module website n'est pas installé dans",
+        "en": "The website module is not installed in",
+    },
+    "Outdated website copy replaced by its module view:": {
+        "fr": "Copie de site périmée, remplacée par la vue de son module :",
+        "en": "Outdated website copy replaced by its module view:",
+    },
+    "Contact page": {
+        "fr": "Page « Contactez-nous »",
+        "en": "Contact page",
+    },
+    "form": {
+        "fr": "formulaire",
+        "en": "form",
+    },
+    "key restored": {
+        "fr": "clé rendue",
+        "en": "key restored",
+    },
+    "Duplicate page removed": {
+        "fr": "Page en double retirée",
+        "en": "Duplicate page removed",
+    },
+    "Dry-run. Add --apply to repair": {
+        "fr": "Simulation. Ajouter --apply pour réparer",
+        "en": "Dry-run. Add --apply to repair",
+    },
+    "Contact page repaired in": {
+        "fr": "Page « Contactez-nous » réparée dans",
+        "en": "Contact page repaired in",
+    },
+    "The contact form repair needs Odoo 16 or later:": {
+        "fr": "La réparation du formulaire de contact demande Odoo 16 ou plus :",
+        "en": "The contact form repair needs Odoo 16 or later:",
+    },
+    "Dry-run. Add --apply to write the form into the page of": {
+        "fr": "Simulation. Ajouter --apply pour inscrire le formulaire dans la page de",
+        "en": "Dry-run. Add --apply to write the form into the page of",
+    },
+    "Form written into the contact page of": {
+        "fr": "Formulaire inscrit dans la page « Contactez-nous » de",
+        "en": "Form written into the contact page of",
+    },
+    "Palette written to": {
+        "fr": "Palette écrite dans",
+        "en": "Palette written to",
+    },
+    "Proposed": {
+        "fr": "Proposé",
+        "en": "Proposed",
+    },
+    "The migration converts the colour classes": {
+        "fr": "La migration convertit les classes de couleur",
+        "en": "The migration converts the colour classes",
+    },
+    "Theme colours": {
+        "fr": "Couleurs du thème",
+        "en": "Theme colours",
+    },
+    "Write this palette, and turn off the": {
+        "fr": "Écrire cette palette, et désactiver les",
+        "en": "Write this palette, and turn off the",
+    },
+    "No custom theme palette in": {
+        "fr": "Aucune palette de thème personnalisée dans",
+        "en": "No custom theme palette in",
+    },
+    "Dry-run. Add --apply to write the palette of": {
+        "fr": "Simulation. Ajouter --apply pour écrire la palette de",
+        "en": "Dry-run. Add --apply to write the palette of",
+    },
+    "header of": {
+        "fr": "l'en-tête de",
+        "en": "header of",
+    },
+    "header options showing Odoo demo content, with:": {
+        "fr": "options d'en-tête qui affichent un contenu de démonstration d'Odoo, avec :",
+        "en": "header options showing Odoo demo content, with:",
+    },
+    "of the blocks, not the colours themselves: without a": {
+        "fr": "des blocs, pas les couleurs elles-mêmes : sans",
+        "en": "of the blocks, not the colours themselves: without a",
+    },
+    "palette, the default Odoo colours fill them.": {
+        "fr": "palette, les couleurs par défaut d'Odoo les remplissent.",
+        "en": "palette, the default Odoo colours fill them.",
+    },
+    "Appearance": {
+        "fr": "Apparence",
+        "en": "Appearance",
+    },
+    "Changes at each version": {
+        "fr": "Changements à chaque version",
+        "en": "Changes at each version",
+    },
+    "Each version compared with the one before:": {
+        "fr": "Chaque version comparée à la précédente :",
+        "en": "Each version compared with the one before:",
+    },
+    "Version by version": {
+        "fr": "Version par version",
+        "en": "Version by version",
+    },
+    "back online": {
+        "fr": "de retour",
+        "en": "back online",
+    },
+    "first change at": {
+        "fr": "premier changement en",
+        "en": "first change at",
+    },
+    "no change": {
+        "fr": "aucun changement",
+        "en": "no change",
+    },
+    "the first one where a page differs is where to look.": {
+        "fr": "la première où une page diffère est celle où chercher.",
+        "en": "the first one where a page differs is where to look.",
+    },
+    "Application absent": {
+        "fr": "Application absente",
+        "en": "Application absent",
+    },
+    "Application added": {
+        "fr": "Application ajoutée",
+        "en": "Application added",
+    },
+    "Application present in both": {
+        "fr": "Application présente dans les deux",
+        "en": "Application present in both",
+    },
+    "Application removed": {
+        "fr": "Application retirée",
+        "en": "Application removed",
+    },
+    "Back office": {
+        "fr": "Back-office",
+        "en": "Back office",
+    },
+    "Back office skipped": {
+        "fr": "Back-office ignoré",
+        "en": "Back office skipped",
+    },
+    "Error in the new version": {
+        "fr": "Erreur dans la nouvelle version",
+        "en": "Error in the new version",
+    },
+    "No back-office screenshot: the databases have no": {
+        "fr": "Pas de capture du back-office : les bases n'ont pas",
+        "en": "No back-office screenshot: the databases have no",
+    },
+    "The first page of each application, opened": {
+        "fr": "La première page de chaque application, ouverte",
+        "en": "The first page of each application, opened",
+    },
+    "app": {
+        "fr": "application",
+        "en": "app",
+    },
+    "as the test user of the neutralized database.": {
+        "fr": "avec l'utilisateur test de la base neutralisée.",
+        "en": "as the test user of the neutralized database.",
+    },
+    "test user, or --no-backoffice was given.": {
+        "fr": "d'utilisateur test, ou --no-backoffice a été donné.",
+        "en": "test user, or --no-backoffice was given.",
+    },
+    "Colours": {
+        "fr": "Couleurs",
+        "en": "Colours",
+    },
+    "Nearly invisible text": {
+        "fr": "Texte presque invisible",
+        "en": "Nearly invisible text",
+    },
+    "Text": {
+        "fr": "Texte",
+        "en": "Text",
+    },
+    "Text whose colour barely differs from": {
+        "fr": "Texte dont la couleur se distingue à peine de",
+        "en": "Text whose colour barely differs from",
+    },
+    "contrast": {
+        "fr": "contraste",
+        "en": "contrast",
+    },
+    "its background: the theme colours changed under it.": {
+        "fr": "son fond : les couleurs du thème ont changé sous lui.",
+        "en": "its background: the theme colours changed under it.",
+    },
+    "Dry-run. Add --apply to recreate them in": {
+        "fr": "Simulation. Ajouter --apply pour les recréer dans",
+        "en": "Dry-run. Add --apply to recreate them in",
+    },
+    "Its content still exists in the old": {
+        "fr": "Son contenu existe encore dans l'ancienne",
+        "en": "Its content still exists in the old",
+    },
+    "No removed page to restore.": {
+        "fr": "Aucune page supprimée à restaurer.",
+        "en": "No removed page to restore.",
+    },
+    "Restore this page": {
+        "fr": "Restaurer cette page",
+        "en": "Restore this page",
+    },
+    "a page already answers there, untouched": {
+        "fr": "une page y répond déjà, laissée intacte",
+        "en": "a page already answers there, untouched",
+    },
+    "address, to be reviewed in the website editor.": {
+        "fr": "adresse, à revoir dans l'éditeur du site.",
+        "en": "address, to be reviewed in the website editor.",
+    },
+    "no page record in the source, a module route": {
+        "fr": "aucune page enregistrée dans la source, une route de module",
+        "en": "no page record in the source, a module route",
+    },
+    "recreated": {
+        "fr": "recréée",
+        "en": "recreated",
+    },
+    "version: this command recreates it at the same": {
+        "fr": "version : cette commande la recrée à la même",
+        "en": "version: this command recreates it at the same",
+    },
+    "Appearance changed": {
+        "fr": "Apparence changée",
+        "en": "Appearance changed",
+    },
+    "of the image differs, height": {
+        "fr": "de l'image diffère, hauteur",
+        "en": "of the image differs, height",
+    },
+    "Odoo demo content in the page": {
+        "fr": "Contenu de démonstration d'Odoo dans la page",
+        "en": "Odoo demo content in the page",
+    },
+    "A default template replaced a": {
+        "fr": "Un gabarit par défaut a remplacé une",
+        "en": "A default template replaced a",
+    },
+    "customization: replace these values.": {
+        "fr": "personnalisation : remplacer ces valeurs.",
+        "en": "customization: replace these values.",
+    },
+    "To fix on every page": {
+        "fr": "À corriger sur toutes les pages",
+        "en": "To fix on every page",
+    },
+    "Found in the header, the footer or the": {
+        "fr": "Présents dans l'en-tête, le pied de page ou le",
+        "en": "Found in the header, the footer or the",
+    },
+    "menu: fixed once, they disappear from every page.": {
+        "fr": "menu : corrigés une fois, ils disparaissent de chaque page.",
+        "en": "menu: fixed once, they disappear from every page.",
+    },
+    "Link": {
+        "fr": "Lien",
+        "en": "Link",
+    },
+    "Image": {
+        "fr": "Image",
+        "en": "Image",
+    },
+    "Generate the HTML migration report of the website?": {
+        "fr": "Générer le rapport HTML de migration du site ?",
+        "en": "Generate the HTML migration report of the website?",
+    },
+    "A 301 redirect from the old address is proposed below.": {
+        "fr": "Une redirection 301 depuis l'ancienne adresse est proposée plus bas.",
+        "en": "A 301 redirect from the old address is proposed below.",
+    },
+    "A visitor or a search engine that follows an old": {
+        "fr": "Un visiteur ou un moteur de recherche qui suit une ancienne",
+        "en": "A visitor or a search engine that follows an old",
+    },
+    "Add --include-removed to also send the removed pages": {
+        "fr": "Ajouter --include-removed pour envoyer aussi les pages supprimées",
+        "en": "Add --include-removed to also send the removed pages",
+    },
+    "Address changed": {
+        "fr": "Adresse changée",
+        "en": "Address changed",
+    },
+    "After": {
+        "fr": "Après",
+        "en": "After",
+    },
+    "After migration": {
+        "fr": "Après la migration",
+        "en": "After migration",
+    },
+    "Archived copies are inactive, their": {
+        "fr": "Les copies archivées sont inactives, leur",
+        "en": "Archived copies are inactive, their",
+    },
+    "Before": {
+        "fr": "Avant",
+        "en": "Before",
+    },
+    "Before migration": {
+        "fr": "Avant la migration",
+        "en": "Before migration",
+    },
+    "Broken before the migration, it answers now.": {
+        "fr": "Cassée avant la migration, elle répond maintenant.",
+        "en": "Broken before the migration, it answers now.",
+    },
+    "Broken images": {
+        "fr": "Images cassées",
+        "en": "Broken images",
+    },
+    "Broken links": {
+        "fr": "Liens cassés",
+        "en": "Broken links",
+    },
+    "Cannot read the modules of": {
+        "fr": "Impossible de lire les modules de",
+        "en": "Cannot read the modules of",
+    },
+    "Cannot read the Odoo version of": {
+        "fr": "Impossible de lire la version d'Odoo de",
+        "en": "Cannot read the Odoo version of",
+    },
+    "Change": {
+        "fr": "Changement",
+        "en": "Change",
+    },
+    "Copies created": {
+        "fr": "Copies créées",
+        "en": "Copies created",
+    },
+    "Copies of module views edited for this": {
+        "fr": "Copies de vues de module modifiées pour ce",
+        "en": "Copies of module views edited for this",
+    },
+    "Copies removed": {
+        "fr": "Copies supprimées",
+        "en": "Copies removed",
+    },
+    "Copies rewritten": {
+        "fr": "Copies réécrites",
+        "en": "Copies rewritten",
+    },
+    "Create the moved pages redirects with:": {
+        "fr": "Créer les redirections des pages déplacées avec :",
+        "en": "Create the moved pages redirects with:",
+    },
+    "Customizations put aside by the migration": {
+        "fr": "Personnalisations mises de côté par la migration",
+        "en": "Customizations put aside by the migration",
+    },
+    "Desktop": {
+        "fr": "Bureau",
+        "en": "Desktop",
+    },
+    "Forms": {
+        "fr": "Formulaires",
+        "en": "Forms",
+    },
+    "HTTP error": {
+        "fr": "Erreur HTTP",
+        "en": "HTTP error",
+    },
+    "Installed before, absent after, and not": {
+        "fr": "Installés avant, absents après, et ni",
+        "en": "Installed before, absent after, and not",
+    },
+    "Menu": {
+        "fr": "Menu",
+        "en": "Menu",
+    },
+    "Menu added": {
+        "fr": "Menu ajouté",
+        "en": "Menu added",
+    },
+    "Menu changes": {
+        "fr": "Changements de menu",
+        "en": "Menu changes",
+    },
+    "Menu removed": {
+        "fr": "Menu retiré",
+        "en": "Menu removed",
+    },
+    "Menus": {
+        "fr": "Menus",
+        "en": "Menus",
+    },
+    "Migration details": {
+        "fr": "Détails de la migration",
+        "en": "Migration details",
+    },
+    "Migration report written:": {
+        "fr": "Rapport de migration écrit :",
+        "en": "Migration report written:",
+    },
+    "Mobile": {
+        "fr": "Mobile",
+        "en": "Mobile",
+    },
+    "Modules replaced": {
+        "fr": "Modules remplacés",
+        "en": "Modules replaced",
+    },
+    "Modules without successor": {
+        "fr": "Modules sans successeur",
+        "en": "Modules without successor",
+    },
+    "New broken images": {
+        "fr": "Nouvelles images cassées",
+        "en": "New broken images",
+    },
+    "New broken links": {
+        "fr": "Nouveaux liens cassés",
+        "en": "New broken links",
+    },
+    "New in this version: check its content and its place in the menu.": {
+        "fr": "Nouvelle dans cette version : vérifier son contenu et sa place dans le menu.",
+        "en": "New in this version: check its content and its place in the menu.",
+    },
+    "New modules": {
+        "fr": "Nouveaux modules",
+        "en": "New modules",
+    },
+    "No Odoo executable in": {
+        "fr": "Aucun exécutable Odoo dans",
+        "en": "No Odoo executable in",
+    },
+    "No difference detected in text, SEO, forms or links.": {
+        "fr": "Aucune différence de texte, de référencement, de formulaire ni de lien.",
+        "en": "No difference detected in text, SEO, forms or links.",
+    },
+    "No redirect to create.": {
+        "fr": "Aucune redirection à créer.",
+        "en": "No redirect to create.",
+    },
+    "No redirect to propose.": {
+        "fr": "Aucune redirection à proposer.",
+        "en": "No redirect to propose.",
+    },
+    "No screenshot": {
+        "fr": "Pas de capture",
+        "en": "No screenshot",
+    },
+    "No virtual environment for Odoo": {
+        "fr": "Aucun environnement virtuel pour Odoo",
+        "en": "No virtual environment for Odoo",
+    },
+    "Page absent from this version": {
+        "fr": "Page absente de cette version",
+        "en": "Page absent from this version",
+    },
+    "Page added": {
+        "fr": "Page ajoutée",
+        "en": "Page added",
+    },
+    "Page in error": {
+        "fr": "Page en erreur",
+        "en": "Page in error",
+    },
+    "Page modified": {
+        "fr": "Page modifiée",
+        "en": "Page modified",
+    },
+    "Page moved": {
+        "fr": "Page déplacée",
+        "en": "Page moved",
+    },
+    "Page removed": {
+        "fr": "Page supprimée",
+        "en": "Page removed",
+    },
+    "Page unchanged": {
+        "fr": "Page inchangée",
+        "en": "Page unchanged",
+    },
+    "Pages": {
+        "fr": "Pages",
+        "en": "Pages",
+    },
+    "Pages compared": {
+        "fr": "Pages comparées",
+        "en": "Pages compared",
+    },
+    "Recreate it, or redirect its address.": {
+        "fr": "La recréer, ou rediriger son adresse.",
+        "en": "Recreate it, or redirect its address.",
+    },
+    "Redirects": {
+        "fr": "Redirections",
+        "en": "Redirects",
+    },
+    "Regenerate this report with:": {
+        "fr": "Régénérer ce rapport avec :",
+        "en": "Regenerate this report with:",
+    },
+    "Reviewed": {
+        "fr": "Revue",
+        "en": "Reviewed",
+    },
+    "SEO and headings": {
+        "fr": "Référencement et titres",
+        "en": "SEO and headings",
+    },
+    "Same content at a new address": {
+        "fr": "Même contenu à une nouvelle adresse",
+        "en": "Same content at a new address",
+    },
+    "Screenshots cover the whole page, header": {
+        "fr": "Les captures couvrent la page entière, en-tête",
+        "en": "Screenshots cover the whole page, header",
+    },
+    "Starting Odoo": {
+        "fr": "Démarrage d'Odoo",
+        "en": "Starting Odoo",
+    },
+    "Text changes": {
+        "fr": "Changements de texte",
+        "en": "Text changes",
+    },
+    "Text similarity": {
+        "fr": "Ressemblance du texte",
+        "en": "Text similarity",
+    },
+    "The new version answers with a server error: to fix first.": {
+        "fr": "La nouvelle version répond par une erreur serveur : à corriger en premier.",
+        "en": "The new version answers with a server error: to fix first.",
+    },
+    "The old address redirects to the new one.": {
+        "fr": "L'ancienne adresse redirige vers la nouvelle.",
+        "en": "The old address redirects to the new one.",
+    },
+    "The page no longer exists in the new version": {
+        "fr": "La page n'existe plus dans la nouvelle version",
+        "en": "The page no longer exists in the new version",
+    },
+    "The website menus did not change.": {
+        "fr": "Les menus du site n'ont pas changé.",
+        "en": "The website menus did not change.",
+    },
+    "Ticking « Reviewed » is remembered by this browser only.": {
+        "fr": "La case « Revue » est mémorisée par ce navigateur seulement.",
+        "en": "Ticking « Reviewed » is remembered by this browser only.",
+    },
+    "To review": {
+        "fr": "À revoir",
+        "en": "To review",
+    },
+    "Website customizations at each version": {
+        "fr": "Personnalisations du site à chaque version",
+        "en": "Website customizations at each version",
+    },
+    "Website migration report": {
+        "fr": "Rapport de migration du site web",
+        "en": "Website migration report",
+    },
+    "Why": {
+        "fr": "Pourquoi",
+        "en": "Why",
+    },
+    "address lands on a 404. A 301 redirect sends them to": {
+        "fr": "adresse tombe sur une erreur 404. Une redirection 301 l'envoie vers",
+        "en": "address lands on a 404. A 301 redirect sends them to",
+    },
+    "and footer included. Click one to open it full size.": {
+        "fr": "et pied de page compris. Cliquer sur une capture l'ouvre en taille réelle.",
+        "en": "and footer included. Click one to open it full size.",
+    },
+    "archived": {
+        "fr": "archivée",
+        "en": "archived",
+    },
+    "content kept; detached pages stay online.": {
+        "fr": "contenu conservé ; les pages détachées restent en ligne.",
+        "en": "content kept; detached pages stay online.",
+    },
+    "cut at": {
+        "fr": "coupée à",
+        "en": "cut at",
+    },
+    "generated on": {
+        "fr": "généré le",
+        "en": "generated on",
+    },
+    "more line(s)": {
+        "fr": "ligne(s) de plus",
+        "en": "more line(s)",
+    },
+    "moved page": {
+        "fr": "page déplacée",
+        "en": "moved page",
+    },
+    "online": {
+        "fr": "en ligne",
+        "en": "online",
+    },
+    "page(s)": {
+        "fr": "page(s)",
+        "en": "page(s)",
+    },
+    "page(s) to capture": {
+        "fr": "page(s) à capturer",
+        "en": "page(s) to capture",
+    },
+    "redirect(s) created in": {
+        "fr": "redirection(s) créée(s) dans",
+        "en": "redirect(s) created in",
+    },
+    "removed page: target to confirm": {
+        "fr": "page supprimée : destination à confirmer",
+        "en": "removed page: target to confirm",
+    },
+    "renamed or merged by OpenUpgrade: their features are gone.": {
+        "fr": "renommés ni fusionnés par OpenUpgrade : leurs fonctions ont disparu.",
+        "en": "renamed or merged by OpenUpgrade: their features are gone.",
+    },
+    "rewrote.": {
+        "fr": "réécrites.",
+        "en": "rewrote.",
+    },
+    "the new page and keeps the search ranking.": {
+        "fr": "la nouvelle page et garde le référencement.",
+        "en": "the new page and keeps the search ranking.",
+    },
+    "to review": {
+        "fr": "à revoir",
+        "en": "to review",
+    },
+    "to the home page.": {
+        "fr": "vers l'accueil.",
+        "en": "to the home page.",
+    },
+    "website: the ones each version removed, created or": {
+        "fr": "site : celles que chaque version a supprimées, créées ou",
+        "en": "website: the ones each version removed, created or",
+    },
     "No website COW view to neutralize.": {
         "fr": "Aucune vue COW de site à neutraliser.",
         "en": "No website COW view to neutralize.",
@@ -16462,6 +17156,14 @@ TRANSLATIONS = {
         "fr": "vue(s) COW sont apparues",
         "en": "COW view(s) appeared",
     },
+    "COW view(s) recreated under a new id": {
+        "fr": "vue(s) COW recréées sous un nouvel id",
+        "en": "COW view(s) recreated under a new id",
+    },
+    "duplicate removed, the key remains": {
+        "fr": "doublon retiré, la clé demeure",
+        "en": "duplicate removed, the key remains",
+    },
     "arch rewritten": {
         "fr": "arch réécrite",
         "en": "arch rewritten",
@@ -16501,6 +17203,22 @@ TRANSLATIONS = {
     "Open file": {
         "fr": "Ouverture du fichier",
         "en": "Open file",
+    },
+    "No portal module installed: /my is not tested.": {
+        "fr": "Aucun module de portail installé : /my n'est pas testé.",
+        "en": "No portal module installed: /my is not tested.",
+    },
+    "No backup file chosen, the migration stops.": {
+        "fr": "Aucun fichier de sauvegarde choisi, la migration s'arrête.",
+        "en": "No backup file chosen, the migration stops.",
+    },
+    "This backup file does not exist:": {
+        "fr": "Ce fichier de sauvegarde n'existe pas :",
+        "en": "This backup file does not exist:",
+    },
+    "This backup file is not a zip archive:": {
+        "fr": "Ce fichier de sauvegarde n'est pas une archive zip :",
+        "en": "This backup file is not a zip archive:",
     },
     "Detected Odoo CE version": {
         "fr": "Version Odoo CE détectée",
@@ -16578,25 +17296,58 @@ TRANSLATIONS = {
         "fr": "Avec quel nom de base voulez-vous travailler ?",
         "en": "Which database name do you want to work with?",
     },
-    "Ignore the database neutralization": {
-        "fr": "Ignorer la neutralisation de la base",
-        "en": "Ignore the database neutralization",
+    # Archivage des sorties d'une copie de base (db_archive_outbound.py)
+    "Outgoing mail servers": {
+        "fr": "Serveurs de courriel sortant",
+        "en": "Outgoing mail servers",
+    },
+    "Incoming mail servers": {
+        "fr": "Serveurs de courriel entrant",
+        "en": "Incoming mail servers",
+    },
+    "Scheduled backups": {
+        "fr": "Sauvegardes planifiées",
+        "en": "Scheduled backups",
+    },
+    "Payment providers": {
+        "fr": "Fournisseurs de paiement",
+        "en": "Payment providers",
+    },
+    "nothing active": {
+        "fr": "rien d'actif",
+        "en": "nothing active",
+    },
+    "to archive": {
+        "fr": "à archiver",
+        "en": "to archive",
+    },
+    "No mail server, backup or payment provider.": {
+        "fr": "Aucun serveur de courriel, sauvegarde ni fournisseur de paiement.",
+        "en": "No mail server, backup or payment provider.",
+    },
+    "archived item(s)": {
+        "fr": "archivé(s)",
+        "en": "archived",
+    },
+    "Archived in": {
+        "fr": "Archivé dans",
+        "en": "Archived in",
+    },
+    "Dry-run. Add --apply to archive them in": {
+        "fr": "Simulation. Ajouter --apply pour les archiver dans",
+        "en": "Dry-run. Add --apply to archive them in",
+    },
+    "Without neutralization, archive the mail servers, backups and": {
+        "fr": "Sans neutralisation, archiver les serveurs de courriel, les sauvegardes et",
+        "en": "Without neutralization, archive the mail servers, backups and",
+    },
+    "payment providers of the copy?": {
+        "fr": "les fournisseurs de paiement de la copie ?",
+        "en": "payment providers of the copy?",
     },
     "Working with database": {
         "fr": "Travail sur la base",
         "en": "Working with database",
-    },
-    "will copy": {
-        "fr": "va copier",
-        "en": "will copy",
-    },
-    "a file already exists, do you want to": {
-        "fr": "un fichier existe déjà, voulez-vous",
-        "en": "a file already exists, do you want to",
-    },
-    "continue?": {
-        "fr": "continuer ?",
-        "en": "continue?",
     },
     "Restore the database": {
         "fr": "Restauration de la base",
@@ -16758,6 +17509,14 @@ TRANSLATIONS = {
         "fr": "Mise à jour des modules déjà faite pour Odoo",
         "en": "Module upgrade already done for Odoo",
     },
+    "The update of all modules failed on": {
+        "fr": "La mise à jour de tous les modules a échoué sur",
+        "en": "The update of all modules failed on",
+    },
+    "the migration goes on with modules not updated.": {
+        "fr": "la migration se poursuit avec des modules non mis à jour.",
+        "en": "the migration goes on with modules not updated.",
+    },
     "Database upgrade done for Odoo": {
         "fr": "Migration de la base terminée pour Odoo",
         "en": "Database upgrade done for Odoo",
@@ -16797,6 +17556,22 @@ TRANSLATIONS = {
     "Add an extra custom one": {
         "fr": "Ajouter un module personnalisé",
         "en": "Add an extra custom one",
+    },
+    "kept, uninstalling it would remove": {
+        "fr": "gardé, sa désinstallation emporterait",
+        "en": "kept, uninstalling it would remove",
+    },
+    "kept, its dependents could not be read.": {
+        "fr": "gardé, ses dépendants n'ont pas pu être lus.",
+        "en": "kept, its dependents could not be read.",
+    },
+    "still present in Odoo": {
+        "fr": "encore présents en Odoo",
+        "en": "still present in Odoo",
+    },
+    "OpenUpgrade makes it uninstallable without deleting data.": {
+        "fr": "OpenUpgrade le rend non installable sans rien supprimer.",
+        "en": "OpenUpgrade makes it uninstallable without deleting data.",
     },
     "List the missing modules to delete,": {
         "fr": "Énumérer les modules manquants à supprimer,",
@@ -17286,6 +18061,10 @@ TRANSLATIONS = {
         "fr": "Le serveur n'a jamais répondu sur",
         "en": "The server never answered on",
     },
+    "The cached sitemap could not be cleared:": {
+        "fr": "Le sitemap en cache n'a pas pu être effacé :",
+        "en": "The cached sitemap could not be cleared:",
+    },
     "Could not read": {
         "fr": "Impossible de lire",
         "en": "Could not read",
@@ -17522,6 +18301,78 @@ TRANSLATIONS = {
         "fr": "Entrée = 1",
         "en": "Enter = 1",
     },
+    "This backup comes from PostgreSQL": {
+        "fr": "Cette sauvegarde vient de PostgreSQL",
+        "en": "This backup comes from PostgreSQL",
+    },
+    "it does not restore into PostgreSQL 16;": {
+        "fr": "elle ne se restaure pas dans PostgreSQL 16 ;",
+        "en": "it does not restore into PostgreSQL 16;",
+    },
+    "the migration stays on the system server.": {
+        "fr": "la migration reste sur le serveur du système.",
+        "en": "the migration stays on the system server.",
+    },
+    "PostgreSQL 16 server binaries not found.": {
+        "fr": "Binaires du serveur PostgreSQL 16 introuvables.",
+        "en": "PostgreSQL 16 server binaries not found.",
+    },
+    "Install them with": {
+        "fr": "Les installer par",
+        "en": "Install them with",
+    },
+    "The migration PostgreSQL cluster does not start.": {
+        "fr": "Le cluster PostgreSQL de la migration ne démarre pas.",
+        "en": "The migration PostgreSQL cluster does not start.",
+    },
+    "Migration on the PostgreSQL 16 cluster": {
+        "fr": "Migration sur le cluster PostgreSQL 16",
+        "en": "Migration on the PostgreSQL 16 cluster",
+    },
+    "No PostgreSQL version in this backup.": {
+        "fr": "Aucune version de PostgreSQL dans cette sauvegarde.",
+        "en": "No PostgreSQL version in this backup.",
+    },
+    "PostgreSQL of the migration": {
+        "fr": "PostgreSQL de la migration",
+        "en": "PostgreSQL of the migration",
+    },
+    "The system server": {
+        "fr": "Le serveur du système",
+        "en": "The system server",
+    },
+    "PostgreSQL 16 cluster of the migration": {
+        "fr": "Cluster PostgreSQL 16 de la migration",
+        "en": "PostgreSQL 16 cluster of the migration",
+    },
+    "The system server already holds": {
+        "fr": "Le serveur du système porte déjà",
+        "en": "The system server already holds",
+    },
+    "both servers share the filestore by database name,": {
+        "fr": "les deux serveurs partagent le filestore par nom de base,",
+        "en": "both servers share the filestore by database name,",
+    },
+    "and restoring here would delete its files.": {
+        "fr": "et restaurer ici effacerait ses fichiers.",
+        "en": "and restoring here would delete its files.",
+    },
+    "Choose another name.": {
+        "fr": "Choisissez un autre nom.",
+        "en": "Choose another name.",
+    },
+    "Could not forget the removed modules:": {
+        "fr": "Impossible d'oublier les modules retirés :",
+        "en": "Could not forget the removed modules:",
+    },
+    "Forgotten, so nothing installs them again:": {
+        "fr": "Oubliés, pour que rien ne les réinstalle :",
+        "en": "Forgotten, so nothing installs them again:",
+    },
+    "Enter = 3": {
+        "fr": "Entrée = 3",
+        "en": "Enter = 3",
+    },
     "Enter = all, n = none": {
         "fr": "Entrée = tous, n = aucun",
         "en": "Enter = all, n = none",
@@ -17713,6 +18564,14 @@ TRANSLATIONS = {
     "addons path this takes minutes, not seconds.": {
         "fr": "addons path cela prend des minutes, pas des secondes.",
         "en": "addons path this takes minutes, not seconds.",
+    },
+    "purged by batch": {
+        "fr": "purgés par paquets",
+        "en": "purged by batch",
+    },
+    "removed without reloading the registry": {
+        "fr": "retirés sans recharger le registre",
+        "en": "removed without reloading the registry",
     },
     "Took": {
         "fr": "Durée :",
@@ -19162,6 +20021,14 @@ TRANSLATIONS = {
         "fr": "Les données sont là ; une règle globale les masque entièrement.",
         "en": "The data is there; a global rule hides all of it.",
     },
+    "No witness has the read access right on the model:": {
+        "fr": "Aucun témoin n'a le droit de lecture sur le modèle :",
+        "en": "No witness has the read access right on the model:",
+    },
+    "its access groups hide it, not a rule.": {
+        "fr": "ses groupes d'accès le masquent, pas une règle.",
+        "en": "its access groups hide it, not a rule.",
+    },
     "checked against": {
         "fr": "éprouvés avec",
         "en": "checked against",
@@ -19381,6 +20248,38 @@ TRANSLATIONS = {
     "pure duplicate(s) to delete": {
         "fr": "doublon(s) pur(s) à supprimer",
         "en": "pure duplicate(s) to delete",
+    },
+    "Tidy now?": {
+        "fr": "Ranger maintenant ?",
+        "en": "Tidy now?",
+    },
+    "were already nested inside the backup itself": {
+        "fr": "étaient déjà imbriqués dans la sauvegarde elle-même",
+        "en": "were already nested inside the backup itself",
+    },
+    "tidy the nested filestore from TODO › Execute › Analyse": {
+        "fr": "ranger le filestore imbriqué depuis TODO › Exécution › Analyse",
+        "en": "tidy the nested filestore from TODO › Execute › Analyse",
+    },
+    "Tidying failed, the restore goes on:": {
+        "fr": "Le rangement a échoué, la restauration continue :",
+        "en": "Tidying failed, the restore goes on:",
+    },
+    "The current branch tracks no remote; push it first.": {
+        "fr": "La branche courante ne suit aucun distant ; poussez-la d'abord.",
+        "en": "The current branch tracks no remote; push it first.",
+    },
+    "Remote name": {
+        "fr": "Nom du distant",
+        "en": "Remote name",
+    },
+    "Remote/branch name": {
+        "fr": "Distant/nom de branche",
+        "en": "Remote/branch name",
+    },
+    "No remote given for": {
+        "fr": "Aucun distant donné pour",
+        "en": "No remote given for",
     },
     "🧹 Purge attachments whose field no longer exists": {
         "fr": "🧹 Purger les pièces jointes dont le champ n'existe plus",
@@ -19650,6 +20549,26 @@ TRANSLATIONS = {
         "fr": "au moment du palier lui-même, en montrant ce que chacune contient.",
         "en": "at the version bump itself, showing what each one holds.",
     },
+    "OpenUpgrade is not declared for": {
+        "fr": "OpenUpgrade n'est pas déclaré pour",
+        "en": "OpenUpgrade is not declared for",
+    },
+    "the migration will stop before that step.": {
+        "fr": "la migration s'arrêtera avant cette étape.",
+        "en": "the migration will stop before that step.",
+    },
+    "OpenUpgrade is missing for Odoo": {
+        "fr": "OpenUpgrade est absent pour Odoo",
+        "en": "OpenUpgrade is missing for Odoo",
+    },
+    "Declare its branch in": {
+        "fr": "Déclarez sa branche dans",
+        "en": "Declare its branch in",
+    },
+    "once OCA publishes it, sync, then rerun": {
+        "fr": "dès qu'OCA la publie, synchronisez, puis relancez",
+        "en": "once OCA publishes it, sync, then rerun",
+    },
     "Press to continue": {
         "fr": "Appuyez pour continuer",
         "en": "Press to continue",
@@ -19658,9 +20577,211 @@ TRANSLATIONS = {
         "fr": "(b = revenir à une étape précédente)",
         "en": "(b = go back to a previous step)",
     },
-    "Neutralize database, press to continue": {
-        "fr": "Neutraliser la base, appuyez pour continuer",
-        "en": "Neutralize database, press to continue",
+    "Enter = c": {
+        "fr": "Entrée = c",
+        "en": "Enter = c",
+    },
+    # Checkouts de travail (script/git/worktree_checkout.py)
+    "Odoo itself was not synced:": {
+        "fr": "Odoo lui-même n'a pas été synchronisé :",
+        "en": "Odoo itself was not synced:",
+    },
+    "Sync failed, trying once more": {
+        "fr": "La synchronisation a échoué, nouvel essai",
+        "en": "Sync failed, trying once more",
+    },
+    'A migration is running in': {
+        "fr": 'Une migration tourne dans',
+        "en": 'A migration is running in',
+    },
+    'Another migration can run in a working checkout.': {
+        "fr": 'Une autre migration peut tourner dans un checkout de travail.',
+        "en": 'Another migration can run in a working checkout.',
+    },
+    'Beside the checkout, <checkout>_<name>': {
+        "fr": 'À côté du checkout, <checkout>_<nom>',
+        "en": 'Beside the checkout, <checkout>_<name>',
+    },
+    'Borrowed from the dedicated mirror': {
+        "fr": 'Empruntés au miroir dédié',
+        "en": 'Borrowed from the dedicated mirror',
+    },
+    'Borrowed from the main checkout': {
+        "fr": 'Empruntés au checkout principal',
+        "en": 'Borrowed from the main checkout',
+    },
+    'Choice (Enter = create)': {
+        "fr": 'Choix (Entrée = créer)',
+        "en": 'Choice (Enter = create)',
+    },
+    'Common folder of the working checkouts': {
+        "fr": 'Dossier commun des checkouts de travail',
+        "en": 'Common folder of the working checkouts',
+    },
+    'Create a working checkout': {
+        "fr": 'Créer un checkout de travail',
+        "en": 'Create a working checkout',
+    },
+    'Create or update it?': {
+        "fr": 'Le créer ou le mettre à jour ?',
+        "en": 'Create or update it?',
+    },
+    'Dedicated mirror': {
+        "fr": 'Miroir dédié',
+        "en": 'Dedicated mirror',
+    },
+    'Git objects of the working checkouts': {
+        "fr": 'Objets git des checkouts de travail',
+        "en": 'Git objects of the working checkouts',
+    },
+    'Invalid working checkout name': {
+        "fr": 'Nom de checkout de travail invalide',
+        "en": 'Invalid working checkout name',
+    },
+    'It holds every repository once, about 10 GB, and only fetches.': {
+        "fr": 'Il garde chaque dépôt une fois, environ 10 Go, et ne fait que des fetch.',
+        "en": 'It holds every repository once, about 10 GB, and only fetches.',
+    },
+    'Its databases stay.': {
+        "fr": 'Ses bases restent.',
+        "en": 'Its databases stay.',
+    },
+    'Location of the working checkouts': {
+        "fr": 'Emplacement des checkouts de travail',
+        "en": 'Location of the working checkouts',
+    },
+    'Migration in the working checkout': {
+        "fr": 'Migration dans le checkout de travail',
+        "en": 'Migration in the working checkout',
+    },
+    'Name of the working checkout': {
+        "fr": 'Nom du checkout de travail',
+        "en": 'Name of the working checkout',
+    },
+    'Name of the working checkout (Enter to cancel): ': {
+        "fr": 'Nom du checkout de travail (Entrée pour annuler) : ',
+        "en": 'Name of the working checkout (Enter to cancel): ',
+    },
+    'None yet.': {
+        "fr": "Aucun pour l'instant.",
+        "en": 'None yet.',
+    },
+    'Not a working checkout:': {
+        "fr": 'Pas un checkout de travail :',
+        "en": 'Not a working checkout:',
+    },
+    'Number (Enter to cancel): ': {
+        "fr": 'Numéro (Entrée pour annuler) : ',
+        "en": 'Number (Enter to cancel): ',
+    },
+    'Odoo venvs: Enter = link those of the main checkout, c = create its own': {
+        "fr": "Venvs d'Odoo : Entrée = lier ceux du checkout principal, c = créer les siens",
+        "en": 'Odoo venvs: Enter = link those of the main checkout, c = create its own',
+    },
+    'Odoo version to add, e.g. 18: ': {
+        "fr": "Version d'Odoo à ajouter, ex. 18 : ",
+        "en": 'Odoo version to add, e.g. 18: ',
+    },
+    'Other': {
+        "fr": 'Autre',
+        "en": 'Other',
+    },
+    'Remove the working checkout': {
+        "fr": 'Retirer le checkout de travail',
+        "en": 'Remove the working checkout',
+    },
+    'Resume in': {
+        "fr": 'Reprendre dans',
+        "en": 'Resume in',
+    },
+    'The dedicated mirror does not exist yet:': {
+        "fr": "Le miroir dédié n'existe pas encore :",
+        "en": 'The dedicated mirror does not exist yet:',
+    },
+    'The main checkout has no venv for Odoo': {
+        "fr": "Le checkout principal n'a pas de venv pour Odoo",
+        "en": 'The main checkout has no venv for Odoo',
+    },
+    'This is a working checkout: remove it from Working checkouts.': {
+        "fr": "C'est un checkout de travail : retirez-le par Checkouts de travail.",
+        "en": 'This is a working checkout: remove it from Working checkouts.',
+    },
+    'This path already exists:': {
+        "fr": 'Ce chemin existe déjà :',
+        "en": 'This path already exists:',
+    },
+    'Under a common folder': {
+        "fr": 'Sous un dossier commun',
+        "en": 'Under a common folder',
+    },
+    'Unknown Odoo version:': {
+        "fr": "Version d'Odoo inconnue :",
+        "en": 'Unknown Odoo version:',
+    },
+    'Working checkout created:': {
+        "fr": 'Checkout de travail créé :',
+        "en": 'Working checkout created:',
+    },
+    'Working checkout removed:': {
+        "fr": 'Checkout de travail retiré :',
+        "en": 'Working checkout removed:',
+    },
+    'Working checkouts': {
+        "fr": 'Checkouts de travail',
+        "en": 'Working checkouts',
+    },
+    'blank = keep': {
+        "fr": 'vide = garder',
+        "en": 'blank = keep',
+    },
+    'lowercase letters, digits, - and _ only': {
+        "fr": 'minuscules, chiffres, - et _ seulement',
+        "en": 'lowercase letters, digits, - and _ only',
+    },
+    '➕ Create a working checkout': {
+        "fr": '➕ Créer un checkout de travail',
+        "en": '➕ Create a working checkout',
+    },
+    '📦 Add an Odoo version to a working checkout': {
+        "fr": "📦 Ajouter une version d'Odoo à un checkout de travail",
+        "en": '📦 Add an Odoo version to a working checkout',
+    },
+    '🗑  Remove a working checkout': {
+        "fr": '🗑  Retirer un checkout de travail',
+        "en": '🗑  Remove a working checkout',
+    },
+    '🧳 List the working checkouts (one per migration)': {
+        "fr": '🧳 Lister les checkouts de travail (un par migration)',
+        "en": '🧳 List the working checkouts (one per migration)',
+    },
+    '🪞 Create or update the dedicated mirror': {
+        "fr": '🪞 Créer ou mettre à jour le miroir dédié',
+        "en": '🪞 Create or update the dedicated mirror',
+    },
+    # Verrou de migration du checkout
+    "These databases already exist and the migration will drop and recreate them": {
+        "fr": "Ces bases existent déjà et la migration va les supprimer puis les recréer",
+        "en": "These databases already exist and the migration will drop and recreate them",
+    },
+    "Enter = overwrite them, or type another database name": {
+        "fr": "Entrée = les écraser, ou tapez un autre nom de base",
+        "en": "Enter = overwrite them, or type another database name",
+    },
+    "Another migration is already running in this checkout": {
+        "fr": "Une autre migration est déjà en cours dans ce checkout",
+        "en": "Another migration is already running in this checkout",
+    },
+    "process and start": {
+        "fr": "processus et début",
+        "en": "process and start",
+    },
+    "One checkout runs one migration at a time: use another checkout to migrate in parallel.": {
+        "fr": "Un checkout fait une migration à la fois : utilisez un autre checkout pour migrer en parallèle.",
+        "en": "One checkout runs one migration at a time: use another checkout to migrate in parallel.",
+    },
+    "Neutralize the database? Enter = yes, n = no": {
+        "fr": "Neutraliser la base ? Entrée = oui, n = non",
+        "en": "Neutralize the database? Enter = yes, n = no",
     },
     "Replay from which step? (empty to cancel)": {
         "fr": "Rejouer à partir de quelle étape ? (vide pour annuler)",
@@ -33100,6 +34221,2820 @@ TRANSLATIONS = {
         "fr": "La mémoire ajoutée pendant que la VM tourne reste hors ligne ici (auto_online_blocks = offline) : ajouter memhp_default_state=online_movable à la ligne de commande du noyau.",
         "en": "Memory added while the VM runs stays offline here (auto_online_blocks = offline): add memhp_default_state=online_movable to the kernel command line.",
     },
+    # Installation de plusieurs versions d'Odoo à la fois.
+    "Choose one or more versions:": {
+        "fr": "Choisir une ou plusieurs versions :",
+        "en": "Choose one or more versions:",
+    },
+    "Several numbers separated by spaces install those versions one after the other, in the order typed.": {
+        "fr": "Plusieurs numéros séparés par des espaces installent ces versions l'une après l'autre, dans l'ordre saisi.",
+        "en": "Several numbers separated by spaces install those versions one after the other, in the order typed.",
+    },
+    "Letters and 0 are single choices, to type alone:": {
+        "fr": "Les lettres et 0 sont des choix uniques, à saisir seuls :",
+        "en": "Letters and 0 are single choices, to type alone:",
+    },
+    "Unknown version number:": {
+        "fr": "Numéro de version inconnu :",
+        "en": "Unknown version number:",
+    },
+    "Version number given twice:": {
+        "fr": "Numéro de version donné deux fois :",
+        "en": "Version number given twice:",
+    },
+    "Installation summary:": {
+        "fr": "Bilan de l'installation :",
+        "en": "Installation summary:",
+    },
+    "Switching back to:": {
+        "fr": "Retour à la version :",
+        "en": "Switching back to:",
+    },
+    # Mise à niveau du serveur PostgreSQL (Base de données).
+    "PostgreSQL server": {
+        "fr": "Serveur PostgreSQL",
+        "en": "PostgreSQL server",
+    },
+    "Upgrade the PostgreSQL server": {
+        "fr": "Mettre à niveau le serveur PostgreSQL",
+        "en": "Upgrade the PostgreSQL server",
+    },
+    "Upgrading the PostgreSQL server needs postgresql-common (pg_lsclusters, pg_upgradecluster): Debian and Ubuntu only.": {
+        "fr": "La mise à niveau du serveur PostgreSQL exige postgresql-common (pg_lsclusters, pg_upgradecluster) : Debian et Ubuntu seulement.",
+        "en": "Upgrading the PostgreSQL server needs postgresql-common (pg_lsclusters, pg_upgradecluster): Debian and Ubuntu only.",
+    },
+    "Elsewhere, by hand:": {
+        "fr": "Ailleurs, à la main :",
+        "en": "Elsewhere, by hand:",
+    },
+    "back up each database: pg_dump -Fc -f BASE.dump BASE": {
+        "fr": "sauvegarder chaque base : pg_dump -Fc -f BASE.dump BASE",
+        "en": "back up each database: pg_dump -Fc -f BASE.dump BASE",
+    },
+    "install the new PostgreSQL version and start it": {
+        "fr": "installer la nouvelle version de PostgreSQL et la démarrer",
+        "en": "install the new PostgreSQL version and start it",
+    },
+    "restore each one: pg_restore -C -d postgres BASE.dump": {
+        "fr": "restaurer chacune : pg_restore -C -d postgres BASE.dump",
+        "en": "restore each one: pg_restore -C -d postgres BASE.dump",
+    },
+    "or follow pg_upgrade in your distribution guide.": {
+        "fr": "ou suivre pg_upgrade dans le guide de votre distribution.",
+        "en": "or follow pg_upgrade in your distribution guide.",
+    },
+    "the newest available, no minimum set by Odoo": {
+        "fr": "la plus récente disponible, Odoo n'impose aucun minimum",
+        "en": "the newest available, no minimum set by Odoo",
+    },
+    "Upgrade now? (y/N): ": {
+        "fr": "Mettre à niveau maintenant ? (o/N) : ",
+        "en": "Upgrade now? (y/N): ",
+    },
+    "PostgreSQL upgrade plan": {
+        "fr": "Plan de mise à niveau de PostgreSQL",
+        "en": "PostgreSQL upgrade plan",
+    },
+    "Backups, pg_dump -Fc, one file per database, in:": {
+        "fr": "Sauvegardes, pg_dump -Fc, un fichier par base, dans :",
+        "en": "Backups, pg_dump -Fc, one file per database, in:",
+    },
+    "Once everything works, drop the old cluster with:": {
+        "fr": "Quand tout fonctionne, retirez l'ancien cluster avec :",
+        "en": "Once everything works, drop the old cluster with:",
+    },
+    "pg_lsclusters failed: cannot read the clusters.": {
+        "fr": "pg_lsclusters a échoué : impossible de lire les clusters.",
+        "en": "pg_lsclusters failed: cannot read the clusters.",
+    },
+    "The new cluster does not list the same databases.": {
+        "fr": "Le nouveau cluster ne liste pas les mêmes bases.",
+        "en": "The new cluster does not list the same databases.",
+    },
+    "No PostgreSQL version to upgrade to.": {
+        "fr": "Aucune version de PostgreSQL vers laquelle mettre à niveau.",
+        "en": "No PostgreSQL version to upgrade to.",
+    },
+    "the minimum Odoo {odoo} requires": {
+        "fr": "le minimum qu'exige Odoo {odoo}",
+        "en": "the minimum Odoo {odoo} requires",
+    },
+    "Backups:": {
+        "fr": "Sauvegardes :",
+        "en": "Backups:",
+    },
+    "Cluster {cluster}, port {port}": {
+        "fr": "Cluster {cluster}, port {port}",
+        "en": "Cluster {cluster}, port {port}",
+    },
+    "Version {ancien} -> {cible}": {
+        "fr": "Version {ancien} -> {cible}",
+        "en": "Version {ancien} -> {cible}",
+    },
+    "Databases ({nombre}):": {
+        "fr": "Bases ({nombre}) :",
+        "en": "Databases ({nombre}):",
+    },
+    "The old cluster {cluster} is kept, stopped, until you drop it.": {
+        "fr": "L'ancien cluster {cluster} est conservé, arrêté, jusqu'à ce que vous le retiriez.",
+        "en": "The old cluster {cluster} is kept, stopped, until you drop it.",
+    },
+    "pg_upgradecluster failed (exit code {code}).": {
+        "fr": "pg_upgradecluster a échoué (code de sortie {code}).",
+        "en": "pg_upgradecluster failed (exit code {code}).",
+    },
+    "PostgreSQL {cible} now serves the databases on port {port}.": {
+        "fr": "PostgreSQL {cible} sert désormais les bases sur le port {port}.",
+        "en": "PostgreSQL {cible} now serves the databases on port {port}.",
+    },
+    "Cannot tell whether cluster {cluster} is empty: check it, then drop it with pg_dropcluster --stop {cible} {nom}.": {
+        "fr": "Impossible de savoir si le cluster {cluster} est vide : vérifiez-le, puis retirez-le avec pg_dropcluster --stop {cible} {nom}.",
+        "en": "Cannot tell whether cluster {cluster} is empty: check it, then drop it with pg_dropcluster --stop {cible} {nom}.",
+    },
+    "Cluster {cluster} already holds databases: {bases}.": {
+        "fr": "Le cluster {cluster} contient déjà des bases : {bases}.",
+        "en": "Cluster {cluster} already holds databases: {bases}.",
+    },
+    "Cannot drop the empty cluster {cluster}.": {
+        "fr": "Impossible de retirer le cluster vide {cluster}.",
+        "en": "Cannot drop the empty cluster {cluster}.",
+    },
+    "Cluster {cluster} is not online on port {port}.": {
+        "fr": "Le cluster {cluster} n'est pas en ligne sur le port {port}.",
+        "en": "Cluster {cluster} is not online on port {port}.",
+    },
+    "Upgrade stopped. Cluster {cluster} was not touched and still serves port {port}.": {
+        "fr": "Mise à niveau arrêtée. Le cluster {cluster} n'a pas été touché et sert toujours le port {port}.",
+        "en": "Upgrade stopped. Cluster {cluster} was not touched and still serves port {port}.",
+    },
+    "Upgrade stopped. The old cluster {cluster} is still on disk. To go back to it:": {
+        "fr": "Mise à niveau arrêtée. L'ancien cluster {cluster} est toujours sur le disque. Pour y revenir :",
+        "en": "Upgrade stopped. The old cluster {cluster} is still on disk. To go back to it:",
+    },
+    "If pg_lsclusters then shows it on a port other than {port}, set port = {port} in {conf} and restart it.": {
+        "fr": "Si pg_lsclusters le montre alors sur un autre port que {port}, mettez port = {port} dans {conf} et redémarrez-le.",
+        "en": "If pg_lsclusters then shows it on a port other than {port}, set port = {port} in {conf} and restart it.",
+    },
+    "No PostgreSQL cluster on port {port}.": {
+        "fr": "Aucun cluster PostgreSQL sur le port {port}.",
+        "en": "No PostgreSQL cluster on port {port}.",
+    },
+    "PostgreSQL {version} already meets {cible}: nothing to do.": {
+        "fr": "PostgreSQL {version} atteint déjà {cible} : rien à faire.",
+        "en": "PostgreSQL {version} already meets {cible}: nothing to do.",
+    },
+    "Cannot list the databases of cluster {cluster}.": {
+        "fr": "Impossible de lister les bases du cluster {cluster}.",
+        "en": "Cannot list the databases of cluster {cluster}.",
+    },
+    "postgresql-{cible} installed by: {commande}": {
+        "fr": "postgresql-{cible} installé par : {commande}",
+        "en": "postgresql-{cible} installed by: {commande}",
+    },
+    "Service {service} stopped, then restarted.": {
+        "fr": "Service {service} arrêté, puis relancé.",
+        "en": "Service {service} stopped, then restarted.",
+    },
+    "Cannot stop {service}.": {
+        "fr": "Impossible d'arrêter {service}.",
+        "en": "Cannot stop {service}.",
+    },
+    "postgresql-{cible} could not be installed.": {
+        "fr": "postgresql-{cible} n'a pas pu être installé.",
+        "en": "postgresql-{cible} could not be installed.",
+    },
+    "Backup of {base} failed (exit code {code}).": {
+        "fr": "La sauvegarde de {base} a échoué (code de sortie {code}).",
+        "en": "Backup of {base} failed (exit code {code}).",
+    },
+    "Cannot restart {service}.": {
+        "fr": "Impossible de relancer {service}.",
+        "en": "Cannot restart {service}.",
+    },
+    # Migration : lot de bases en TUI, sessions tmux (tmux_session.py,
+    # migration_batch.py, migration_batch_tui.py, auto_ask.py, todo_upgrade.py)
+    "tmux is not installed. Command to install it:": {
+        "fr": "tmux n'est pas installé. Commande pour l'installer :",
+        "en": "tmux is not installed. Command to install it:",
+    },
+    "tmux is not installed and no known package manager was found.": {
+        "fr": "tmux n'est pas installé et aucun gestionnaire de paquets connu n'a été trouvé.",
+        "en": "tmux is not installed and no known package manager was found.",
+    },
+    "tmux installation failed:": {
+        "fr": "L'installation de tmux a échoué :",
+        "en": "tmux installation failed:",
+    },
+    "The migration TUI needs tmux, which is missing. Install:": {
+        "fr": "La TUI de migration a besoin de tmux, qui manque. Installer :",
+        "en": "The migration TUI needs tmux, which is missing. Install:",
+    },
+    "tmux with a status bar; F6 detaches": {
+        "fr": "tmux avec une barre d'état ; F6 détache",
+        "en": "tmux with a status bar; F6 detaches",
+    },
+    "Nothing, stay in CLI": {
+        "fr": "Rien, rester en CLI",
+        "en": "Nothing, stay in CLI",
+    },
+    "Choice (Enter = 1): ": {
+        "fr": "Choix (Entrée = 1) : ",
+        "en": "Choice (Enter = 1): ",
+    },
+    "byobu is only in the AUR here, and neither yay nor paru is installed.": {
+        "fr": "byobu n'est que dans l'AUR ici, et ni yay ni paru n'est installé.",
+        "en": "byobu is only in the AUR here, and neither yay nor paru is installed.",
+    },
+    "Install tmux instead? [y/N] ": {
+        "fr": "Installer tmux à la place ? [y/N] ",
+        "en": "Install tmux instead? [y/N] ",
+    },
+    "tooling files are modified or uncommitted in this checkout; working checkouts start from the last commit and will not have them. Commit them first.": {
+        "fr": "fichiers d'outillage modifiés ou non commités dans ce checkout ; les checkouts de travail partent du dernier commit et ne les auront pas. Commitez-les d'abord.",
+        "en": "tooling files are modified or uncommitted in this checkout; working checkouts start from the last commit and will not have them. Commit them first.",
+    },
+    "This working checkout comes from a commit whose migration does not take the batch presets: commit the tooling of the main checkout, then launch again.": {
+        "fr": "Ce checkout de travail vient d'un commit dont la migration ne prend pas les préréglages du lot : commitez l'outillage du checkout principal, puis relancez.",
+        "en": "This working checkout comes from a commit whose migration does not take the batch presets: commit the tooling of the main checkout, then launch again.",
+    },
+    "Clean the environment": {
+        "fr": "Nettoyer l'environnement",
+        "en": "Clean the environment",
+    },
+    "Stopped: « Clean the environment » removes its working checkout; its databases stay.": {
+        "fr": "Arrêtée : « Nettoyer l'environnement » retire son checkout de travail ; ses bases restent.",
+        "en": "Stopped: « Clean the environment » removes its working checkout; its databases stay.",
+    },
+    "Also remove its working checkout": {
+        "fr": "Retirer aussi son checkout de travail",
+        "en": "Also remove its working checkout",
+    },
+    "Yes, remove the checkout": {
+        "fr": "Oui, retirer le checkout",
+        "en": "Yes, remove the checkout",
+    },
+    "No, keep it": {
+        "fr": "Non, le garder",
+        "en": "No, keep it",
+    },
+    "its working checkout": {
+        "fr": "son checkout de travail",
+        "en": "its working checkout",
+    },
+    "and": {
+        "fr": "et",
+        "en": "and",
+    },
+    "Clean the environment of": {
+        "fr": "Nettoyer l'environnement de",
+        "en": "Clean the environment of",
+    },
+    "remove": {
+        "fr": "retirer",
+        "en": "remove",
+    },
+    "its dashboard entry": {
+        "fr": "son entrée du tableau de bord",
+        "en": "its dashboard entry",
+    },
+    "Its databases and its log stay.": {
+        "fr": "Ses bases et son journal restent.",
+        "en": "Its databases and its log stay.",
+    },
+    "Yes, clean": {
+        "fr": "Oui, nettoyer",
+        "en": "Yes, clean",
+    },
+    "Cleaned": {
+        "fr": "Nettoyé :",
+        "en": "Cleaned",
+    },
+    "Numbers (1 3, 2-5, a = all; Enter to cancel): ": {
+        "fr": "Numéros (1 3, 2-5, a = tous ; Entrée pour annuler) : ",
+        "en": "Numbers (1 3, 2-5, a = all; Enter to cancel): ",
+    },
+    "Invalid selection:": {
+        "fr": "Sélection invalide :",
+        "en": "Invalid selection:",
+    },
+    "Remove these working checkouts?": {
+        "fr": "Retirer ces checkouts de travail ?",
+        "en": "Remove these working checkouts?",
+    },
+    "Their databases stay.": {
+        "fr": "Leurs bases restent.",
+        "en": "Their databases stay.",
+    },
+    "Code": {
+        "fr": "Code",
+        "en": "Code",
+    },
+    "Odoo uninstalls them from the database without their code:": {
+        "fr": "Odoo les désinstalle de la base sans leur code :",
+        "en": "Odoo uninstalls them from the database without their code:",
+    },
+    "Their views, menus, fields and records go.": {
+        "fr": "Leurs vues, menus, champs et données partent.",
+        "en": "Their views, menus, fields and records go.",
+    },
+    "The tables of their own models stay, left to the database cleanup.": {
+        "fr": "Les tables de leurs propres modèles restent, laissées au"
+        " nettoyage de la base.",
+        "en": "The tables of their own models stay, left to the database"
+        " cleanup.",
+    },
+    "Installed modules that depend on them, uninstalled with them:": {
+        "fr": "Modules installés qui en dépendent, désinstallés avec eux :",
+        "en": "Installed modules that depend on them, uninstalled with them:",
+    },
+    "Uninstall the present ones, remove the missing ones from the database": {
+        "fr": "Désinstaller les présents, retirer les absents de la base",
+        "en": "Uninstall the present ones, remove the missing ones from the"
+        " database",
+    },
+    "Remove the missing ones from the database": {
+        "fr": "Retirer les absents de la base",
+        "en": "Remove the missing ones from the database",
+    },
+    "Uninstall the present ones, keep the missing ones installed": {
+        "fr": "Désinstaller les présents, garder les absents installés",
+        "en": "Uninstall the present ones, keep the missing ones installed",
+    },
+    "Removing from the database, without their code:": {
+        "fr": "Retrait de la base, sans leur code :",
+        "en": "Removing from the database, without their code:",
+    },
+    "Not a module name, deleted from the database:": {
+        "fr": "Pas un nom de module, supprimé de la base :",
+        "en": "Not a module name, deleted from the database:",
+    },
+    "Without their code, Odoo did not remove:": {
+        "fr": "Sans leur code, Odoo n'a pas retiré :",
+        "en": "Without their code, Odoo did not remove:",
+    },
+    "Choice not offered:": {
+        "fr": "Choix non offert :",
+        "en": "Choice not offered:",
+    },
+    "Could not drop the xmlids of unloaded models.": {
+        "fr": "Impossible de retirer les xmlid des modèles hors registre.",
+        "en": "Could not drop the xmlids of unloaded models.",
+    },
+    "External ids of models without code dropped:": {
+        "fr": "Identifiants externes de modèles sans code retirés :",
+        "en": "External ids of models without code dropped:",
+    },
+    "Duration": {
+        "fr": "Durée",
+        "en": "Duration",
+    },
+    "Elapsed": {
+        "fr": "Écoulé",
+        "en": "Elapsed",
+    },
+    "Not carried": {
+        "fr": "Non reprise",
+        "en": "Not carried",
+    },
+    "Pages use the alpha colour classes:": {
+        "fr": "Des pages portent les classes de couleur alpha :",
+        "en": "Pages use the alpha colour classes:",
+    },
+    "o-color-1 keeps alpha, primary takes a free slot.": {
+        "fr": "o-color-1 garde alpha, primary prend un emplacement libre.",
+        "en": "o-color-1 keeps alpha, primary takes a free slot.",
+    },
+    "Theme settings": {
+        "fr": "Réglages du thème",
+        "en": "Theme settings",
+    },
+    "Palette written and loaded by the site bundle:": {
+        "fr": "Palette écrite et chargée par le bundle du site :",
+        "en": "Palette written and loaded by the site bundle:",
+    },
+    "Theme settings written and loaded by the site bundle:": {
+        "fr": "Réglages du thème écrits et chargés par le bundle du site :",
+        "en": "Theme settings written and loaded by the site bundle:",
+    },
+    "Written, but the site bundle does not load it:": {
+        "fr": "Écrit, mais le bundle du site ne le charge pas :",
+        "en": "Written, but the site bundle does not load it:",
+    },
+    "Settings missing from the loaded file:": {
+        "fr": "Réglages absents du fichier chargé :",
+        "en": "Settings missing from the loaded file:",
+    },
+    "Stale copy removed:": {
+        "fr": "Copie périmée retirée :",
+        "en": "Stale copy removed:",
+    },
+    "the arch cannot be parsed: its edits cannot be listed": {
+        "fr": "l'arch ne s'analyse pas : ses retouches ne peuvent être"
+        " listées",
+        "en": "the arch cannot be parsed: its edits cannot be listed",
+    },
+    "edit(s) the module view does not have; kept.": {
+        "fr": "retouche(s) absente(s) de la vue module ; copie gardée.",
+        "en": "edit(s) the module view does not have; kept.",
+    },
+    "To reset it anyway, re-run with": {
+        "fr": "Pour la réinitialiser malgré tout, relancer avec",
+        "en": "To reset it anyway, re-run with",
+    },
+    "and remove these edits": {
+        "fr": "et retirer ces retouches",
+        "en": "and remove these edits",
+    },
+    "Removed by the reset (saved in the backup)": {
+        "fr": "Retiré par la réinitialisation (conservé dans la sauvegarde)",
+        "en": "Removed by the reset (saved in the backup)",
+    },
+    "copy(ies) kept because they carry edits": {
+        "fr": "copie(s) gardée(s) parce qu'elles portent des retouches",
+        "en": "copy(ies) kept because they carry edits",
+    },
+    "edit(s) a reset would remove": {
+        "fr": "retouche(s) qu'une réinitialisation effacerait",
+        "en": "edit(s) a reset would remove",
+    },
+    "All of the list above, except the copies marked": {
+        "fr": "Toute la liste ci-dessus, sauf les copies marquées",
+        "en": "All of the list above, except the copies marked",
+    },
+    "A copy marked ✋ is reset only when chosen by its": {
+        "fr": "Une copie marquée ✋ n'est réinitialisée que choisie par son",
+        "en": "A copy marked ✋ is reset only when chosen by its",
+    },
+    "number: its edits are then removed (a backup is kept).": {
+        "fr": "numéro : ses retouches sont alors effacées (une sauvegarde est"
+        " gardée).",
+        "en": "number: its edits are then removed (a backup is kept).",
+    },
+    "Every copy carries edits: kept. Nothing was reset.": {
+        "fr": "Chaque copie porte des retouches : gardées. Rien n'a été"
+        " réinitialisé.",
+        "en": "Every copy carries edits: kept. Nothing was reset.",
+    },
+    "Kept, they carry edits a reset would remove": {
+        "fr": "Gardées, elles portent des retouches qu'une réinitialisation"
+        " effacerait",
+        "en": "Kept, they carry edits a reset would remove",
+    },
+    "Website": {
+        "fr": "Site",
+        "en": "Website",
+    },
+    "website": {
+        "fr": "site",
+        "en": "website",
+    },
+    "Demo content still shown": {
+        "fr": "Contenu de démonstration encore affiché",
+        "en": "Demo content still shown",
+    },
+    "The header repair needs Odoo 17 or later:": {
+        "fr": "La réparation de l'en-tête demande Odoo 17 ou plus :",
+        "en": "The header repair needs Odoo 17 or later:",
+    },
+    "Website header and demo content already clean.": {
+        "fr": "En-tête et contenu de démonstration du site déjà propres.",
+        "en": "Website header and demo content already clean.",
+    },
+    "Website header and demo content repaired in": {
+        "fr": "En-tête et contenu de démonstration du site réparés dans",
+        "en": "Website header and demo content repaired in",
+    },
+    "kept, the line applies only with": {
+        "fr": "gardé, la ligne ne s'applique qu'avec",
+        "en": "kept, the line applies only with",
+    },
+    "Could not restore the module settings:": {
+        "fr": "Impossible de rétablir la configuration du module :",
+        "en": "Could not restore the module settings:",
+    },
+    "removed without its code, reinstalled at": {
+        "fr": "retiré faute de code, réinstallé en",
+        "en": "removed without its code, reinstalled at",
+    },
+    "not reinstalled, it excludes": {
+        "fr": "non réinstallé, il exclut",
+        "en": "not reinstalled, it excludes",
+    },
+    "Modules removed without their code on the way,": {
+        "fr": "Modules retirés faute de code en chemin,",
+        "en": "Modules removed without their code on the way,",
+    },
+    "with code in": {
+        "fr": "avec du code en",
+        "en": "with code in",
+    },
+    "Reinstall them now?": {
+        "fr": "Les réinstaller maintenant ?",
+        "en": "Reinstall them now?",
+    },
+    "reinstall failed": {
+        "fr": "échec de la réinstallation",
+        "en": "reinstall failed",
+    },
+    "reinstalled": {
+        "fr": "réinstallé",
+        "en": "reinstalled",
+    },
+    "Without code at an intermediate version, back at": {
+        "fr": "Sans code à une version intermédiaire, de retour en",
+        "en": "Without code at an intermediate version, back at",
+    },
+    "removed there, reinstalled at the target": {
+        "fr": "retirés là, réinstallés à la cible",
+        "en": "removed there, reinstalled at the target",
+    },
+    "reinstalled at": {
+        "fr": "réinstallé en",
+        "en": "reinstalled at",
+    },
+    "Reinstall the modules removed without code": {
+        "fr": "Réinstaller les modules retirés faute de code",
+        "en": "Reinstall the modules removed without code",
+    },
+    "Answer": {
+        "fr": "Réponse",
+        "en": "Answer",
+    },
+    "Answered questions": {
+        "fr": "Questions répondues",
+        "en": "Answered questions",
+    },
+    "Application": {
+        "fr": "Application",
+        "en": "Application",
+    },
+    "Backup restored": {
+        "fr": "Sauvegarde restaurée",
+        "en": "Backup restored",
+    },
+    "Decisions": {
+        "fr": "Décisions",
+        "en": "Decisions",
+    },
+    "Decisions and answered questions": {
+        "fr": "Décisions et questions répondues",
+        "en": "Decisions and answered questions",
+    },
+    "Edits removed": {
+        "fr": "Retouches retirées",
+        "en": "Edits removed",
+    },
+    "Enter (default)": {
+        "fr": "Entrée (défaut)",
+        "en": "Enter (default)",
+    },
+    "Error": {
+        "fr": "Erreur",
+        "en": "Error",
+    },
+    "Every menu opened": {
+        "fr": "Chaque menu ouvert",
+        "en": "Every menu opened",
+    },
+    "Failures recorded": {
+        "fr": "Échecs enregistrés",
+        "en": "Failures recorded",
+    },
+    "How": {
+        "fr": "Comment",
+        "en": "How",
+    },
+    "Installed before, absent after, yet": {
+        "fr": "Installés avant, absents après, et pourtant",
+        "en": "Installed before, absent after, yet",
+    },
+    "Installed in the target": {
+        "fr": "Installé dans la cible",
+        "en": "Installed in the target",
+    },
+    "Language": {
+        "fr": "Langue",
+        "en": "Language",
+    },
+    "Languages compared:": {
+        "fr": "Langues comparées :",
+        "en": "Languages compared:",
+    },
+    "Lost modules that have code at": {
+        "fr": "Modules perdus qui ont du code à",
+        "en": "Lost modules that have code at",
+    },
+    "Migrated database": {
+        "fr": "Base migrée",
+        "en": "Migrated database",
+    },
+    "Module": {
+        "fr": "Module",
+        "en": "Module",
+    },
+    "Modules gone at each step": {
+        "fr": "Modules disparus à chaque étape",
+        "en": "Modules gone at each step",
+    },
+    "Modules reinstalled": {
+        "fr": "Modules réinstallés",
+        "en": "Modules reinstalled",
+    },
+    "Neutralized": {
+        "fr": "Neutralisée",
+        "en": "Neutralized",
+    },
+    "No answer journal for this migration.": {
+        "fr": "Aucun journal des réponses pour cette migration.",
+        "en": "No answer journal for this migration.",
+    },
+    "No error in the back-office menus.": {
+        "fr": "Aucune erreur dans les menus du back-office.",
+        "en": "No error in the back-office menus.",
+    },
+    "No module was removed for lack of code on the way.": {
+        "fr": "Aucun module n'a été retiré faute de code en chemin.",
+        "en": "No module was removed for lack of code on the way.",
+    },
+    "Opening every back-office menu": {
+        "fr": "Ouverture de chaque menu du back-office",
+        "en": "Opening every back-office menu",
+    },
+    "Photographing the website before the theme is removed": {
+        "fr": "Photographie du site avant le retrait du thème",
+        "en": "Photographing the website before the theme is removed",
+    },
+    "Question asked": {
+        "fr": "Question posée",
+        "en": "Question asked",
+    },
+    "Reason": {
+        "fr": "Raison",
+        "en": "Reason",
+    },
+    "Reinstalled at": {
+        "fr": "Réinstallé en",
+        "en": "Reinstalled at",
+    },
+    "Removed at": {
+        "fr": "Retiré en",
+        "en": "Removed at",
+    },
+    "Removed at an intermediate version that": {
+        "fr": "Retirés à une version intermédiaire qui",
+        "en": "Removed at an intermediate version that",
+    },
+    "had no code for them, then reinstalled at the target": {
+        "fr": "n'avait pas leur code, puis réinstallés à la cible",
+        "en": "had no code for them, then reinstalled at the target",
+    },
+    "with the settings they had.": {
+        "fr": "avec la configuration qu'ils avaient.",
+        "en": "with the settings they had.",
+    },
+    "Source photographed before the migration changed it": {
+        "fr": "Source photographiée avant que la migration ne la modifie",
+        "en": "Source photographed before the migration changed it",
+    },
+    "Source snapshot written:": {
+        "fr": "Photographie de la source écrite :",
+        "en": "Source snapshot written:",
+    },
+    "Source taken from the snapshot made before the": {
+        "fr": "Source reprise de la photographie prise avant que la",
+        "en": "Source taken from the snapshot made before the",
+    },
+    "migration changed it:": {
+        "fr": "migration ne la modifie :",
+        "en": "migration changed it:",
+    },
+    "Stage": {
+        "fr": "Étape",
+        "en": "Stage",
+    },
+    "Test user created in": {
+        "fr": "Utilisateur test créé dans",
+        "en": "Test user created in",
+    },
+    "The test user could not be created:": {
+        "fr": "L'utilisateur test n'a pas pu être créé :",
+        "en": "The test user could not be created:",
+    },
+    "Themes uninstalled before migrating": {
+        "fr": "Thèmes désinstallés avant la migration",
+        "en": "Themes uninstalled before migrating",
+    },
+    "Tool or command": {
+        "fr": "Outil ou commande",
+        "en": "Tool or command",
+    },
+    "Website copies reset": {
+        "fr": "Copies de site réinitialisées",
+        "en": "Website copies reset",
+    },
+    "Website header and demo content": {
+        "fr": "En-tête du site et contenu de démonstration",
+        "en": "Website header and demo content",
+    },
+    "When": {
+        "fr": "Quand",
+        "en": "When",
+    },
+    "already failing before": {
+        "fr": "déjà en échec avant",
+        "en": "already failing before",
+    },
+    "automatic (default)": {
+        "fr": "automatique (défaut)",
+        "en": "automatic (default)",
+    },
+    "in the old one.": {
+        "fr": "dans l'ancienne.",
+        "en": "in the old one.",
+    },
+    "installable in the new version: to reinstall if": {
+        "fr": "installables dans la nouvelle version : à réinstaller si",
+        "en": "installable in the new version: to reinstall if",
+    },
+    "their features are still needed.": {
+        "fr": "leurs fonctions servent encore.",
+        "en": "their features are still needed.",
+    },
+    "menu(s) and portal page(s) opened in the new version,": {
+        "fr": "menu(s) et page(s) du portail ouverts dans la nouvelle"
+        " version,",
+        "en": "menu(s) and portal page(s) opened in the new version,",
+    },
+    "no code at the target": {
+        "fr": "pas de code à la cible",
+        "en": "no code at the target",
+    },
+    "no code in this version": {
+        "fr": "pas de code dans cette version",
+        "en": "no code in this version",
+    },
+    "not reinstalled yet": {
+        "fr": "pas encore réinstallé",
+        "en": "not reinstalled yet",
+    },
+    "removed by the migration": {
+        "fr": "retiré par la migration",
+        "en": "removed by the migration",
+    },
+    "renamed or merged into": {
+        "fr": "renommé ou fusionné dans",
+        "en": "renamed or merged into",
+    },
+    "replaces": {
+        "fr": "remplace",
+        "en": "replaces",
+    },
+    "the target": {
+        "fr": "la cible",
+        "en": "the target",
+    },
+    "typed": {
+        "fr": "tapée",
+        "en": "typed",
+    },
+    "uninstall list": {
+        "fr": "liste de désinstallation",
+        "en": "uninstall list",
+    },
+    "edited by hand: removed or moved content cannot be listed": {
+        "fr": "retouchée à la main : un contenu retiré ou déplacé ne peut"
+        " être listé",
+        "en": "edited by hand: removed or moved content cannot be listed",
+    },
+    "An archived user already holds the test login:": {
+        "fr": "Un compte archivé porte déjà le login test :",
+        "en": "An archived user already holds the test login:",
+    },
+    "left as is.": {
+        "fr": "laissé tel quel.",
+        "en": "left as is.",
+    },
+    "Answer with the default": {
+        "fr": "Répondre par défaut",
+        "en": "Answer with the default",
+    },
+    "Auto-answer for every running migration": {
+        "fr": "Auto-réponse pour toutes les migrations en cours",
+        "en": "Auto-answer for every running migration",
+    },
+    "Auto-answer on every row": {
+        "fr": "Auto-réponse sur toutes les lignes",
+        "en": "Auto-answer on every row",
+    },
+    "Auto-answer turned on for": {
+        "fr": "Auto-réponse activée pour",
+        "en": "Auto-answer turned on for",
+    },
+    "Batch": {
+        "fr": "Lot",
+        "en": "Batch",
+    },
+    "Database name, Enter = keep, Escape = clear": {
+        "fr": "Nom de base, Entrée = garder, Échap = effacer",
+        "en": "Database name, Enter = keep, Escape = clear",
+    },
+    "Default answer sent to": {
+        "fr": "Réponse par défaut envoyée à",
+        "en": "Default answer sent to",
+    },
+    "Default width of the side pane": {
+        "fr": "Largeur par défaut du volet latéral",
+        "en": "Default width of the side pane",
+    },
+    "Escape, h or q closes this help.": {
+        "fr": "Échap, h ou q ferme cette aide.",
+        "en": "Escape, h or q closes this help.",
+    },
+    "Filter by database": {
+        "fr": "Filtrer par base",
+        "en": "Filter by database",
+    },
+    "Follow the output": {
+        "fr": "Suivre la sortie",
+        "en": "Follow the output",
+    },
+    "Full screen": {
+        "fr": "Plein écran",
+        "en": "Full screen",
+    },
+    "In a text field, letters are typed into it: leave the field (Tab or a click) to use them as shortcuts.": {
+        "fr": "Dans un champ de saisie, les lettres s'y tapent : quitter le champ (Tab ou un clic) pour s'en servir comme raccourcis.",
+        "en": "In a text field, letters are typed into it: leave the field (Tab or a click) to use them as shortcuts.",
+    },
+    "Narrow the side pane": {
+        "fr": "Rétrécir le volet latéral",
+        "en": "Narrow the side pane",
+    },
+    "Next waiting migration": {
+        "fr": "Migration suivante en attente",
+        "en": "Next waiting migration",
+    },
+    "No HTML report yet; it is written to": {
+        "fr": "Pas encore de rapport HTML ; il s'écrit dans",
+        "en": "No HTML report yet; it is written to",
+    },
+    "No log for this migration yet.": {
+        "fr": "Pas encore de journal pour cette migration.",
+        "en": "No log for this migration yet.",
+    },
+    "No migration is waiting for an answer.": {
+        "fr": "Aucune migration n'attend de réponse.",
+        "en": "No migration is waiting for an answer.",
+    },
+    "No pager found (less or more):": {
+        "fr": "Aucun pager trouvé (less ou more) :",
+        "en": "No pager found (less or more):",
+    },
+    "No running migration.": {
+        "fr": "Aucune migration en cours.",
+        "en": "No running migration.",
+    },
+    "No, keep asking": {
+        "fr": "Non, continuer à demander",
+        "en": "No, keep asking",
+    },
+    "Open the HTML report": {
+        "fr": "Ouvrir le rapport HTML",
+        "en": "Open the HTML report",
+    },
+    "Open the full log": {
+        "fr": "Ouvrir le journal complet",
+        "en": "Open the full log",
+    },
+    "Opening the report": {
+        "fr": "Ouverture du rapport",
+        "en": "Opening the report",
+    },
+    "At the end": {
+        "fr": "À la fin",
+        "en": "At the end",
+    },
+    "Changes": {
+        "fr": "Changements",
+        "en": "Changes",
+    },
+    "Content": {
+        "fr": "Contenu",
+        "en": "Content",
+    },
+    "Difference with the standard": {
+        "fr": "Différence avec le standard",
+        "en": "Difference with the standard",
+    },
+    "First impact": {
+        "fr": "Premier impact",
+        "en": "First impact",
+    },
+    "Identical to the standard view.": {
+        "fr": "Identique à la vue standard.",
+        "en": "Identical to the standard view.",
+    },
+    "Missing modules": {
+        "fr": "Modules manquants",
+        "en": "Missing modules",
+    },
+    "Modified views": {
+        "fr": "Vues modifiées",
+        "en": "Modified views",
+    },
+    "Next tab": {
+        "fr": "Onglet suivant",
+        "en": "Next tab",
+    },
+    "No code at the current hop": {
+        "fr": "Sans code au palier en cours",
+        "en": "No code at the current hop",
+    },
+    "No code at the target: removed": {
+        "fr": "Sans code à la cible : retiré",
+        "en": "No code at the target: removed",
+    },
+    "No code from the source: code to provide": {
+        "fr": "Sans code dès la source : code à fournir",
+        "en": "No code from the source: code to provide",
+    },
+    "No progression for this migration.": {
+        "fr": "Aucune progression pour cette migration.",
+        "en": "No progression for this migration.",
+    },
+    "No standard view to compare: the whole content is the site's own.": {
+        "fr": "Aucune vue standard à comparer : tout le contenu est propre au site.",
+        "en": "No standard view to compare: the whole content is the site's own.",
+    },
+    "No website copy snapshot for this migration yet.": {
+        "fr": "Aucun instantané des copies de site pour cette migration pour l'instant.",
+        "en": "No website copy snapshot for this migration yet.",
+    },
+    "Reinstall blocked": {
+        "fr": "Réinstallation bloquée",
+        "en": "Reinstall blocked",
+    },
+    "Reinstall failed": {
+        "fr": "Réinstallation échouée",
+        "en": "Reinstall failed",
+    },
+    "Reinstalled": {
+        "fr": "Réinstallé",
+        "en": "Reinstalled",
+    },
+    "Reinstalled but not loaded": {
+        "fr": "Réinstallé mais non chargé",
+        "en": "Reinstalled but not loaded",
+    },
+    "Reinstalled, updated": {
+        "fr": "Réinstallé, mis à jour",
+        "en": "Reinstalled, updated",
+    },
+    "Situation": {
+        "fr": "Situation",
+        "en": "Situation",
+    },
+    "Snapshot": {
+        "fr": "Instantané",
+        "en": "Snapshot",
+    },
+    "To reinstall at the target": {
+        "fr": "À réinstaller à la cible",
+        "en": "To reinstall at the target",
+    },
+    "Untouched by the migration.": {
+        "fr": "Non touchée par la migration.",
+        "en": "Untouched by the migration.",
+    },
+    "after": {
+        "fr": "après",
+        "en": "after",
+    },
+    "appeared": {
+        "fr": "apparue",
+        "en": "appeared",
+    },
+    "archived by the tool": {
+        "fr": "archivée par l'outil",
+        "en": "archived by the tool",
+    },
+    "before": {
+        "fr": "avant",
+        "en": "before",
+    },
+    "deactivated": {
+        "fr": "désactivée",
+        "en": "deactivated",
+    },
+    "disappeared": {
+        "fr": "disparue",
+        "en": "disappeared",
+    },
+    "hop": {
+        "fr": "palier",
+        "en": "hop",
+    },
+    "in the addons of Odoo": {
+        "fr": "dans les addons d'Odoo",
+        "en": "in the addons of Odoo",
+    },
+    "modified": {
+        "fr": "modifiée",
+        "en": "modified",
+    },
+    "modified view(s)": {
+        "fr": "vue(s) modifiée(s)",
+        "en": "modified view(s)",
+    },
+    "module(s) without code during the migration": {
+        "fr": "module(s) sans code pendant la migration",
+        "en": "module(s) without code during the migration",
+    },
+    "module(s) without code from the source: their code must be provided": {
+        "fr": "module(s) sans code dès la source : leur code doit être fourni",
+        "en": "module(s) without code from the source: their code must be provided",
+    },
+    "no standard view": {
+        "fr": "aucune vue standard",
+        "en": "no standard view",
+    },
+    "no standard view: the site's own copy": {
+        "fr": "aucune vue standard : copie propre au site",
+        "en": "no standard view: the site's own copy",
+    },
+    "page or block created on the site": {
+        "fr": "page ou bloc créé sur le site",
+        "en": "page or block created on the site",
+    },
+    "reactivated": {
+        "fr": "réactivée",
+        "en": "reactivated",
+    },
+    "recreated under a new id": {
+        "fr": "recréée sous un nouvel id",
+        "en": "recreated under a new id",
+    },
+    "recreated under a new id, different arch": {
+        "fr": "recréée sous un nouvel id, arch différente",
+        "en": "recreated under a new id, different arch",
+    },
+    "removed for lack of code at the target": {
+        "fr": "retiré(s) faute de code à la cible",
+        "en": "removed for lack of code at the target",
+    },
+    "snapshots": {
+        "fr": "instantanés",
+        "en": "snapshots",
+    },
+    "standard": {
+        "fr": "standard",
+        "en": "standard",
+    },
+    "standard view of the database": {
+        "fr": "vue standard de la base",
+        "en": "standard view of the database",
+    },
+    "tool, before hop": {
+        "fr": "outil, avant le palier",
+        "en": "tool, before hop",
+    },
+    "touched by the migration": {
+        "fr": "touchée(s) par la migration",
+        "en": "touched by the migration",
+    },
+    "Reading the log…": {
+        "fr": "Lecture du journal…",
+        "en": "Reading the log…",
+    },
+    "Refresh now": {
+        "fr": "Rafraîchir maintenant",
+        "en": "Refresh now",
+    },
+    "Rename the database": {
+        "fr": "Renommer la base",
+        "en": "Rename the database",
+    },
+    "Name of the migrated database, taken from the zip: rename it (F2) to keep the existing databases": {
+        "fr": "Nom de la base migrée, tiré du zip : la renommer (F2) pour garder les bases existantes",
+        "en": "Name of the migrated database, taken from the zip: rename it (F2) to keep the existing databases",
+    },
+    "F2: rename the database to keep them.": {
+        "fr": "F2 : renommer la base pour les garder.",
+        "en": "F2: rename the database to keep them.",
+    },
+    "Remove the selected row": {
+        "fr": "Retirer la ligne choisie",
+        "en": "Remove the selected row",
+    },
+    "Rows": {
+        "fr": "Lignes",
+        "en": "Rows",
+    },
+    "Selected migration": {
+        "fr": "Migration choisie",
+        "en": "Selected migration",
+    },
+    "This migration is not waiting for an answer.": {
+        "fr": "Cette migration n'attend pas de réponse.",
+        "en": "This migration is not waiting for an answer.",
+    },
+    "Toggle the auto-answer": {
+        "fr": "Basculer l'auto-réponse",
+        "en": "Toggle the auto-answer",
+    },
+    "Turn the auto-answer on for every running migration?": {
+        "fr": "Activer l'auto-réponse pour toutes les migrations en cours ?",
+        "en": "Turn the auto-answer on for every running migration?",
+    },
+    "Widen the side pane": {
+        "fr": "Élargir le volet latéral",
+        "en": "Widen the side pane",
+    },
+    "Yes, answer automatically": {
+        "fr": "Oui, répondre automatiquement",
+        "en": "Yes, answer automatically",
+    },
+    "migrations": {
+        "fr": "migrations",
+        "en": "migrations",
+    },
+    "error(s)": {
+        "fr": "erreur(s)",
+        "en": "error(s)",
+    },
+    "warning(s)": {
+        "fr": "avertissement(s)",
+        "en": "warning(s)",
+    },
+    "scroll to read them all": {
+        "fr": "faire défiler pour tout lire",
+        "en": "scroll to read them all",
+    },
+    "Action": {
+        "fr": "Action",
+        "en": "Action",
+    },
+    "Column": {
+        "fr": "Colonne",
+        "en": "Column",
+    },
+    "Declared by Odoo, missing in": {
+        "fr": "Déclarées par Odoo, absentes de",
+        "en": "Declared by Odoo, missing in",
+    },
+    "Foreign keys repaired": {
+        "fr": "Clés étrangères réparées",
+        "en": "Foreign keys repaired",
+    },
+    "No declared foreign key is missing": {
+        "fr": "Aucune clé étrangère déclarée ne manque",
+        "en": "No declared foreign key is missing",
+    },
+    "On delete": {
+        "fr": "À la suppression",
+        "en": "On delete",
+    },
+    "Orphan rows": {
+        "fr": "Lignes orphelines",
+        "en": "Orphan rows",
+    },
+    "PostgreSQL: orphan rows handled per the declared": {
+        "fr": "PostgreSQL : lignes orphelines traitées selon le",
+        "en": "PostgreSQL: orphan rows handled per the declared",
+    },
+    "ondelete, then the key created.": {
+        "fr": "ondelete déclaré, puis la clé créée.",
+        "en": "ondelete, then the key created.",
+    },
+    "Repair them? (Y/n)": {
+        "fr": "Les réparer ? (O/n)",
+        "en": "Repair them? (Y/n)",
+    },
+    "Use --apply to repair them.": {
+        "fr": "Utiliser --apply pour les réparer.",
+        "en": "Use --apply to repair them.",
+    },
+    "foreign key(s) declared by Odoo are missing": {
+        "fr": "clé(s) étrangère(s) déclarée(s) par Odoo sont absentes",
+        "en": "foreign key(s) declared by Odoo are missing",
+    },
+    "foreign key(s) declared by Odoo missing": {
+        "fr": "clé(s) étrangère(s) déclarée(s) par Odoo absente(s)",
+        "en": "foreign key(s) declared by Odoo missing",
+    },
+    "in PostgreSQL": {
+        "fr": "dans PostgreSQL",
+        "en": "in PostgreSQL",
+    },
+    "Cannot check the automations holding a removed model of": {
+        "fr": "Impossible de relever les automatisations qui retiennent un modèle disparu de",
+        "en": "Cannot check the automations holding a removed model of",
+    },
+    "row(s) hold a removed model, not handled by the tool": {
+        "fr": "ligne(s) retiennent un modèle disparu, que l'outil ne traite pas",
+        "en": "row(s) hold a removed model, not handled by the tool",
+    },
+    "automated or scheduled action(s) hold a removed model or belong to a module without code": {
+        "fr": "action(s) automatique(s) ou planifiée(s) retiennent un modèle disparu ou appartiennent à un module sans code",
+        "en": "automated or scheduled action(s) hold a removed model or belong to a module without code",
+    },
+    "automated or scheduled action(s) would block the update. Remove them? (Y/n)": {
+        "fr": "action(s) automatique(s) ou planifiée(s) bloqueraient la mise à jour. Les retirer ? (O/n)",
+        "en": "automated or scheduled action(s) would block the update. Remove them? (Y/n)",
+    },
+    "automated or scheduled action(s) could not be removed": {
+        "fr": "action(s) automatique(s) ou planifiée(s) n'ont pas pu être retirée(s)",
+        "en": "automated or scheduled action(s) could not be removed",
+    },
+    "automated or scheduled action(s) removed": {
+        "fr": "action(s) automatique(s) ou planifiée(s) retirée(s)",
+        "en": "automated or scheduled action(s) removed",
+    },
+    "Automated action": {
+        "fr": "Action automatisée",
+        "en": "Automated action",
+    },
+    "Scheduled action": {
+        "fr": "Action planifiée",
+        "en": "Scheduled action",
+    },
+    "its model is removed at this version": {
+        "fr": "son modèle disparaît à cette version",
+        "en": "its model is removed at this version",
+    },
+    "its module has no code at this version": {
+        "fr": "son module n'a pas de code à cette version",
+        "en": "its module has no code at this version",
+    },
+    "Automations removed before the update": {
+        "fr": "Automatisations retirées avant la mise à jour",
+        "en": "Automations removed before the update",
+    },
+    "The update deletes the models the version no longer declares; an automated or scheduled action on one of them blocks it. Those, and those of a module without code, are removed with their server action.": {
+        "fr": "La mise à jour supprime les modèles que la version ne déclare plus ; une action automatisée ou planifiée qui en vise un la bloque. Celles-là, et celles d'un module sans code, sont retirées avec leur action serveur.",
+        "en": "The update deletes the models the version no longer declares; an automated or scheduled action on one of them blocks it. Those, and those of a module without code, are removed with their server action.",
+    },
+    "Record": {
+        "fr": "Enregistrement",
+        "en": "Record",
+    },
+    "Model": {
+        "fr": "Modèle",
+        "en": "Model",
+    },
+    "Removed with its server action": {
+        "fr": "Retirée avec son action serveur",
+        "en": "Removed with its server action",
+    },
+    "Kept: declined": {
+        "fr": "Gardée : refusé",
+        "en": "Kept: declined",
+    },
+    "Removal failed": {
+        "fr": "Retrait en échec",
+        "en": "Removal failed",
+    },
+    "Holds a removed model, not handled by the tool": {
+        "fr": "Retient un modèle disparu, non traitée par l'outil",
+        "en": "Holds a removed model, not handled by the tool",
+    },
+    "Check failed": {
+        "fr": "Relevé en échec",
+        "en": "Check failed",
+    },
+    "Checked: nothing to remove": {
+        "fr": "Contrôlée : rien à retirer",
+        "en": "Checked: nothing to remove",
+    },
+    "No automated or scheduled action holds a removed model": {
+        "fr": "Aucune action automatique ou planifiée ne retient un modèle disparu",
+        "en": "No automated or scheduled action holds a removed model",
+    },
+    "key created, no orphan": {
+        "fr": "clé créée, aucune orpheline",
+        "en": "key created, no orphan",
+    },
+    "left as is, to decide": {
+        "fr": "laissé tel quel, à trancher",
+        "en": "left as is, to decide",
+    },
+    "orphan references emptied": {
+        "fr": "références orphelines vidées",
+        "en": "orphan references emptied",
+    },
+    "orphan row(s)": {
+        "fr": "ligne(s) orpheline(s)",
+        "en": "orphan row(s)",
+    },
+    "orphan rows deleted": {
+        "fr": "lignes orphelines supprimées",
+        "en": "orphan rows deleted",
+    },
+    "references another table": {
+        "fr": "pointe vers une autre table",
+        "en": "references another table",
+    },
+    "repair declined": {
+        "fr": "réparation refusée",
+        "en": "repair declined",
+    },
+    "repair failed": {
+        "fr": "réparation échouée",
+        "en": "repair failed",
+    },
+    "row(s) changed": {
+        "fr": "ligne(s) modifiée(s)",
+        "en": "row(s) changed",
+    },
+    "still missing after the repair": {
+        "fr": "toujours absente après la réparation",
+        "en": "still missing after the repair",
+    },
+    "the column references another table": {
+        "fr": "la colonne pointe vers une autre table",
+        "en": "the column references another table",
+    },
+    "wizard": {
+        "fr": "assistant",
+        "en": "wizard",
+    },
+    "ambiguous target": {
+        "fr": "cible ambiguë",
+        "en": "ambiguous target",
+    },
+    "Cannot check the foreign keys of": {
+        "fr": "Impossible de contrôler les clés étrangères de",
+        "en": "Cannot check the foreign keys of",
+    },
+    "see the command output above": {
+        "fr": "voir la sortie de la commande ci-dessus",
+        "en": "see the command output above",
+    },
+    "check failed, keys not verified": {
+        "fr": "contrôle échoué, clés non vérifiées",
+        "en": "check failed, keys not verified",
+    },
+    "entries kept, owned by a module of the database": {
+        "fr": "entrées gardées, possédées par un module de la base",
+        "en": "entries kept, owned by a module of the database",
+    },
+    "installed module": {
+        "fr": "module installé",
+        "en": "installed module",
+    },
+    "installed module not loaded": {
+        "fr": "module installé non chargé",
+        "en": "installed module not loaded",
+    },
+    "Cannot compare the stored fields with the columns of": {
+        "fr": "Impossible de comparer les champs stockés aux colonnes de",
+        "en": "Cannot compare the stored fields with the columns of",
+    },
+    "Every stored field has its column": {
+        "fr": "Chaque champ stocké a sa colonne",
+        "en": "Every stored field has its column",
+    },
+    "Cannot compare the code with the database": {
+        "fr": "Impossible de comparer le code à la base",
+        "en": "Cannot compare the code with the database",
+    },
+    "installed module(s) whose code is ahead of the database": {
+        "fr": "module(s) installé(s) dont le code devance la base",
+        "en": "installed module(s) whose code is ahead of the database",
+    },
+    "updated at the source version": {
+        "fr": "mis à jour à la version source",
+        "en": "updated at the source version",
+    },
+    "No code in Odoo": {
+        "fr": "Sans code en Odoo",
+        "en": "No code in Odoo",
+    },
+    "uninstalled before the hop": {
+        "fr": "désinstallés avant le palier",
+        "en": "uninstalled before the hop",
+    },
+    "Merged by OpenUpgrade into a module that is not": {
+        "fr": "Fusionnés par OpenUpgrade dans un module non",
+        "en": "Merged by OpenUpgrade into a module that is not",
+    },
+    "installed, nothing to carry": {
+        "fr": "installé, rien à porter",
+        "en": "installed, nothing to carry",
+    },
+    "Installed at the source version, target of an": {
+        "fr": "Installé à la version source, cible d'une",
+        "en": "Installed at the source version, target of an",
+    },
+    "OpenUpgrade merge": {
+        "fr": "fusion d'OpenUpgrade",
+        "en": "OpenUpgrade merge",
+    },
+    "OpenUpgrade would merge an installed module into a": {
+        "fr": "OpenUpgrade fusionnerait un module installé dans un",
+        "en": "OpenUpgrade would merge an installed module into a",
+    },
+    "module that has no model in the database: its migration": {
+        "fr": "module qui n'a aucun modèle dans la base : ses scripts de",
+        "en": "module that has no model in the database: its migration",
+    },
+    "scripts would run against tables that do not exist.": {
+        "fr": "migration tourneraient contre des tables qui n'existent pas.",
+        "en": "scripts would run against tables that do not exist.",
+    },
+    "Install the target at the source version, or uninstall": {
+        "fr": "Installer la cible à la version source, ou désinstaller",
+        "en": "Install the target at the source version, or uninstall",
+    },
+    "the merged modules, then relaunch.": {
+        "fr": "les modules fusionnés, puis relancer.",
+        "en": "the merged modules, then relaunch.",
+    },
+    "is left as it is.": {
+        "fr": "est laissée telle quelle.",
+        "en": "is left as it is.",
+    },
+    "Modules handled by the migration tool": {
+        "fr": "Modules traités par l'outil de migration",
+        "en": "Modules handled by the migration tool",
+    },
+    "Updated at the source version, its code was ahead of the database": {
+        "fr": "Mis à jour à la version source, son code devançait la base",
+        "en": "Updated at the source version, its code was ahead of the database",
+    },
+    "Installed module not loaded at the source version": {
+        "fr": "Module installé non chargé à la version source",
+        "en": "Installed module not loaded at the source version",
+    },
+    "Uninstalled: merged by OpenUpgrade into a module that is not installed, nothing to carry": {
+        "fr": "Désinstallé : fusionné par OpenUpgrade dans un module non installé, rien à porter",
+        "en": "Uninstalled: merged by OpenUpgrade into a module that is not installed, nothing to carry",
+    },
+    "Installed at the source version: target of an OpenUpgrade merge": {
+        "fr": "Installé à la version source : cible d'une fusion d'OpenUpgrade",
+        "en": "Installed at the source version: target of an OpenUpgrade merge",
+    },
+    "Uninstalled before the hop: no code in the next version": {
+        "fr": "Désinstallé avant le palier : sans code dans la version suivante",
+        "en": "Uninstalled before the hop: no code in the next version",
+    },
+    "Cannot remove the wizard records of": {
+        "fr": "Impossible de retirer les enregistrements d'assistant de",
+        "en": "Cannot remove the wizard records of",
+    },
+    "wizard record(s) removed before the update": {
+        "fr": "enregistrement(s) d'assistant retiré(s) avant la mise à jour",
+        "en": "wizard record(s) removed before the update",
+    },
+    "wizard records kept": {
+        "fr": "enregistrements d'assistant gardés",
+        "en": "wizard records kept",
+    },
+    "Kept: module data asked to uninstall it during the hop": {
+        "fr": "Gardé : les données d'un module en demandaient la désinstallation pendant le palier",
+        "en": "Kept: module data asked to uninstall it during the hop",
+    },
+    "Not installed: module data asked to install it during the hop": {
+        "fr": "Non installé : les données d'un module en demandaient l'installation pendant le palier",
+        "en": "Not installed: module data asked to install it during the hop",
+    },
+    "module change(s) asked by module data during the": {
+        "fr": "changement(s) de module demandé(s) par les données d'un module pendant le",
+        "en": "module change(s) asked by module data during the",
+    },
+    "hop were skipped, the modules keep their state": {
+        "fr": "palier écarté(s), les modules gardent leur état",
+        "en": "hop were skipped, the modules keep their state",
+    },
+    "update failed at the source version": {
+        "fr": "mise à jour échouée à la version source",
+        "en": "update failed at the source version",
+    },
+    "Update failed at the source version, the module stays at its version": {
+        "fr": "Mise à jour échouée à la version source, le module reste à sa version",
+        "en": "Update failed at the source version, the module stays at its version",
+    },
+    "Kept by an earlier answer, still without code:": {
+        "fr": "Gardés par une réponse antérieure, toujours sans code :",
+        "en": "Kept by an earlier answer, still without code:",
+    },
+    "Refresh the files": {
+        "fr": "Rafraîchir les fichiers",
+        "en": "Refresh the files",
+    },
+    "To come back to the dashboard, detach with": {
+        "fr": "Pour revenir au tableau de bord, détacher avec",
+        "en": "To come back to the dashboard, detach with",
+    },
+    "Terminal multiplexer of the migration": {
+        "fr": "Multiplexeur de terminal de la migration",
+        "en": "Terminal multiplexer of the migration",
+    },
+    "byobu (tmux with a status bar)": {
+        "fr": "byobu (tmux avec une barre d'état)",
+        "en": "byobu (tmux with a status bar)",
+    },
+    "tmux": {
+        "fr": "tmux",
+        "en": "tmux",
+    },
+    "Install tmux now? [y/N] ": {
+        "fr": "Installer tmux maintenant ? [o/N] ",
+        "en": "Install tmux now? [y/N] ",
+    },
+    "Auto-answer on": {
+        "fr": "Auto-réponse activée",
+        "en": "Auto-answer on",
+    },
+    "Auto-answer off, waiting for an answer": {
+        "fr": "Auto-réponse désactivée, en attente d'une réponse",
+        "en": "Auto-answer off, waiting for an answer",
+    },
+    "Migrate a database, with optional presets.": {
+        "fr": "Migrer une base, avec des réponses données d'avance.",
+        "en": "Migrate a database, with optional presets.",
+    },
+    "Zip backup to migrate.": {
+        "fr": "Sauvegarde zip à migrer.",
+        "en": "Zip backup to migrate.",
+    },
+    "Name of the work database.": {
+        "fr": "Nom de la base de travail.",
+        "en": "Name of the work database.",
+    },
+    "Target Odoo version, e.g. 18.0.": {
+        "fr": "Version d'Odoo cible, p. ex. 18.0.",
+        "en": "Target Odoo version, e.g. 18.0.",
+    },
+    "Auto-answer: take each default after the delay.": {
+        "fr": "Auto-réponse : prendre chaque défaut après le délai.",
+        "en": "Auto-answer: take each default after the delay.",
+    },
+    "No auto-answer: wait for each answer.": {
+        "fr": "Sans auto-réponse : attendre chaque réponse.",
+        "en": "No auto-answer: wait for each answer.",
+    },
+    "Interface of the migration.": {
+        "fr": "Interface de la migration.",
+        "en": "Interface of the migration.",
+    },
+    "Answer of the resume screen, c = continue.": {
+        "fr": "Réponse de l'écran de reprise, c = continuer.",
+        "en": "Answer of the resume screen, c = continue.",
+    },
+    "Open the migration dashboard, start nothing.": {
+        "fr": "Ouvrir le tableau de bord des migrations, sans rien démarrer.",
+        "en": "Open the migration dashboard, start nothing.",
+    },
+    "Target version": {
+        "fr": "Version cible",
+        "en": "Target version",
+    },
+    "Target version not offered for this database": {
+        "fr": "Version cible non proposée pour cette base",
+        "en": "Target version not offered for this database",
+    },
+    "The migration TUI is unavailable": {
+        "fr": "La TUI de migration n'est pas disponible",
+        "en": "The migration TUI is unavailable",
+    },
+    "Continuing the migration in CLI.": {
+        "fr": "La migration continue en ligne de commande.",
+        "en": "Continuing the migration in CLI.",
+    },
+    "No database to migrate.": {
+        "fr": "Aucune base à migrer.",
+        "en": "No database to migrate.",
+    },
+    "No Odoo version found in manifest.json of": {
+        "fr": "Aucune version d'Odoo dans le manifest.json de",
+        "en": "No Odoo version found in manifest.json of",
+    },
+    "Migration of the database": {
+        "fr": "Migration de la base",
+        "en": "Migration of the database",
+    },
+    "Estimated memory need exceeds available memory:": {
+        "fr": "La mémoire estimée dépasse la mémoire disponible :",
+        "en": "Estimated memory need exceeds available memory:",
+    },
+    "Estimated disk need exceeds free disk space:": {
+        "fr": "Le disque estimé dépasse l'espace disque libre :",
+        "en": "Estimated disk need exceeds free disk space:",
+    },
+    "More migrations than CPU cores:": {
+        "fr": "Plus de migrations que de cœurs :",
+        "en": "More migrations than CPU cores:",
+    },
+    "This tmux session already exists:": {
+        "fr": "Cette session tmux existe déjà :",
+        "en": "This tmux session already exists:",
+    },
+    "Creating the working checkout": {
+        "fr": "Création du checkout de travail",
+        "en": "Creating the working checkout",
+    },
+    "Invalid database name": {
+        "fr": "Nom de base invalide",
+        "en": "Invalid database name",
+    },
+    "lowercase letters, digits and _ only": {
+        "fr": "minuscules, chiffres et _ seulement",
+        "en": "lowercase letters, digits and _ only",
+    },
+    "No target version for": {
+        "fr": "Aucune version cible pour",
+        "en": "No target version for",
+    },
+    "Same database name twice in the batch:": {
+        "fr": "Le même nom de base deux fois dans le lot :",
+        "en": "Same database name twice in the batch:",
+    },
+    "A migration of this database is already in the dashboard:": {
+        "fr": "Une migration de cette base est déjà au tableau de bord :",
+        "en": "A migration of this database is already in the dashboard:",
+    },
+    "Will overwrite existing databases:": {
+        "fr": "Écrasera des bases existantes :",
+        "en": "Will overwrite existing databases:",
+    },
+    "database(s) in the batch": {
+        "fr": "base(s) dans le lot",
+        "en": "database(s) in the batch",
+    },
+    "model table(s) have lost their primary key: no foreign key to them can be created, and the next hop fails. Add PRIMARY KEY (id)? (Y/n)": {
+        "fr": "table(s) de modèle ont perdu leur clé primaire : aucune clé étrangère vers elles ne peut être créée, et le palier suivant échoue. Ajouter PRIMARY KEY (id) ? (O/n)",
+        "en": "model table(s) have lost their primary key: no foreign key to them can be created, and the next hop fails. Add PRIMARY KEY (id)? (Y/n)",
+    },
+    "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null, the key is added back as Odoo names it; a repeated id first loses its exact copies, and every other row sharing it takes a new id from the table sequence, the first row keeping its id.": {
+        "fr": "Odoo crée chaque table de modèle avec une clé primaire sur id. Une table qui l'a perdue fonctionne encore dans sa version, mais aucune clé étrangère vers elle ne peut être créée, et le palier suivant qui en ajoute une échoue. Quand aucun id n'est nul, la clé est remise comme Odoo la nomme ; un id répété perd d'abord ses copies exactes, et chaque autre ligne qui le partage reçoit un nouvel id de la séquence de la table, la première ligne gardant le sien.",
+        "en": "Odoo creates every model table with a primary key on id. A table that lost it still works in its version, but no foreign key to it can be created, and the next hop that adds one fails. When no id is null, the key is added back as Odoo names it; a repeated id first loses its exact copies, and every other row sharing it takes a new id from the table sequence, the first row keeping its id.",
+    },
+    "Primary keys restored": {
+        "fr": "Clés primaires remises",
+        "en": "Primary keys restored",
+    },
+    "Primary key added": {
+        "fr": "Clé primaire ajoutée",
+        "en": "Primary key added",
+    },
+    "Kept: null id, to fix by hand": {
+        "fr": "Gardée : id nul, à corriger à la main",
+        "en": "Kept: null id, to fix by hand",
+    },
+    "Cannot check the primary keys of": {
+        "fr": "Impossible de vérifier les clés primaires de",
+        "en": "Cannot check the primary keys of",
+    },
+    "Adding the primary keys failed, nothing changed": {
+        "fr": "L'ajout des clés primaires a échoué, rien n'a changé",
+        "en": "Adding the primary keys failed, nothing changed",
+    },
+    "Every model table has its primary key": {
+        "fr": "Chaque table de modèle a sa clé primaire",
+        "en": "Every model table has its primary key",
+    },
+    "null id(s)": {
+        "fr": "id nul(s)",
+        "en": "null id(s)",
+    },
+    "duplicate id(s)": {
+        "fr": "id en double",
+        "en": "duplicate id(s)",
+    },
+    "exact copy(ies) to delete": {
+        "fr": "copie(s) exacte(s) à supprimer",
+        "en": "exact copy(ies) to delete",
+    },
+    "row(s) to renumber": {
+        "fr": "ligne(s) à renuméroter",
+        "en": "row(s) to renumber",
+    },
+    "Table": {
+        "fr": "Table",
+        "en": "Table",
+    },
+    "Python package(s) declared by installed modules are missing from the venv of the target version: the update stops on importing them. Install them with pip? (Y/n)": {
+        "fr": "paquet(s) Python déclarés par des modules installés manquent au venv de la version cible : la mise à jour s'arrête à leur import. Les installer par pip ? (O/n)",
+        "en": "Python package(s) declared by installed modules are missing from the venv of the target version: the update stops on importing them. Install them with pip? (Y/n)",
+    },
+    "A module declares the Python packages it needs; when the venv of the target version lacks one, the update stops on importing the module. Before OpenUpgrade, the missing ones are installed with pip into that venv. The venv is shared and its poetry.lock does not list them yet: declare them in the pyproject of the version so the next install has them.": {
+        "fr": "Un module déclare les paquets Python dont il a besoin ; quand le venv de la version cible en manque un, la mise à jour s'arrête à l'import du module. Avant OpenUpgrade, ceux qui manquent sont installés par pip dans ce venv. Le venv est partagé et son poetry.lock ne les liste pas encore : déclarez-les dans le pyproject de la version pour que la prochaine installation les ait.",
+        "en": "A module declares the Python packages it needs; when the venv of the target version lacks one, the update stops on importing the module. Before OpenUpgrade, the missing ones are installed with pip into that venv. The venv is shared and its poetry.lock does not list them yet: declare them in the pyproject of the version so the next install has them.",
+    },
+    "Python packages installed in the target venv": {
+        "fr": "Paquets Python installés dans le venv cible",
+        "en": "Python packages installed in the target venv",
+    },
+    "Installed with pip, to declare in the pyproject": {
+        "fr": "Installé par pip, à déclarer dans le pyproject",
+        "en": "Installed with pip, to declare in the pyproject",
+    },
+    "Kept missing: declined": {
+        "fr": "Laissé manquant : refusé",
+        "en": "Kept missing: declined",
+    },
+    "pip failed: the update will stop on it": {
+        "fr": "pip a échoué : la mise à jour s'y arrêtera",
+        "en": "pip failed: the update will stop on it",
+    },
+    "Cannot check the Python packages of": {
+        "fr": "Impossible de vérifier les paquets Python de",
+        "en": "Cannot check the Python packages of",
+    },
+    "Every declared Python package is in the venv": {
+        "fr": "Chaque paquet Python déclaré est dans le venv",
+        "en": "Every declared Python package is in the venv",
+    },
+    "Package": {
+        "fr": "Paquet",
+        "en": "Package",
+    },
+    "Not logged in: the browser shows the login page": {
+        "fr": "Pas connecté : le navigateur montre la page de connexion",
+        "en": "Not logged in: the browser shows the login page",
+    },
+    "checked": {
+        "fr": "cochée(s)",
+        "en": "checked",
+    },
+    "Check or uncheck the migration": {
+        "fr": "Cocher ou décocher la migration",
+        "en": "Check or uncheck the migration",
+    },
+    "Resume the migration of": {
+        "fr": "Reprendre la migration de",
+        "en": "Resume the migration of",
+    },
+    "It continues where it stopped, in its checkout.": {
+        "fr": "Elle continue là où elle s'est arrêtée, dans son checkout.",
+        "en": "It continues where it stopped, in its checkout.",
+    },
+    "Yes, resume": {
+        "fr": "Oui, reprendre",
+        "en": "Yes, resume",
+    },
+    "Nothing to resume for": {
+        "fr": "Rien à reprendre pour",
+        "en": "Nothing to resume for",
+    },
+    "No checkout to resume:": {
+        "fr": "Aucun checkout à reprendre :",
+        "en": "No checkout to resume:",
+    },
+    "Resuming the migration of": {
+        "fr": "Reprise de la migration de",
+        "en": "Resuming the migration of",
+    },
+    "Neutralize the copy (test user, outbound mail off).": {
+        "fr": "Neutraliser la copie (utilisateur test, envois coupés).",
+        "en": "Neutralize the copy (test user, outbound mail off).",
+    },
+    "Production: no neutralization, the data stays as is.": {
+        "fr": "Production : pas de neutralisation, les données restent telles quelles.",
+        "en": "Production: no neutralization, the data stays as is.",
+    },
+    "Production": {
+        "fr": "Production",
+        "en": "Production",
+    },
+    "Migrate WITHOUT neutralization (production):": {
+        "fr": "Migrer SANS neutralisation (production) :",
+        "en": "Migrate WITHOUT neutralization (production):",
+    },
+    "Mail servers, payments and backups stay as they are; during the migration, mail, backups, scheduled actions and outbound network are blocked.": {
+        "fr": "Les serveurs de courriel, les paiements et les sauvegardes restent tels quels ; pendant la migration, courriels, sauvegardes, tâches planifiées et réseau sortant sont bloqués.",
+        "en": "Mail servers, payments and backups stay as they are; during the migration, mail, backups, scheduled actions and outbound network are blocked.",
+    },
+    "Yes, production": {
+        "fr": "Oui, production",
+        "en": "Yes, production",
+    },
+    "Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.": {
+        "fr": "L'envoi de courriel, la relève, les sauvegardes et les tâches planifiées sont bloqués dans chaque processus Odoo de cette migration.",
+        "en": "Outbound mail, mail fetching, backups and scheduled actions are blocked in every Odoo process of this migration.",
+    },
+    "Every Odoo process of this migration runs without outbound network.": {
+        "fr": "Chaque processus Odoo de cette migration tourne sans réseau sortant.",
+        "en": "Every Odoo process of this migration runs without outbound network.",
+    },
+    "Outbound network NOT cut for this migration:": {
+        "fr": "Réseau sortant NON coupé pour cette migration :",
+        "en": "Outbound network NOT cut for this migration:",
+    },
+    "During the migration, every Odoo process runs with outbound mail, mail fetching, backups and scheduled actions blocked, and without outbound network when the host allows it. What follows is what the migrated database would do at go-live: queued mail, overdue scheduled actions, active mail servers and backups. Nothing here is changed by the tool: decide at cut-over.": {
+        "fr": "Pendant la migration, chaque processus Odoo tourne avec l'envoi de courriel, la relève, les sauvegardes et les tâches planifiées bloqués, et sans réseau sortant quand l'hôte le permet. Ce qui suit est ce que la base migrée ferait à sa mise en ligne : courriels en file, tâches planifiées en retard, serveurs de courriel actifs et sauvegardes. L'outil ne change rien de tout cela : décidez à la bascule.",
+        "en": "During the migration, every Odoo process runs with outbound mail, mail fetching, backups and scheduled actions blocked, and without outbound network when the host allows it. What follows is what the migrated database would do at go-live: queued mail, overdue scheduled actions, active mail servers and backups. Nothing here is changed by the tool: decide at cut-over.",
+    },
+    "Nothing was sent during the migration": {
+        "fr": "Rien n'est parti pendant la migration",
+        "en": "Nothing was sent during the migration",
+    },
+    "To check: the guard or the network cut is not proven": {
+        "fr": "À vérifier : le verrou ou la coupure du réseau n'est pas prouvé",
+        "en": "To check: the guard or the network cut is not proven",
+    },
+    "Mail was sent, or a send was attempted, during the migration": {
+        "fr": "Un courriel est parti, ou un envoi a été tenté, pendant la migration",
+        "en": "Mail was sent, or a send was attempted, during the migration",
+    },
+    "was": {
+        "fr": "avant",
+        "en": "was",
+    },
+    "NOT cut": {
+        "fr": "NON coupé",
+        "en": "NOT cut",
+    },
+    "unknown": {
+        "fr": "inconnu",
+        "en": "unknown",
+    },
+    "Mail created during the migration": {
+        "fr": "Courriels créés pendant la migration",
+        "en": "Mail created during the migration",
+    },
+    "Mail inherited from the backup": {
+        "fr": "Courriels hérités de la sauvegarde",
+        "en": "Mail inherited from the backup",
+    },
+    "Outgoing mail, sent at go-live": {
+        "fr": "Courriels en attente, envoyés à la mise en ligne",
+        "en": "Outgoing mail, sent at go-live",
+    },
+    "Overdue scheduled actions, run at go-live": {
+        "fr": "Tâches planifiées en retard, lancées à la mise en ligne",
+        "en": "Overdue scheduled actions, run at go-live",
+    },
+    "Active mail servers": {
+        "fr": "Serveurs de courriel actifs",
+        "en": "Active mail servers",
+    },
+    "Active mail fetching servers": {
+        "fr": "Serveurs de relève actifs",
+        "en": "Active mail fetching servers",
+    },
+    "Backup destinations": {
+        "fr": "Destinations de sauvegarde",
+        "en": "Backup destinations",
+    },
+    "Odoo processes armed by the guard": {
+        "fr": "Processus Odoo armés par le verrou",
+        "en": "Odoo processes armed by the guard",
+    },
+    "Blocked by the guard": {
+        "fr": "Bloqué par le verrou",
+        "en": "Blocked by the guard",
+    },
+    "Outbound network": {
+        "fr": "Réseau sortant",
+        "en": "Outbound network",
+    },
+    "Outbound safety": {
+        "fr": "Sûreté des envois",
+        "en": "Outbound safety",
+    },
+    "Problem detected": {
+        "fr": "Problème détecté",
+        "en": "Problem detected",
+    },
+    "Problems": {
+        "fr": "Problèmes",
+        "en": "Problems",
+    },
+    "Problems detected": {
+        "fr": "Problèmes détectés",
+        "en": "Problems detected",
+    },
+    "Show the problems detected": {
+        "fr": "Afficher les problèmes détectés",
+        "en": "Show the problems detected",
+    },
+    "with a problem detected": {
+        "fr": "avec un problème détecté",
+        "en": "with a problem detected",
+    },
+    "Known": {
+        "fr": "Connue",
+        "en": "Known",
+    },
+    "warning": {
+        "fr": "avertissement",
+        "en": "warning",
+    },
+    "Severity": {
+        "fr": "Gravité",
+        "en": "Severity",
+    },
+    "Count": {
+        "fr": "Nombre",
+        "en": "Count",
+    },
+    "Signature": {
+        "fr": "Signature",
+        "en": "Signature",
+    },
+    "Example": {
+        "fr": "Exemple",
+        "en": "Example",
+    },
+    "Log": {
+        "fr": "Journal",
+        "en": "Log",
+    },
+    "Nothing detected in this migration's log.": {
+        "fr": "Rien de détecté dans le journal de cette migration.",
+        "en": "Nothing detected in this migration's log.",
+    },
+    "more not listed (limit reached)": {
+        "fr": "de plus, non listées (limite atteinte)",
+        "en": "more not listed (limit reached)",
+    },
+    "Migration dashboard": {
+        "fr": "📊 Tableau de bord des migrations",
+        "en": "📊 Migration dashboard",
+    },
+    "Migration batch: first database in this checkout": {
+        "fr": "🚚 Lot de migrations : première base dans ce checkout",
+        "en": "🚚 Migration batch: first database in this checkout",
+    },
+    "No, a working checkout for each database": {
+        "fr": "Non, un checkout de travail pour chaque base",
+        "en": "No, a working checkout for each database",
+    },
+    "Yes, the others in working checkouts": {
+        "fr": "Oui, les autres dans des checkouts de travail",
+        "en": "Yes, the others in working checkouts",
+    },
+    "New migration in CLI": {
+        "fr": "Nouvelle migration en CLI",
+        "en": "New migration in CLI",
+    },
+    "New migration in the TUI": {
+        "fr": "Nouvelle migration dans la TUI",
+        "en": "New migration in the TUI",
+    },
+    "New migration in the TUI (one or more databases)": {
+        "fr": "Nouvelle migration dans la TUI (une ou plusieurs bases)",
+        "en": "New migration in the TUI (one or more databases)",
+    },
+    "Continue in the TUI": {
+        "fr": "Continuer dans la TUI",
+        "en": "Continue in the TUI",
+    },
+    "Prepare a migration batch": {
+        "fr": "Préparer un lot de migrations",
+        "en": "Prepare a migration batch",
+    },
+    "Estimated need of the batch": {
+        "fr": "Besoin estimé du lot",
+        "en": "Estimated need of the batch",
+    },
+    "free disk": {
+        "fr": "disque libre",
+        "en": "free disk",
+    },
+    "Launch in the TUI": {
+        "fr": "Lancer dans la TUI",
+        "en": "Launch in the TUI",
+    },
+    "Continue in CLI": {
+        "fr": "Continuer en CLI",
+        "en": "Continue in CLI",
+    },
+    "Dashboard": {
+        "fr": "Tableau de bord",
+        "en": "Dashboard",
+    },
+    "Auto-answer": {
+        "fr": "Auto-réponse",
+        "en": "Auto-answer",
+    },
+    "Alert": {
+        "fr": "Alerte",
+        "en": "Alert",
+    },
+    "Source version": {
+        "fr": "Version source",
+        "en": "Source version",
+    },
+    "overwrites": {
+        "fr": "écrase",
+        "en": "overwrites",
+    },
+    "Remove": {
+        "fr": "Retirer",
+        "en": "Remove",
+    },
+    "Apply the target to all": {
+        "fr": "Appliquer la cible à tous",
+        "en": "Apply the target to all",
+    },
+    "First here, the others in working checkouts": {
+        "fr": "La première ici, les autres en checkout de travail",
+        "en": "First here, the others in working checkouts",
+    },
+    "This checkout has a migration in progress or locked.": {
+        "fr": "Ce checkout a une migration en cours ou verrouillée.",
+        "en": "This checkout has a migration in progress or locked.",
+    },
+    "Path of a zip or a folder, Enter = add": {
+        "fr": "Chemin d'un zip ou d'un dossier, Entrée = ajouter",
+        "en": "Path of a zip or a folder, Enter = add",
+    },
+    "No zip file at this path.": {
+        "fr": "Aucun fichier zip à ce chemin.",
+        "en": "No zip file at this path.",
+    },
+    "Target not offered for": {
+        "fr": "Cible non proposée pour",
+        "en": "Target not offered for",
+    },
+    "Fix the errors before launching.": {
+        "fr": "Corrigez les erreurs avant de lancer.",
+        "en": "Fix the errors before launching.",
+    },
+    "The CLI migrates one database at a time.": {
+        "fr": "La ligne de commande migre une base à la fois.",
+        "en": "The CLI migrates one database at a time.",
+    },
+    "Quit, the migrations keep running": {
+        "fr": "Quitter, les migrations continuent",
+        "en": "Quit, the migrations keep running",
+    },
+    "Open in CLI": {
+        "fr": "Ouvrir en CLI",
+        "en": "Open in CLI",
+    },
+    "Answer, Enter = send": {
+        "fr": "Réponse, Entrée = envoyer",
+        "en": "Answer, Enter = send",
+    },
+    "Remove from the dashboard": {
+        "fr": "Retirer du tableau de bord",
+        "en": "Remove from the dashboard",
+    },
+    "Quitting stops nothing: each migration keeps running in its tmux session.": {
+        "fr": "Quitter n'arrête rien : chaque migration continue dans sa session tmux.",
+        "en": "Quitting stops nothing: each migration keeps running in its tmux session.",
+    },
+    "No migration in the dashboard.": {
+        "fr": "Aucune migration au tableau de bord.",
+        "en": "No migration in the dashboard.",
+    },
+    "Stop the migration of": {
+        "fr": "Arrêter la migration de",
+        "en": "Stop the migration of",
+    },
+    "Yes, stop it": {
+        "fr": "Oui, l'arrêter",
+        "en": "Yes, stop it",
+    },
+    "No, keep it running": {
+        "fr": "Non, la laisser tourner",
+        "en": "No, keep it running",
+    },
+    "Running": {
+        "fr": "En cours",
+        "en": "Running",
+    },
+    "Waiting for an answer": {
+        "fr": "Attend une réponse",
+        "en": "Waiting for an answer",
+    },
+    "Finished": {
+        "fr": "Terminée",
+        "en": "Finished",
+    },
+    "Failed": {
+        "fr": "Échouée",
+        "en": "Failed",
+    },
+    "Session closed": {
+        "fr": "Session fermée",
+        "en": "Session closed",
+    },
+    "Not a terminal: the migration TUI cannot open.": {
+        "fr": "Pas un terminal : la TUI de migration ne peut pas s'ouvrir.",
+        "en": "Not a terminal: the migration TUI cannot open.",
+    },
+    "tmux is required to follow the migrations in the TUI.": {
+        "fr": "tmux est requis pour suivre les migrations dans la TUI.",
+        "en": "tmux is required to follow the migrations in the TUI.",
+    },
+    "The migrations keep running in tmux. Dashboard:": {
+        "fr": "Les migrations continuent dans tmux. Tableau de bord :",
+        "en": "The migrations keep running in tmux. Dashboard:",
+    },
+    "tmux could not start the session:": {
+        "fr": "tmux n'a pas pu démarrer la session :",
+        "en": "tmux could not start the session:",
+    },
+    "Check the alerts, then launch again.": {
+        "fr": "Vérifiez les alertes, puis relancez.",
+        "en": "Check the alerts, then launch again.",
+    },
+    "A migration is in progress in this checkout. Archive it and start this one in CLI?": {
+        "fr": "Une migration est en cours dans ce checkout. L'archiver et démarrer celle-ci en CLI ?",
+        "en": "A migration is in progress in this checkout. Archive it and start this one in CLI?",
+    },
+    "Yes, archive and start": {
+        "fr": "Oui, archiver et démarrer",
+        "en": "Yes, archive and start",
+    },
+    "No, go back": {
+        "fr": "Non, revenir",
+        "en": "No, go back",
+    },
+    # Archive commune des rapports de migration (migration_archive)
+    "Another checkout to read (repeatable).": {
+        "fr": "Un autre checkout à lire (répétable).",
+        "en": "Another checkout to read (repeatable).",
+    },
+    "Answers": {
+        "fr": "Réponses",
+        "en": "Answers",
+    },
+    "Archive the current migration of the checkout.": {
+        "fr": "Archiver la migration en cours du checkout.",
+        "en": "Archive the current migration of the checkout.",
+    },
+    "Archive the migration reports in a common folder.": {
+        "fr": "Archiver les rapports de migration dans un dossier commun.",
+        "en": "Archive the migration reports in a common folder.",
+    },
+    "Bring back the reports scattered in the checkouts": {
+        "fr": "Rapatrier les rapports dispersés dans les checkouts",
+        "en": "Bring back the reports scattered in the checkouts",
+    },
+    "Bring back the reports scattered in the checkouts.": {
+        "fr": "Rapatrier les rapports dispersés dans les checkouts.",
+        "en": "Bring back the reports scattered in the checkouts.",
+    },
+    "Checkout to read; its main checkout holds the archive.": {
+        "fr": "Checkout à lire ; son checkout principal porte l'archive.",
+        "en": "Checkout to read; its main checkout holds the archive.",
+    },
+    "Copy these attempts into the archive? The originals stay.": {
+        "fr": "Copier ces essais dans l'archive ? Les originaux restent.",
+        "en": "Copy these attempts into the archive? The originals stay.",
+    },
+    "Could not archive the migration reports": {
+        "fr": "Impossible d'archiver les rapports de migration",
+        "en": "Could not archive the migration reports",
+    },
+    "Failed at": {
+        "fr": "Échouée à",
+        "en": "Failed at",
+    },
+    "To write it again:": {
+        "fr": "Pour l'écrire de nouveau :",
+        "en": "To write it again:",
+    },
+    "Folder, no HTML report": {
+        "fr": "Dossier, sans rapport HTML",
+        "en": "Folder, no HTML report",
+    },
+    "The HTML migration report was not written": {
+        "fr": "Le rapport HTML de migration n'a pas été écrit",
+        "en": "The HTML migration report was not written",
+    },
+    "Folder": {
+        "fr": "Dossier",
+        "en": "Folder",
+    },
+    "Generated on": {
+        "fr": "Généré le",
+        "en": "Generated on",
+    },
+    "HTML report": {
+        "fr": "Rapport HTML",
+        "en": "HTML report",
+    },
+    "Index of the migration reports:": {
+        "fr": "Index des rapports de migration :",
+        "en": "Index of the migration reports:",
+    },
+    "List, write nothing.": {
+        "fr": "Lister, ne rien écrire.",
+        "en": "List, write nothing.",
+    },
+    "Migration reports": {
+        "fr": "Rapports de migration",
+        "en": "Migration reports",
+    },
+    "Migration reports - archive index": {
+        "fr": "🗂️ Rapports de migration - index de l'archive",
+        "en": "🗂️ Migration reports - archive index",
+    },
+    "Could not remove the working checkout:": {
+        "fr": "Impossible de retirer le checkout de travail :",
+        "en": "Could not remove the working checkout:",
+    },
+    "still held by": {
+        "fr": "encore tenu par",
+        "en": "still held by",
+    },
+    "language code(s) the version renames or removes would stop the update. Repair them before OpenUpgrade? (Y/n)": {
+        "fr": "code(s) de langue que la version renomme ou retire arrêteraient la mise à jour. Les réparer avant OpenUpgrade ? (O/n)",
+        "en": "language code(s) the version renames or removes would stop the update. Repair them before OpenUpgrade? (Y/n)",
+    },
+    "Cannot check the language codes of": {
+        "fr": "Impossible de vérifier les codes de langue de",
+        "en": "Cannot check the language codes of",
+    },
+    "leaves the target version without a replacement": {
+        "fr": "quitte la version cible sans remplaçant",
+        "en": "leaves the target version without a replacement",
+    },
+    "No language code to repair": {
+        "fr": "Aucun code de langue à réparer",
+        "en": "No language code to repair",
+    },
+    "merged into": {
+        "fr": "fusionné dans",
+        "en": "merged into",
+    },
+    "Language code repair failed, nothing changed": {
+        "fr": "Réparation des codes de langue échouée, rien n'a changé",
+        "en": "Language code repair failed, nothing changed",
+    },
+    "Language codes repaired before OpenUpgrade": {
+        "fr": "Codes de langue réparés avant OpenUpgrade",
+        "en": "Language codes repaired before OpenUpgrade",
+    },
+    "A language code is referenced by ir_translation without cascade, copied into partner and template columns, and keys the translated values from 16: a version that renames or removes it stops the update or leaves those copies dangling. Before OpenUpgrade, the code is carried everywhere, or the old language merged into the existing one.": {
+        "fr": "Un code de langue est référencé par ir_translation sans cascade, recopié dans des colonnes des partenaires et des modèles de courriel, et sert de clé aux valeurs traduites dès 16 : une version qui le renomme ou le retire arrête la mise à jour ou laisse ces copies orphelines. Avant OpenUpgrade, le code est porté partout, ou l'ancienne langue fusionnée dans celle qui existe.",
+        "en": "A language code is referenced by ir_translation without cascade, copied into partner and template columns, and keys the translated values from 16: a version that renames or removes it stops the update or leaves those copies dangling. Before OpenUpgrade, the code is carried everywhere, or the old language merged into the existing one.",
+    },
+    "merged into an existing language": {
+        "fr": "fusionné dans une langue existante",
+        "en": "merged into an existing language",
+    },
+    "found by the xmlid of the target": {
+        "fr": "trouvé par l'xmlid de la cible",
+        "en": "found by the xmlid of the target",
+    },
+    "Renamed": {
+        "fr": "Renommé",
+        "en": "Renamed",
+    },
+    "Merged": {
+        "fr": "Fusionné",
+        "en": "Merged",
+    },
+    "Already repaired": {
+        "fr": "Déjà réparé",
+        "en": "Already repaired",
+    },
+    "Repair failed, nothing changed": {
+        "fr": "Réparation échouée, rien n'a changé",
+        "en": "Repair failed, nothing changed",
+    },
+    "Removed by the version, no replacement known": {
+        "fr": "Retiré par la version, aucun remplaçant connu",
+        "en": "Removed by the version, no replacement known",
+    },
+    "Checked: nothing to repair": {
+        "fr": "Vérifié : rien à réparer",
+        "en": "Checked: nothing to repair",
+    },
+    "repositories of the main checkout carry uncommitted changes or commits absent from their remote; each working checkout receives a copy": {
+        "fr": "dépôts du principal portent des modifications non commitées ou des commits absents de leur dépôt distant ; chaque checkout de travail en reçoit une copie",
+        "en": "repositories of the main checkout carry uncommitted changes or commits absent from their remote; each working checkout receives a copy",
+    },
+    "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view, or archive the copy when no block can be grafted? (Y/n)": {
+        "fr": "copie(s) de site appellent une méthode que la version a retirée et rendent 500. Greffer le bloc équivalent de la vue module, ou archiver la copie quand aucun bloc ne se greffe ? (O/n)",
+        "en": "website copy(ies) call a method the version removed and render 500. Graft the equivalent block from the module view, or archive the copy when no block can be grafted? (Y/n)",
+    },
+    "Cannot check the website copies of": {
+        "fr": "Impossible de vérifier les copies de site de",
+        "en": "Cannot check the website copies of",
+    },
+    "website copy(ies) still call a removed method": {
+        "fr": "copie(s) de site appellent encore une méthode retirée",
+        "en": "website copy(ies) still call a removed method",
+    },
+    "website copy(ies) grafted or archived": {
+        "fr": "copie(s) de site greffée(s) ou archivée(s)",
+        "en": "website copy(ies) grafted or archived",
+    },
+    "archived whole: the site shows the module view": {
+        "fr": "archivée entière : le site rend la vue module",
+        "en": "archived whole: the site shows the module view",
+    },
+    "Copy archived: the site shows the module view": {
+        "fr": "Copie archivée : le site rend la vue module",
+        "en": "Copy archived: the site shows the module view",
+    },
+    "Copy to archive, not applied": {
+        "fr": "Copie à archiver, non appliqué",
+        "en": "Copy to archive, not applied",
+    },
+    "No website copy calls a method the version removed": {
+        "fr": "Aucune copie de site n'appelle une méthode que la version a retirée",
+        "en": "No website copy calls a method the version removed",
+    },
+    "website copy(ies) call a method the version removed": {
+        "fr": "copie(s) de site appellent une méthode que la version a retirée",
+        "en": "website copy(ies) call a method the version removed",
+    },
+    "graft from the module twin": {
+        "fr": "greffe depuis la vue module jumelle",
+        "en": "graft from the module twin",
+    },
+    "the block was edited: kept, to redo by hand": {
+        "fr": "le bloc a été retouché : gardé, à refaire à la main",
+        "en": "the block was edited: kept, to redo by hand",
+    },
+    "no unambiguous equivalent in the module: kept": {
+        "fr": "aucun équivalent sans ambiguïté dans le module : gardé",
+        "en": "no unambiguous equivalent in the module: kept",
+    },
+    "the module dropped the block: kept": {
+        "fr": "le module a retiré le bloc : gardé",
+        "en": "the module dropped the block: kept",
+    },
+    "No sources for the target version:": {
+        "fr": "Aucune source pour la version cible :",
+        "en": "No sources for the target version:",
+    },
+    "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept. A copy with a block that cannot be grafted is archived whole: the site shows the module view, and neutralize_cow_views.py --restore puts the copy back.": {
+        "fr": "Une copie de site garde l'arch de la version où on l'a retouchée : quand la vue module cesse d'appeler une méthode que la version retire, la copie l'appelle encore et toute page qui s'en sert échoue au rendu. Le bloc fautif est remplacé par son équivalent dans la vue module de la cible, seulement quand la copie le porte encore exactement tel que le module l'a livré ; le reste de la copie est gardé. Une copie dont un bloc ne se greffe pas est archivée entière : le site rend la vue module, et neutralize_cow_views.py --restore remet la copie.",
+        "en": "A website copy keeps the arch of the version it was edited in: when the module view stops calling a method that the version removes, the copy still calls it and every page that uses it fails at render time. The faulty block is replaced by its equivalent from the module view of the target, only when the copy still holds it exactly as the module shipped it; the rest of the copy is kept. A copy with a block that cannot be grafted is archived whole: the site shows the module view, and neutralize_cow_views.py --restore puts the copy back.",
+    },
+    "Grafted from the module view": {
+        "fr": "Greffé depuis la vue module",
+        "en": "Grafted from the module view",
+    },
+    "Graft failed": {
+        "fr": "Greffe échouée",
+        "en": "Graft failed",
+    },
+    "Graftable, not applied": {
+        "fr": "Greffable, non appliqué",
+        "en": "Graftable, not applied",
+    },
+    "Kept: the block was edited, to redo by hand": {
+        "fr": "Gardé : le bloc a été retouché, à refaire à la main",
+        "en": "Kept: the block was edited, to redo by hand",
+    },
+    "Kept: no unambiguous equivalent in the module view": {
+        "fr": "Gardé : aucun équivalent sans ambiguïté dans la vue module",
+        "en": "Kept: no unambiguous equivalent in the module view",
+    },
+    "Kept: the module view dropped the block": {
+        "fr": "Gardé : la vue module a retiré le bloc",
+        "en": "Kept: the module view dropped the block",
+    },
+    "Checked: nothing to graft": {
+        "fr": "Vérifié : rien à greffer",
+        "en": "Checked: nothing to graft",
+    },
+    "Blocks grafted into website copies": {
+        "fr": "Blocs greffés dans les copies de site",
+        "en": "Blocks grafted into website copies",
+    },
+    "Method": {
+        "fr": "Méthode",
+        "en": "Method",
+    },
+    "Carried from the main checkout:": {
+        "fr": "Copié du checkout principal :",
+        "en": "Carried from the main checkout:",
+    },
+    "commits not carried": {
+        "fr": "commits non copiés",
+        "en": "commits not carried",
+    },
+    "different revision": {
+        "fr": "révision différente",
+        "en": "different revision",
+    },
+    "uncommitted changes not applied": {
+        "fr": "modifications non commitées non appliquées",
+        "en": "uncommitted changes not applied",
+    },
+    "column(s) left by a field that became company-dependent cannot be converted to jsonb. Set them aside before OpenUpgrade? (Y/n)": {
+        "fr": "colonne(s) laissée(s) par un champ devenu dépendant de la société ne se convertissent pas en jsonb. Les écarter avant OpenUpgrade ? (O/n)",
+        "en": "column(s) left by a field that became company-dependent cannot be converted to jsonb. Set them aside before OpenUpgrade? (Y/n)",
+    },
+    "constraint(s) of the version would meet duplicate values and can stop the update. Rename the duplicates with a [2], [3] suffix? (Y/n)": {
+        "fr": "contrainte(s) de la version rencontreraient des valeurs en double et peuvent arrêter la mise à jour. Renommer les doublons avec un suffixe [2], [3] ? (O/n)",
+        "en": "constraint(s) of the version would meet duplicate values and can stop the update. Rename the duplicates with a [2], [3] suffix? (Y/n)",
+    },
+    "Cannot check the unique constraints of": {
+        "fr": "Impossible de relever les contraintes d'unicité de",
+        "en": "Cannot check the unique constraints of",
+    },
+    "No duplicate under a unique constraint": {
+        "fr": "Aucun doublon sous une contrainte d'unicité",
+        "en": "No duplicate under a unique constraint",
+    },
+    "Renaming the duplicates failed, nothing changed": {
+        "fr": "Le renommage des doublons a échoué, rien n'a changé",
+        "en": "Renaming the duplicates failed, nothing changed",
+    },
+    "has duplicates the tool does not rename (no single text column, or one too short for a suffix): the constraint will be missing after the update": {
+        "fr": "a des doublons que l'outil ne renomme pas (pas une seule colonne textuelle, ou une trop courte pour un suffixe) : la contrainte manquera après la mise à jour",
+        "en": "has duplicates the tool does not rename (no single text column, or one too short for a suffix): the constraint will be missing after the update",
+    },
+    "Duplicates renamed under a unique constraint": {
+        "fr": "Doublons renommés sous une contrainte d'unicité",
+        "en": "Duplicates renamed under a unique constraint",
+    },
+    "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the first row of each group keeps its value and the next ones get a [2], [3] suffix, as Odoo names its own copies. The count is groups / rows.": {
+        "fr": "Une contrainte d'unicité qu'ajoute la version rencontre les lignes qui partagent une valeur : copies d'un enregistrement, saisies répétées. Odoo continue alors sans la contrainte, ou s'arrête quand la colonne change aussi de type. Avant OpenUpgrade, la première ligne de chaque groupe garde sa valeur et les suivantes reçoivent un suffixe [2], [3], comme Odoo nomme ses propres copies. Le compte est groupes / lignes.",
+        "en": "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the first row of each group keeps its value and the next ones get a [2], [3] suffix, as Odoo names its own copies. The count is groups / rows.",
+    },
+    "Kept: no single text column, or one too short; the constraint stays missing": {
+        "fr": "Gardée : pas une seule colonne textuelle, ou une trop courte ; la contrainte reste absente",
+        "en": "Kept: no single text column, or one too short; the constraint stays missing",
+    },
+    "Checked: no duplicate": {
+        "fr": "Relevé : aucun doublon",
+        "en": "Checked: no duplicate",
+    },
+    "Constraint": {
+        "fr": "Contrainte",
+        "en": "Constraint",
+    },
+    "inherited view(s) are no longer declared by their module and can stop the update before Odoo removes them. Deactivate them first? (Y/n)": {
+        "fr": "vue(s) héritée(s) ne sont plus déclarées par leur module et peuvent arrêter la mise à jour avant qu'Odoo ne les retire. Les désactiver d'abord ? (O/n)",
+        "en": "inherited view(s) are no longer declared by their module and can stop the update before Odoo removes them. Deactivate them first? (Y/n)",
+    },
+    "Cannot check the orphan views of": {
+        "fr": "Impossible de relever les vues orphelines de",
+        "en": "Cannot check the orphan views of",
+    },
+    "No inherited view left without its declaration": {
+        "fr": "Aucune vue héritée restée sans sa déclaration",
+        "en": "No inherited view left without its declaration",
+    },
+    "Deactivating the views failed, nothing changed": {
+        "fr": "La désactivation des vues a échoué, rien n'a changé",
+        "en": "Deactivating the views failed, nothing changed",
+    },
+    "Views no longer declared, deactivated": {
+        "fr": "Vues qui ne sont plus déclarées, désactivées",
+        "en": "Views no longer declared, deactivated",
+    },
+    "At the end of a module update, Odoo removes the views its code no longer declares, but validates them first with their reloaded parent: an anchor or a field gone from the parent stops the whole update. Before each module update, these inherited views are deactivated, never deleted; Odoo then removes them itself.": {
+        "fr": "À la fin de la mise à jour d'un module, Odoo retire les vues que son code ne déclare plus, mais les valide d'abord avec leur parent rechargé : une ancre ou un champ disparu du parent arrête toute la mise à jour. Avant chaque mise à jour de modules, ces vues héritées sont désactivées, jamais supprimées ; Odoo les retire ensuite lui-même.",
+        "en": "At the end of a module update, Odoo removes the views its code no longer declares, but validates them first with their reloaded parent: an anchor or a field gone from the parent stops the whole update. Before each module update, these inherited views are deactivated, never deleted; Odoo then removes them itself.",
+    },
+    "Deactivated": {
+        "fr": "Désactivée",
+        "en": "Deactivated",
+    },
+    "Checked: no orphan view": {
+        "fr": "Relevé : aucune vue orpheline",
+        "en": "Checked: no orphan view",
+    },
+    "Cannot check the company-dependent columns of": {
+        "fr": "Impossible de relever les colonnes dépendantes de la société de",
+        "en": "Cannot check the company-dependent columns of",
+    },
+    "No company-dependent column to set aside": {
+        "fr": "Aucune colonne dépendante de la société à écarter",
+        "en": "No company-dependent column to set aside",
+    },
+    "Setting the columns aside failed, nothing changed": {
+        "fr": "L'écart des colonnes a échoué, rien n'a changé",
+        "en": "Setting the columns aside failed, nothing changed",
+    },
+    "Company-dependent columns set aside": {
+        "fr": "Colonnes dépendantes de la société écartées",
+        "en": "Company-dependent columns set aside",
+    },
+    "Up to 17, a company-dependent field keeps its values in ir_property and has no column; one that became company-dependent keeps the column of its stored days. From 18 it has a jsonb column, and an integer column does not convert. Before OpenUpgrade, that column is renamed aside, never deleted, so the module script fills the new one.": {
+        "fr": "Jusqu'à 17, un champ dépendant de la société garde ses valeurs dans ir_property et n'a pas de colonne ; celui qui l'est devenu garde la colonne de l'époque où il était stocké. Dès 18, il a une colonne jsonb, et une colonne integer ne se convertit pas. Avant OpenUpgrade, cette colonne est renommée à l'écart, jamais supprimée, pour que le script du module remplisse la nouvelle.",
+        "en": "Up to 17, a company-dependent field keeps its values in ir_property and has no column; one that became company-dependent keeps the column of its stored days. From 18 it has a jsonb column, and an integer column does not convert. Before OpenUpgrade, that column is renamed aside, never deleted, so the module script fills the new one.",
+    },
+    "Set aside": {
+        "fr": "Écartée",
+        "en": "Set aside",
+    },
+    "Failed, nothing changed": {
+        "fr": "Échec, rien n'a changé",
+        "en": "Failed, nothing changed",
+    },
+    "Checked: nothing to set aside": {
+        "fr": "Relevé : rien à écarter",
+        "en": "Checked: nothing to set aside",
+    },
+    "is still stored at the source: left to its module's migration script, without which the jsonb conversion fails": {
+        "fr": "est encore stocké à la source : laissé au script de migration de son module, sans lequel la conversion en jsonb échoue",
+        "en": "is still stored at the source: left to its module's migration script, without which the jsonb conversion fails",
+    },
+    "Kept: still stored, left to the module script": {
+        "fr": "Gardée : encore stockée, laissée au script du module",
+        "en": "Kept: still stored, left to the module script",
+    },
+    "OpenUpgrade copy of a set-aside column": {
+        "fr": "recopie OpenUpgrade d'une colonne mise de côté",
+        "en": "OpenUpgrade copy of a set-aside column",
+    },
+    "OpenUpgrade analysis (DEL/NEW pair)": {
+        "fr": "analyse OpenUpgrade (paire DEL/NEW)",
+        "en": "OpenUpgrade analysis (DEL/NEW pair)",
+    },
+    "target registry (date → datetime)": {
+        "fr": "registre de la cible (date → datetime)",
+        "en": "target registry (date → datetime)",
+    },
+    "Stopping": {
+        "fr": "Arrêt de",
+        "en": "Stopping",
+    },
+    "The working checkout still exists:": {
+        "fr": "Le checkout de travail existe encore :",
+        "en": "The working checkout still exists:",
+    },
+    "Migration reports archived in": {
+        "fr": "Rapports de migration archivés dans",
+        "en": "Migration reports archived in",
+    },
+    "No migration archived yet.": {
+        "fr": "Aucune migration archivée pour l'instant.",
+        "en": "No migration archived yet.",
+    },
+    "No migration to archive in this checkout.": {
+        "fr": "Aucune migration à archiver dans ce checkout.",
+        "en": "No migration to archive in this checkout.",
+    },
+    "No xdg-open: open the file above in a browser.": {
+        "fr": "Pas de xdg-open : ouvrir le fichier ci-dessus dans un navigateur.",
+        "en": "No xdg-open: open the file above in a browser.",
+    },
+    "Migration running, it archives itself at its end:": {
+        "fr": "Migration en cours, elle s'archivera elle-même à sa fin :",
+        "en": "Migration running, it archives itself at its end:",
+    },
+    "Nothing to bring back.": {
+        "fr": "Rien à rapatrier.",
+        "en": "Nothing to bring back.",
+    },
+    "Open it in the browser.": {
+        "fr": "L'ouvrir dans le navigateur.",
+        "en": "Open it in the browser.",
+    },
+    "Open the index of all migration reports": {
+        "fr": "Ouvrir l'index de tous les rapports de migration",
+        "en": "Open the index of all migration reports",
+    },
+    "Open the index of the reports": {
+        "fr": "Ouvrir l'index des rapports",
+        "en": "Open the index of the reports",
+    },
+    "Previous attempt": {
+        "fr": "Essai précédent",
+        "en": "Previous attempt",
+    },
+    "Progression": {
+        "fr": "Progression",
+        "en": "Progression",
+    },
+    "Regenerate index.html.": {
+        "fr": "Régénérer index.html.",
+        "en": "Regenerate index.html.",
+    },
+    "Report": {
+        "fr": "Rapport",
+        "en": "Report",
+    },
+    "Session log": {
+        "fr": "Journal de session",
+        "en": "Session log",
+    },
+    "Step logs": {
+        "fr": "Journaux d'étape",
+        "en": "Step logs",
+    },
+    "Succeeded": {
+        "fr": "Réussie",
+        "en": "Succeeded",
+    },
+    "Tool reports": {
+        "fr": "Rapports des outils",
+        "en": "Tool reports",
+    },
+    "Unknown": {
+        "fr": "Inconnu",
+        "en": "Unknown",
+    },
+    "attempts": {
+        "fr": "essais",
+        "en": "attempts",
+    },
+    "attempts archived in": {
+        "fr": "essais archivés dans",
+        "en": "attempts archived in",
+    },
+    "attempts would be archived.": {
+        "fr": "essais seraient archivés.",
+        "en": "attempts would be archived.",
+    },
+    "databases": {
+        "fr": "bases",
+        "en": "databases",
+    },
+    "items": {
+        "fr": "éléments",
+        "en": "items",
+    },
+    "attempt": {
+        "fr": "essai",
+        "en": "attempt",
+    },
+    "Rewound": {
+        "fr": "Rembobiné",
+        "en": "Rewound",
+    },
+    "Rewound at": {
+        "fr": "Rembobiné à",
+        "en": "Rewound at",
+    },
+    "Stopped": {
+        "fr": "Arrêtée",
+        "en": "Stopped",
+    },
+    "last step:": {
+        "fr": "dernière étape :",
+        "en": "last step:",
+    },
+    "Opening the index of the reports": {
+        "fr": "Ouverture de l'index des rapports",
+        "en": "Opening the index of the reports",
+    },
+    "Filestore at restore": {
+        "fr": "Filestore à la restauration",
+        "en": "Filestore at restore",
+    },
+    "Not checked:": {
+        "fr": "Non contrôlé :",
+        "en": "Not checked:",
+    },
+    "the restore left no filestore check.": {
+        "fr": "la restauration n'a laissé aucun contrôle du filestore.",
+        "en": "the restore left no filestore check.",
+    },
+    "The backup holds no attachment file.": {
+        "fr": "La sauvegarde ne contient aucun fichier de pièce jointe.",
+        "en": "The backup holds no attachment file.",
+    },
+    "Filestore OK:": {
+        "fr": "Filestore correct :",
+        "en": "Filestore OK:",
+    },
+    "In place at restore": {
+        "fr": "En place à la restauration",
+        "en": "In place at restore",
+    },
+    "In a nested filestore Odoo never reads": {
+        "fr": "Dans un filestore imbriqué qu'Odoo ne lit jamais",
+        "en": "In a nested filestore Odoo never reads",
+    },
+    "Never landed": {
+        "fr": "Jamais arrivés",
+        "en": "Never landed",
+    },
+    "Already nested inside the backup itself": {
+        "fr": "Déjà imbriqués dans la sauvegarde elle-même",
+        "en": "Already nested inside the backup itself",
+    },
+    "Not asked: no terminal and no auto mode": {
+        "fr": "Non posée : ni terminal ni mode auto",
+        "en": "Not asked: no terminal and no auto mode",
+    },
+    "Not asked: the input closed before an answer": {
+        "fr": "Non posée : l'entrée s'est fermée avant une réponse",
+        "en": "Not asked: the input closed before an answer",
+    },
+    "Nothing to tidy: each nested file differs from the one in place": {
+        "fr": "Rien à ranger : chaque fichier niché diffère de celui en place",
+        "en": "Nothing to tidy: each nested file differs from the one in place",
+    },
+    "Tidied": {
+        "fr": "Rangé",
+        "en": "Tidied",
+    },
+    "Tidying failed:": {
+        "fr": "Le rangement a échoué :",
+        "en": "Tidying failed:",
+    },
+    "In place after tidying": {
+        "fr": "En place après rangement",
+        "en": "In place after tidying",
+    },
+    "Still nested after tidying": {
+        "fr": "Encore nichés après rangement",
+        "en": "Still nested after tidying",
+    },
+    "Attachment files of the backup checked": {
+        "fr": "Fichiers de pièces jointes de la sauvegarde contrôlés",
+        "en": "Attachment files of the backup checked",
+    },
+    "on disk after the restore": {
+        "fr": "sur disque après la restauration",
+        "en": "on disk after the restore",
+    },
+    "Cannot write the filestore check:": {
+        "fr": "Impossible d'écrire le contrôle du filestore :",
+        "en": "Cannot write the filestore check:",
+    },
+    "No customized view names a renamed field": {
+        "fr": "Aucune vue personnalisée ne nomme un champ renommé",
+        "en": "No customized view names a renamed field",
+    },
+    "customized view(s) name a field the version renamed": {
+        "fr": "vue(s) personnalisée(s) nomment un champ que la version a renommé",
+        "en": "customized view(s) name a field the version renamed",
+    },
+    "inactive": {
+        "fr": "inactive",
+        "en": "inactive",
+    },
+    "several models, cannot choose": {
+        "fr": "plusieurs modèles, impossible de choisir",
+        "en": "several models, cannot choose",
+    },
+    "no model of the version has it": {
+        "fr": "aucun modèle de la version ne le porte",
+        "en": "no model of the version has it",
+    },
+    "Cannot check the customized views of": {
+        "fr": "Impossible de contrôler les vues personnalisées de",
+        "en": "Cannot check the customized views of",
+    },
+    "customized view(s) name a field the version renamed and render 500. Rewrite them to the new name? (Y/n)": {
+        "fr": "vue(s) personnalisée(s) nomment un champ que la version a renommé et rendent 500. Les réécrire vers le nouveau nom ? (O/n)",
+        "en": "customized view(s) name a field the version renamed and render 500. Rewrite them to the new name? (Y/n)",
+    },
+    "customized view(s) still name a renamed field": {
+        "fr": "vue(s) personnalisée(s) nomment encore un champ renommé",
+        "en": "customized view(s) still name a renamed field",
+    },
+    "customized view(s) rewritten": {
+        "fr": "vue(s) personnalisée(s) réécrite(s)",
+        "en": "customized view(s) rewritten",
+    },
+    "Renamed fields in customized views": {
+        "fr": "Champs renommés dans les vues personnalisées",
+        "en": "Renamed fields in customized views",
+    },
+    "A website copy, an edited view or a view without an updatable xmlid is reloaded by no module: an expression that reads a field the version renamed fails at render time. The new name comes from the OpenUpgrade scripts of the version, from the tool's table and, at 13, from the target models that carry image.mixin; the target registry confirms each one.": {
+        "fr": "Une copie de site, une vue retouchée ou une vue sans xmlid modifiable n'est rechargée par aucun module : une expression qui lit un champ que la version a renommé échoue au rendu. Le nouveau nom vient des scripts OpenUpgrade de la version, de la table de l'outil et, en 13, des modèles de la cible qui portent image.mixin ; le registre de la cible confirme chacun.",
+        "en": "A website copy, an edited view or a view without an updatable xmlid is reloaded by no module: an expression that reads a field the version renamed fails at render time. The new name comes from the OpenUpgrade scripts of the version, from the tool's table and, at 13, from the target models that carry image.mixin; the target registry confirms each one.",
+    },
+    "View": {
+        "fr": "Vue",
+        "en": "View",
+    },
+    "Field": {
+        "fr": "Champ",
+        "en": "Field",
+    },
+    "Where": {
+        "fr": "Où",
+        "en": "Where",
+    },
+    "Rewritten": {
+        "fr": "Réécrit",
+        "en": "Rewritten",
+    },
+    "Rewrite failed": {
+        "fr": "Réécriture échouée",
+        "en": "Rewrite failed",
+    },
+    "Not rewritten: several models, cannot choose": {
+        "fr": "Non réécrit : plusieurs modèles, impossible de choisir",
+        "en": "Not rewritten: several models, cannot choose",
+    },
+    "No model of the version has this field": {
+        "fr": "Aucun modèle de la version ne porte ce champ",
+        "en": "No model of the version has this field",
+    },
+    "Checked: nothing to rewrite": {
+        "fr": "Contrôlé : rien à réécrire",
+        "en": "Checked: nothing to rewrite",
+    },
+    "OpenUpgrade scripts": {
+        "fr": "scripts OpenUpgrade",
+        "en": "OpenUpgrade scripts",
+    },
+    "tool table": {
+        "fr": "table de l'outil",
+        "en": "tool table",
+    },
+    "target registry (image.mixin)": {
+        "fr": "registre de la cible (image.mixin)",
+        "en": "target registry (image.mixin)",
+    },
+    "loading one record with its form fields": {
+        "fr": "chargement d'un enregistrement avec les champs de son formulaire",
+        "en": "loading one record with its form fields",
+    },
     # Proxmox : mémoire branchée à chaud d'une VM allumée.
     "the balloon stops there; above it, memory hotplug takes over": {
         "fr": "le ballon s'arrête là ; au-delà, la mémoire à chaud prend le relais",
@@ -33802,10 +37737,6 @@ TRANSLATIONS = {
     "Transport": {
         "fr": "Transport",
         "en": "Transport",
-    },
-    "Model": {
-        "fr": "Modèle",
-        "en": "Model",
     },
     "accept the RSA key fingerprint prompt on the phone (Allow USB debugging), then try again.": {
         "fr": "accepter l'empreinte de la clé RSA sur le téléphone (Autoriser le débogage USB), puis réessayer.",
@@ -35944,10 +39875,6 @@ TRANSLATIONS = {
         "fr": "Émulateurs",
         "en": "Emulators",
     },
-    "Log": {
-        "fr": "Journal",
-        "en": "Log",
-    },
     "Create": {
         "fr": "Créer",
         "en": "Create",
@@ -36032,10 +39959,6 @@ TRANSLATIONS = {
         "fr": "Ports",
         "en": "Ports",
     },
-    "Module": {
-        "fr": "Module",
-        "en": "Module",
-    },
     "not exported yet: c exports it": {
         "fr": "pas encore exporté : c l'exporte",
         "en": "not exported yet: c exports it",
@@ -36106,10 +40029,6 @@ TRANSLATIONS = {
         "en": "cancel: nothing was stopped, {label} ends on its outcome",
     },
     # Banc d'essai mobile : le journal de chaque run et ses vérifications
-    "Duration": {
-        "fr": "Durée",
-        "en": "Duration",
-    },
     "Run log": {
         "fr": "Journal du run",
         "en": "Run log",

@@ -24,6 +24,19 @@ The loop stops when a full pass repairs nothing new. Whatever remains is
 reported as a warning, not as a failure: a database can carry leftovers that
 nothing can remove, and refusing to move on would help no one.
 
+What a module of the database owns is never purged
+--------------------------------------------------
+A model, table, column or data entry owned by a module in state installed,
+to upgrade or to install stays, whether the registry loaded that module or
+not. A module whose code needs a dependency the database lacks is not
+loaded: the wizards then see its models and tables as obsolete, and purging
+them destroys data that its own migration still expects. Such entries are
+listed as kept, with their module. Such a module is not uninstalled either,
+even when its code is missing: uninstalling a module without code belongs to
+the migration tool, which records it. A table is matched to its model by
+name, by many2many relation, or, for a model with its own table name, by its
+columns all being fields of that model.
+
 Exit codes: 0 nothing left, 1 leftovers remain, 2 the tool failed.
 """
 
@@ -78,37 +91,217 @@ LABEL = {
     "properties": "obsolete properties",
 }
 
+# Lignes purgées par appel à purge() : chaque appel sur des modules recharge
+# le registre une fois, et un paquet validé reste acquis si la suite est
+# interrompue. Les lignes de modules désinstallés, qui s'effacent sans
+# rechargement, vont par paquets plus gros.
+CHUNK = 50
+QUIET_CHUNK = 500
+BATCH_LABEL = "purged by batch"
+QUIET_LABEL = "removed without reloading the registry"
+
 STEP = "ERPLIBRE_CLEANUP_STEP"
 START = "ERPLIBRE_CLEANUP_START"
 END = "ERPLIBRE_CLEANUP_END"
+# Odoo 9 et 10 exécutent l'entrée standard du shell comme un FICHIER
+# Python 2 (« exec sys.stdin ») : sans cette déclaration en tête, un seul
+# caractère non ASCII y est une erreur de syntaxe.
+CODING = "# -*- coding: utf-8 -*-\n"
 
-SHELL_SCRIPT = """
+SHELL_SCRIPT = """# -*- coding: utf-8 -*-
+# Exécuté par le shell de la version active, Odoo 8 compris : la syntaxe
+# reste celle de Python 2.7 — ni f-string, ni print(..., flush=).
+from __future__ import print_function
+
 import json
+import sys
 
+# openerp d'abord : en Odoo 8 et 9, le répertoire de lancement porte aussi
+# un script odoo.py, qu'« import odoo » prendrait pour le paquet. UserError
+# date d'Odoo 9 ; Odoo 8 lève openerp.exceptions.Warning.
 try:
-    from odoo.exceptions import UserError
+    from openerp.exceptions import UserError
 except Exception:
-    class UserError(Exception):
-        pass
+    try:
+        from openerp.exceptions import Warning as UserError
+    except Exception:
+        try:
+            from odoo.exceptions import UserError
+        except Exception:
+            class UserError(Exception):
+                pass
 
 ORDER = %(order)r
 MAX_ROUND = %(max_round)d
 DRY_RUN = %(dry_run)s
 
-t_all = "%(all_label)s"
+CHUNK = %(chunk)d
+QUIET_CHUNK = %(quiet_chunk)d
+t_batch = "%(batch_label)s"
+t_quiet = "%(quiet_label)s"
 report = {"rounds": [], "missing": [], "failed": []}
 
 
+def texte(exc, limite):
+    try:
+        return str(exc)[:limite]
+    except Exception:
+        return repr(exc)[:limite]
+
+
 def note(label, name, exc):
-    report["failed"].append([label, name, str(exc)[:200]])
+    report["failed"].append([label, name, texte(exc, 200)])
+
+
+# Ce qu'un module de la base possède ne part jamais, chargé ou non. Un
+# module « installed » que le registre ne charge pas — son code exige une
+# dépendance absente de la base — n'a plus ses modèles dans le registre :
+# l'assistant voit alors ses modèles, ses tables, ses colonnes et ses
+# xmlid comme obsolètes, et les purger détruit des données que le palier
+# suivant, ou sa propre migration, attend encore. Les modules eux-mêmes
+# en sont : la purge OCA des modules désinstalle tout module installé dont
+# le code manque, et ses tables partaient alors à la passe suivante, sans
+# plus aucun propriétaire. Désinstaller un module sans code est l'affaire
+# de l'outil de migration, qui le consigne.
+KEPT_STATES = "('installed', 'to upgrade', 'to install')"
+KEPT_KINDS = ("models", "modules", "columns", "tables", "data")
+# Colonnes que l'ORM ajoute à toute table : elles ne disent pas à quel
+# modèle une table appartient.
+MAGIC_COLUMNS = set(["id", "create_uid", "create_date", "write_uid",
+                     "write_date"])
+report["kept"] = []
+
+
+def lignes(sql):
+    env.cr.execute(sql)
+    return env.cr.fetchall() or []
+
+
+def colonne_existe(table, colonne):
+    return bool(lignes(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = '%%s'"
+        " AND column_name = '%%s'" %% (table, colonne)))
+
+
+def ownership():
+    # {modèles, tables, colonnes, modules} que possède un module de la
+    # base, lus en SQL : ce qui n'est pas chargé n'existe pas pour l'ORM.
+    # Rend None quand la lecture échoue ; on ne purge alors rien de ce que
+    # cette lecture devait protéger.
+    try:
+        modules = set(r[0] for r in lignes(
+            "SELECT name FROM ir_module_module WHERE state IN "
+            + KEPT_STATES))
+        models = {}
+        for model, module in lignes(
+                "SELECT m.model, d.module FROM ir_model m"
+                " JOIN ir_model_data d ON d.model = 'ir.model'"
+                " AND d.res_id = m.id"
+                " JOIN ir_module_module mm ON mm.name = d.module"
+                " WHERE mm.state IN " + KEPT_STATES):
+            models.setdefault(model, module)
+        tables = {}
+        for model, module in models.items():
+            tables.setdefault(model.replace(".", "_"), module)
+        relation = (", f.relation_table"
+                    if colonne_existe("ir_model_fields", "relation_table")
+                    else ", NULL")
+        columns = {}
+        fields = {}
+        for model, name, module, rel in lignes(
+                "SELECT f.model, f.name, d.module" + relation
+                + " FROM ir_model_fields f"
+                " JOIN ir_model_data d ON d.model = 'ir.model.fields'"
+                " AND d.res_id = f.id"
+                " JOIN ir_module_module mm ON mm.name = d.module"
+                " WHERE mm.state IN " + KEPT_STATES):
+            columns.setdefault((model, name), module)
+            if model in models:
+                fields.setdefault(model, set()).add(name)
+            if rel:
+                tables.setdefault(rel, module)
+        for name, module in lignes(
+                "SELECT r.name, mm.name FROM ir_model_relation r"
+                " JOIN ir_module_module mm ON mm.id = r.module"
+                " WHERE mm.state IN " + KEPT_STATES):
+            tables.setdefault(name, module)
+        # Un modèle qui déclare son propre _table n'a pas la table que son
+        # nom laisse deviner : on garde ses champs pour reconnaître sa
+        # table à ses colonnes.
+        existing = set(r[0] for r in lignes(
+            "SELECT table_name FROM information_schema.tables"
+            " WHERE table_schema = 'public'"))
+        unresolved = dict(
+            (model, (models[model], names))
+            for model, names in fields.items()
+            if model.replace(".", "_") not in existing)
+        return {"modules": modules, "models": models, "tables": tables,
+                "columns": columns, "unresolved": unresolved}
+    except Exception:
+        recover()
+        return None
+
+
+def owner(label, line, name, owned):
+    # Le module de la base qui possède l'entrée, ou None.
+    try:
+        if label == "models":
+            return owned["models"].get(name)
+        if label == "modules":
+            return name if name in owned["modules"] else None
+        if label == "tables":
+            return owned["tables"].get(name) or table_owner(
+                name, owned["unresolved"])
+        if label == "columns":
+            model = getattr(getattr(line, "model_id", None), "model", None)
+            return owned["columns"].get((model, name))
+        if label == "data":
+            module = getattr(getattr(line, "data_id", None), "module", None)
+            return module if module in owned["modules"] else None
+    except Exception:
+        return None
+    return None
+
+
+def table_owner(table, unresolved):
+    # Le module d'un modèle protégé dont la table n'est pas celle que son
+    # nom laisse deviner, reconnue à ses colonnes : toutes sont des champs
+    # de ce modèle. Rend None sinon.
+    if not unresolved:
+        return None
+    cols = set(r[0] for r in lignes(
+        "SELECT column_name FROM information_schema.columns"
+        " WHERE table_schema = 'public' AND table_name = '%%s'"
+        %% table)) - MAGIC_COLUMNS
+    if not cols:
+        return None
+    for model in sorted(unresolved):
+        module, names = unresolved[model]
+        if cols <= names:
+            return module
+    return None
+
+
+def loaded_modules():
+    try:
+        return set(getattr(env.registry, "_init_modules", None) or ())
+    except Exception:
+        return set()
+
+
+def keep(label, name, module, loaded):
+    entry = [label, name, module, module in loaded]
+    if entry not in report["kept"]:
+        report["kept"].append(entry)
 
 
 def step(label, name, index=0, total=0):
     # Dire ce qu'on fait PENDANT qu'on le fait. Sans cela l'outil se taisait
     # jusqu'au rapport final : mesuré, dix-sept minutes de silence complet
     # sur une base de 5984 modules, impossible à distinguer d'un blocage.
-    detail = f" {index}/{total}" if total else ""
-    print(f"%(step)s {label}{detail} {name}", flush=True)
+    detail = " %%d/%%d" %% (index, total) if total else ""
+    print("%(step)s %%s%%s %%s" %% (label, detail, name))
+    sys.stdout.flush()
 
 
 def recover():
@@ -128,11 +321,84 @@ def recover():
         pass
 
 
+# Ce que chaque catégorie a dit purger à la passe précédente. Un purge()
+# qui rend la main sans rien faire — un module laissé « to remove », dont
+# la désinstallation n'aboutit pas — ramène la même entrée à la passe
+# suivante : la recompter faisait tourner les dix passes à vide et
+# annoncer « rien ne reste ».
+previous = {}
+
+
+def names_from(query, names):
+    env.cr.execute(query, (tuple(names),))
+    return {row[0] for row in env.cr.fetchall()}
+
+
+def quiet_module_names(names):
+    # Les noms de modules dont la ligne peut partir sans désinstallation :
+    # état « uninstalled » ou « uninstallable », aucun module d'un autre état
+    # qui en dépende directement (la même borne que downstream_dependencies()
+    # d'OCA, qui ne traverse pas les modules désinstallés), et aucune ligne
+    # ir_model_data à son nom, que seule la désinstallation sait défaire.
+    if not names or "ir.module.module" not in env:
+        return set()
+    quiet = names_from(
+        "SELECT name FROM ir_module_module WHERE name IN %%s"
+        " AND state IN ('uninstalled', 'uninstallable')",
+        names,
+    )
+    if quiet:
+        quiet -= names_from(
+            "SELECT d.name FROM ir_module_module_dependency d"
+            " JOIN ir_module_module m ON m.id = d.module_id"
+            " WHERE d.name IN %%s"
+            " AND m.state NOT IN ('uninstalled', 'uninstallable')",
+            quiet,
+        )
+    if quiet:
+        quiet -= names_from(
+            "SELECT DISTINCT module FROM ir_model_data WHERE module IN %%s",
+            quiet,
+        )
+    return quiet
+
+
+def drop_quiet_modules(label, wizard_lines, lst_quiet, total):
+    # Effacer ces lignes par paquets, chacun validé. Rend (nombre retiré,
+    # lignes à rendre à purge()) : un paquet refusé est annulé seul.
+    done = 0
+    lst_back = []
+    for start in range(0, len(lst_quiet), QUIET_CHUNK):
+        chunk = lst_quiet[start:start + QUIET_CHUNK]
+        step(label, t_quiet, done, total)
+        try:
+            env["ir.module.module"].search(
+                [("name", "in", [name for _line, name in chunk])]
+            ).unlink()
+            wizard_lines.browse([line.id for line, _name in chunk]).write(
+                {"purged": True}
+            )
+            env.cr.commit()
+            done += len(chunk)
+        except Exception:
+            recover()
+            lst_back.extend(chunk)
+    if lst_quiet:
+        step(label, t_quiet, done, total)
+    return done, lst_back
+
+
 try:
     for index in range(MAX_ROUND):
         this_round = []
         purged_this_round = 0
         step("pass", str(index + 1), index + 1, MAX_ROUND)
+        # Relu à chaque passe, et la liste des entrées gardées repart de
+        # zéro : le rapport dit ce qui reste gardé à la DERNIÈRE passe, pas
+        # ce qu'une passe antérieure a gardé puis vu partir.
+        owned = ownership()
+        report["kept"] = []
+        loaded = loaded_modules()
         for label, model in ORDER:
             if model not in env:
                 if label not in report["missing"]:
@@ -162,6 +428,29 @@ try:
                 recover()
                 note(label, "-", exc)
                 continue
+            # Écartées par la LIGNE et non par le nom : deux modèles portent
+            # souvent une colonne du même nom.
+            kept = []
+            if label in KEPT_KINDS:
+                if owned is None:
+                    if todo:
+                        note(label, "-", "ownership of the entries"
+                             " unreadable: nothing purged")
+                    kept = list(todo)
+                else:
+                    for line, n in todo:
+                        module = owner(label, line, n, owned)
+                        if module:
+                            keep(label, n, module, loaded)
+                            kept.append((line, n))
+                todo = [(ligne, n) for ligne, n in todo
+                        if not any(ligne is k for k, _n in kept)]
+            last = previous.pop(label, set())
+            back = [n for _line, n in todo if n in last]
+            if back and not DRY_RUN:
+                errors = [[n, "still there after the previous pass purged it"]
+                          for n in back]
+                todo = [(ligne, n) for ligne, n in todo if n not in back]
             # find() peut avoir purgé de lui-même : on garde ce qu'il a fait.
             if not DRY_RUN:
                 try:
@@ -171,37 +460,59 @@ try:
             if DRY_RUN:
                 would = [name for _line, name in todo]
             elif todo:
-                # LE LOT D'ABORD, et ce n'est pas une optimisation de
-                # confort. `purge()` d'un module appelle
-                # button_immediate_uninstall(), qui RECHARGE LE REGISTRE
-                # ENTIER — 5984 modules à relire. En purgeant ligne par
-                # ligne j'en faisais un rechargement PAR MODULE : mesuré,
-                # dix secondes chacun, dix-sept minutes pour neuf modules.
-                # Le module OCA purge le lot en un seul appel, donc un seul
-                # rechargement.
+                total = len(todo)
+                if label == "modules":
+                    # Une ligne de module déjà désinstallé, dont aucun module
+                    # actif ne dépend et qui ne possède aucune donnée, se
+                    # retire sans rien désinstaller : on efface la ligne,
+                    # sans le rechargement du registre que coûte purge().
+                    quiet = quiet_module_names([name for _line, name in todo])
+                    lst_quiet = [item for item in todo if item[1] in quiet]
+                    todo = [item for item in todo if item[1] not in quiet]
+                    done, lst_back = drop_quiet_modules(
+                        label, wizard.purge_line_ids, lst_quiet, total
+                    )
+                    ok += done
+                    todo = lst_back + todo
+                # PAR PAQUETS BORNÉS, et non ligne par ligne ni d'un bloc.
+                # `purge()` d'un module appelle button_immediate_uninstall(),
+                # qui RECHARGE LE REGISTRE ENTIER : ligne par ligne, c'est un
+                # rechargement par module. D'un seul bloc, des milliers de
+                # lignes dépassent le délai, et l'arrêt annule tout. Un
+                # paquet validé reste acquis si la suite est interrompue.
                 #
-                # L'isolement ligne à ligne garde tout son sens — un refus
-                # ne doit pas emporter la catégorie — mais il ne coûte que
-                # lorsqu'il sert vraiment, c'est-à-dire après un échec.
-                step(label, t_all, 0, len(todo))
-                try:
-                    wizard.purge_line_ids.purge()
-                    env.cr.commit()
-                    ok = len(todo)
-                except Exception:
-                    recover()
-                    for index, (line, name) in enumerate(todo, start=1):
-                        step(label, name, index, len(todo))
-                        try:
-                            line.purge()
-                            # Valider ENTRÉE PAR ENTRÉE : un refus plus loin
-                            # ne doit pas emporter ce qui vient d'être
-                            # réparé.
-                            env.cr.commit()
-                            ok += 1
-                        except Exception as exc:
-                            recover()
-                            errors.append([name, str(exc)[:160]])
+                # L'isolement ligne à ligne ne sert qu'après le refus d'un
+                # paquet : un refus ne doit pas emporter ses voisines.
+                # Ce que cette passe purge : la suivante y reconnaît les
+                # revenants (voir previous).
+                previous[label] = set()
+                for start in range(0, len(todo), CHUNK):
+                    chunk = todo[start:start + CHUNK]
+                    step(label, t_batch, ok, total)
+                    try:
+                        wizard.purge_line_ids.browse(
+                            [line.id for line, _name in chunk]
+                        ).purge()
+                        env.cr.commit()
+                        ok += len(chunk)
+                        previous[label].update(n for _l, n in chunk)
+                    except Exception:
+                        recover()
+                        for line, name in chunk:
+                            step(label, name, ok + 1, total)
+                            try:
+                                line.purge()
+                                # Valider ENTRÉE PAR ENTRÉE : un refus plus
+                                # loin ne doit pas emporter ce qui vient
+                                # d'être réparé.
+                                env.cr.commit()
+                                ok += 1
+                                previous[label].add(name)
+                            except Exception as exc:
+                                recover()
+                                errors.append([name, texte(exc, 160)])
+                if todo:
+                    step(label, t_batch, ok, total)
             purged_this_round += ok
             this_round.append({"kind": label, "purged": ok,
                                "errors": errors, "would": would})
@@ -238,7 +549,10 @@ def build_script(max_round, dry_run):
         "start": START,
         "end": END,
         "step": STEP,
-        "all_label": "the whole batch",
+        "chunk": CHUNK,
+        "quiet_chunk": QUIET_CHUNK,
+        "batch_label": BATCH_LABEL,
+        "quiet_label": QUIET_LABEL,
     }
 
 
@@ -348,10 +662,11 @@ GRACE = 20
 def run_shell(database, config_path, script, timeout=3600, echo=None):
     """Pousser le script dans « odoo-bin shell » et rendre son rapport.
 
-    On LIT au fil de l'eau plutôt que de tout capturer : ce nettoyage dure
-    des minutes sur une grosse base, et sans rien afficher avant la fin, un
-    travail qui avance et un blocage se ressemblent trait pour trait —
-    c'est ainsi qu'on interrompt une réparation à moitié faite.
+    On LIT au fil de l'eau plutôt que de tout capturer : sur une base qui
+    porte des milliers de modules, ce nettoyage dure des minutes, et une
+    sortie capturée n'affiche rien avant la fin. Un travail qui avance et
+    un blocage se ressemblent alors trait pour trait, et l'on interrompt
+    une réparation à moitié faite.
 
     Les journaux d'Odoo se mêlent à la sortie, d'où les sentinelles : on ne
     lit comme rapport que ce qui est entre elles. Leur absence est une
@@ -392,6 +707,8 @@ def run_shell(database, config_path, script, timeout=3600, echo=None):
     minuteur.daemon = True
     minuteur.start()
     lst_line = []
+    if not script.startswith(CODING):
+        script = CODING + script
     try:
         process.stdin.write(script)
         process.stdin.close()
@@ -440,10 +757,12 @@ def make_echo(depart):
         if etiquette == "pass":
             print(f"   [{secondes:>4}s] {t('pass')} {reste}")
         else:
-            print(
-                f"   [{secondes:>4}s] {t(LABEL.get(etiquette, etiquette))}"
-                f" — {t(reste) if reste == 'the whole batch' else reste}"
-            )
+            # « 50/1703 purged by batch » : seul le libellé après le compteur
+            # se traduit, un nom de module ou de colonne reste tel quel.
+            compteur, _, nom = reste.partition(" ")
+            if nom in (BATCH_LABEL, QUIET_LABEL):
+                reste = f"{compteur} {t(nom)}"
+            print(f"   [{secondes:>4}s] {t(LABEL.get(etiquette, etiquette))} — {reste}")
 
     return echo
 
@@ -461,8 +780,35 @@ def leftovers(report):
     return lst
 
 
+def kept_lines(report):
+    """Les lignes qui disent ce qu'un module de la base a gardé.
+
+    Une entrée gardée n'est pas un reste : son module est dans la base. Un
+    module installé que le registre ne charge pas est nommé comme tel,
+    c'est la panne à corriger avant le palier suivant.
+    """
+    lst = report.get("kept") or []
+    if not lst:
+        return []
+    lines = [
+        f"🛡 {len(lst)} {t('entries kept, owned by a module of the database')}"
+        " :"
+    ]
+    for kind, name, module, loaded in lst[:30]:
+        motif = (
+            f"{t('installed module')}: {module}"
+            if loaded
+            else f"{t('installed module not loaded')}: {module}"
+        )
+        lines.append(f"   - [{kind}] {name} — {motif}")
+    if len(lst) > 30:
+        lines.append(f"   … {len(lst) - 30} {t('more')}")
+    return lines
+
+
 def render(report, database):
     lines = [f"🧹 {t('Database cleanup on')} '{database}'"]
+    lines.extend(kept_lines(report))
     # La simulation ne répare rien : la présenter comme un échec ferait
     # croire à 585 refus là où il n'y a que 585 candidats.
     lst_would = [

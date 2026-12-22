@@ -44,7 +44,7 @@ description: >-
 ## Version d'Odoo
 
 ```bash
-make switch_odoo_18          # 12 à 18 : change de version, puis make config_gen_all
+make switch_odoo_18          # 8 à 20 : change de version, puis make config_gen_all
 make switch_odoo_18_update FREEZE=1   # idem, et régénère le manifeste puis repo sync ; Poetry n'est pas touché
 ```
 
@@ -146,8 +146,8 @@ d'addons suit la norme qu'il déclare (`format_addon.py --explain`).
 
 ## Commiter dans un dépôt d'addons
 
-Le clone du dépôt vit dans le checkout principal (un worktree d'ERPLibre
-n'a pas `odoo<V>/addons`). Sur un checkout gelé, il est en HEAD détachée :
+Le clone du dépôt vit dans le checkout principal (un worktree simple
+d'ERPLibre n'a pas `odoo<V>/addons`). Sur un checkout gelé, il est en HEAD détachée :
 un commit qui y est fait est perdu de vue au repo sync suivant. Brancher
 d'abord :
 
@@ -186,7 +186,7 @@ ignorée de `private/`.
   checkout principal. Les tests qui lisent les modules d'Odoo y échouent
   faute d'`odoo<V>/`, sans que ce soit une régression : les relancer dans
   le checkout principal avant de conclure.
-- Une instance Odoo exige le checkout principal.
+- Une instance Odoo exige le checkout principal, ou un checkout de travail.
 - Les hooks et `check_comment_hygiene.py` lisent
   `<racine>/private/noms_interdits.txt`, absent d'un worktree : sans lui,
   aucun nom de client n'est reconnu, sans avertissement. Copier ce fichier
@@ -195,6 +195,17 @@ ignorée de `private/`.
   checkout principal fait relire au rapport d'hygiène les fichiers de ce
   checkout-là, pas ceux qu'on commit.
 
+
+### Checkout de travail
+
+TODO › Execute › Git repository › Working checkouts
+(`script/git/worktree_checkout.py create|add-version|list|remove|mirror|prune`)
+crée un ERPLibre complet de plus, pour une migration de plus en parallèle :
+ses dépôts `odoo<V>/` sont synchronisés par `repo --reference` sur le
+checkout principal, `.venv.erplibre` et le venv d'Odoo y sont liés, comme
+`private/odoo` et `private/postgresql`. Odoo et `./todo.sh migration` y
+tournent ; un commit dans un dépôt d'addons se fait pourtant dans le
+checkout principal.
 ## TODO → commande
 
 | Menu TODO | Commande |

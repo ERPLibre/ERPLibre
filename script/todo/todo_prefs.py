@@ -44,6 +44,31 @@ DEFAULTS = {
     "chat_ui": "ask",
     # Interface de la migration Odoo : "ask" / "tui" / "cli".
     "migration_ui": "ask",
+    # PostgreSQL de la migration : "system" (le serveur du système) ou "16"
+    # (cluster de script/database/migration_cluster.py, pour une sauvegarde
+    # produite par un PostgreSQL 16 ou plus ancien).
+    "migration_postgresql": "system",
+    # Lot de migrations (script/todo/migration_batch_tui.py) : True fait
+    # migrer la première base du lot dans ce checkout, les autres dans des
+    # checkouts de travail ; False donne un checkout de travail à chacune.
+    "migration_batch_first_here": False,
+    # Largeur du volet latéral de chaque écran du lot (+ / - / 0), en
+    # colonnes : {"prepare": <n>, "dashboard": <n>}. Une entrée absente
+    # garde la largeur par défaut de l'écran
+    # (migration_batch_tui.PANE_DEFAULT).
+    "migration_batch_pane_widths": {},
+    # Multiplexeur des sessions de migration (script/todo/tmux_session.py) :
+    # "byobu" (tmux habillé, F6 détache) ou "tmux". byobu absent → tmux.
+    "migration_multiplexer": "byobu",
+    # Checkouts de travail (script/git/worktree_checkout.py), un par
+    # migration en parallèle : "common" les range sous worktree_root,
+    # "beside" à côté du checkout principal, « <checkout>_<nom> ».
+    "worktree_location": "common",
+    "worktree_root": "~/erplibre_worktree",
+    # D'où ils empruntent leurs objets git : "main" (le checkout principal)
+    # ou "mirror" (le miroir dédié worktree_mirror, qu'on crée à part).
+    "worktree_reference": "main",
+    "worktree_mirror": "~/erplibre_worktree/.mirror",
     # Balayage de découverte des serveurs LLM : connexions en vol. Sert
     # seulement quand il est INFÉRIEUR au nombre de sondes, le balayage
     # plafonnant à celui-ci — un /24 sur douze ports en compte 3 048. Monter

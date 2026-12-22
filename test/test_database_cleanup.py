@@ -18,6 +18,8 @@ simulé. C'est la seule façon de vérifier l'ordre, l'isolement des refus et
 l'arrêt de la boucle sans lancer Odoo sur une vraie base.
 """
 
+import ast
+import itertools
 import os
 import sys
 import time
@@ -28,11 +30,14 @@ sys.path.insert(0, os.path.join(REPO, "script", "odoo", "migration"))
 
 import database_cleanup as cleanup  # noqa: E402
 
+# Des id uniques : browse() choisit les lignes d'un paquet par leur id.
+NEXT_ID = itertools.count(1)
+
 
 class FakeLine:
     def __init__(self, name, fails=0, journal=None):
         self.name = name
-        self.id = abs(hash(name)) % 10000
+        self.id = next(NEXT_ID)
         self.fails = fails  # nombre de refus avant de céder
         self.journal = journal if journal is not None else []
         self.purged = False
@@ -70,6 +75,15 @@ class FakeRecordset(list):
             line.purge()
         return True
 
+    def browse(self, ids):
+        # Comme un recordset Odoo : browse() rend le sous-ensemble demandé.
+        return FakeRecordset([ln for ln in self if ln.id in ids], self.journal)
+
+    def write(self, values):
+        for line in self:
+            line.purged = values.get("purged", line.purged)
+        return True
+
 
 class FakeWizard:
     def __init__(self, lines, journal=None):
@@ -100,8 +114,22 @@ class FakeCursor:
     le fait échouer tout de suite.
     """
 
-    def __init__(self, journal):
+    def __init__(self, journal, rows=None):
         self.journal = journal
+        # Les réponses SQL de la lecture des propriétaires, par fragment de
+        # requête : vide par défaut, aucun module de la base ne possède rien.
+        self.rows = rows or {}
+        self._last = []
+
+    def execute(self, sql):
+        self._last = []
+        for fragment, rows in self.rows.items():
+            if fragment in sql:
+                self._last = list(rows)
+                break
+
+    def fetchall(self):
+        return self._last
 
     def commit(self):
         self.journal.append(("commit", None))
@@ -239,11 +267,10 @@ class TestTheOrder(unittest.TestCase):
 
 class TestOneEntryCannotSinkThePass(unittest.TestCase):
     def test_a_healthy_category_is_purged_in_ONE_call(self):
-        # LE point du correctif. `purge()` d'un module appelle
-        # button_immediate_uninstall(), qui recharge le registre ENTIER —
-        # 5984 modules à relire. En purgeant ligne par ligne j'en faisais
-        # un rechargement PAR MODULE : mesuré, dix secondes chacun,
-        # dix-sept minutes pour neuf modules, sans rien afficher.
+        # `purge()` d'un module appelle button_immediate_uninstall(), qui
+        # recharge le registre ENTIER. Purger ligne par ligne ferait un
+        # rechargement PAR MODULE, chacun de plusieurs secondes sur une
+        # base qui porte des milliers de modules, sans rien afficher.
         journal = []
         lines = [
             FakeLine("a", journal=journal),
@@ -313,12 +340,195 @@ class TestOneEntryCannotSinkThePass(unittest.TestCase):
         self.assertIn("boom", report["failed"][0][2])
 
 
+MODULES = dict(cleanup.ORDER)["modules"]
+
+
+class FakeModuleTable:
+    """`ir_module_module` et ce qui en dépend, assez pour le tri du script.
+
+    `states` : nom -> état ; `deps` : [(module, dépendance)] ; `data` : les
+    modules qui possèdent des lignes ir_model_data.
+    """
+
+    def __init__(self, states, deps=(), data=(), journal=None):
+        self.states = dict(states)
+        self.deps = list(deps)
+        self.data = set(data)
+        self.journal = journal if journal is not None else []
+
+
+class SqlCursor(FakeCursor):
+    """Répond aux trois requêtes du tri à partir d'une FakeModuleTable."""
+
+    def __init__(self, table):
+        super().__init__(table.journal)
+        self.table = table
+        self.rows = []
+
+    def execute(self, query, params=None):
+        # Sans paramètres : la lecture des propriétaires (ownership), qui
+        # ne trouve ici aucun module à protéger.
+        if not params:
+            self.rows = []
+            return
+        names = set(params[0])
+        table = self.table
+        idle = ("uninstalled", "uninstallable")
+        if "ir_module_module_dependency" in query:
+            self.rows = [
+                (dep,)
+                for module, dep in table.deps
+                if dep in names and table.states.get(module) not in idle
+            ]
+        elif "ir_model_data" in query:
+            self.rows = [(name,) for name in names & table.data]
+        else:
+            self.rows = [(name,) for name in names if table.states.get(name) in idle]
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakeModuleRows:
+    def __init__(self, table, names):
+        self.table = table
+        self.names = names
+
+    def unlink(self):
+        self.table.journal.append(("unlink", tuple(sorted(self.names))))
+        for name in self.names:
+            del self.table.states[name]
+        return True
+
+
+class FakeModuleModel:
+    def __init__(self, table):
+        self.table = table
+
+    def search(self, domain):
+        names = [name for name in domain[0][2] if name in self.table.states]
+        return FakeModuleRows(self.table, names)
+
+
+def run_modules(lines, table):
+    cursor = SqlCursor(table)
+    models = {
+        MODULES: FakeModel(lines),
+        "ir.module.module": FakeModuleModel(table),
+    }
+    return run_script(models, max_round=1, cursor=cursor)
+
+
+def installed(lines, journal):
+    return FakeModuleTable({ln.name: "installed" for ln in lines}, journal=journal)
+
+
+class TestABigModuleBatchCannotRunOutTheClock(unittest.TestCase):
+    """Des milliers de modules obsolètes purgés d'un seul appel dépassent le
+    délai, et l'arrêt annule tout le lot. Le script les sépare : les lignes
+    de modules désinstallés s'effacent sans rechargement du registre, le
+    reste passe par purge() en paquets bornés, chacun validé.
+    """
+
+    def test_uninstalled_rows_are_dropped_without_purge(self):
+        journal = []
+        table = FakeModuleTable(
+            {"x_gone": "uninstalled", "x_broken": "uninstallable"},
+            journal=journal,
+        )
+        lines = [FakeLine(n, journal=journal) for n in ("x_gone", "x_broken")]
+        report, got = run_modules(lines, table)
+        self.assertEqual(report["rounds"][0][0]["purged"], 2)
+        self.assertEqual(table.states, {})
+        # Aucun appel à purge() : c'est lui qui recharge le registre.
+        self.assertFalse([e for e in got if e[0] in ("purge", "purge_batch")])
+        self.assertTrue(all(line.purged for line in lines))
+
+    def test_what_uninstalling_would_touch_still_goes_through_purge(self):
+        journal = []
+        table = FakeModuleTable(
+            {
+                "x_gone": "uninstalled",
+                "x_needed": "uninstalled",
+                "x_owner": "uninstalled",
+                "x_live": "installed",
+                "x_user": "installed",
+            },
+            deps=[("x_user", "x_needed")],
+            data=["x_owner"],
+            journal=journal,
+        )
+        lines = [
+            FakeLine(n, journal=journal)
+            for n in ("x_gone", "x_needed", "x_owner", "x_live")
+        ]
+        report, got = run_modules(lines, table)
+        self.assertIn(("unlink", ("x_gone",)), got)
+        self.assertEqual(got.count(("purge_batch", 3)), 1)
+        self.assertNotIn(("purge", "x_gone"), got)
+        self.assertEqual(report["rounds"][0][0]["purged"], 4)
+
+    def test_the_rest_is_purged_in_bounded_committed_chunks(self):
+        journal = []
+        total = cleanup.CHUNK * 2 + 3
+        lines = [FakeLine(f"x_mod_{i}", journal=journal) for i in range(total)]
+        report, got = run_modules(lines, installed(lines, journal))
+        sizes = [size for kind, size in got if kind == "purge_batch"]
+        self.assertEqual(sizes, [cleanup.CHUNK, cleanup.CHUNK, 3])
+        self.assertEqual(report["rounds"][0][0]["purged"], total)
+        # Un COMMIT suit chaque paquet : un arrêt garde ce qui est fait.
+        # (La première validation suit la création de l'assistant.)
+        kinds = [entry[0] for entry in got if entry[0] != "purge"]
+        self.assertEqual(kinds, ["commit"] + ["purge_batch", "commit"] * 3)
+
+    def test_a_refused_chunk_isolates_only_its_own_lines(self):
+        journal = []
+        total = cleanup.CHUNK + 2
+        lines = [FakeLine(f"x_mod_{i}", journal=journal) for i in range(total)]
+        lines[-1].fails = 99
+        report, got = run_modules(lines, installed(lines, journal))
+        entry = report["rounds"][0][0]
+        self.assertEqual(entry["purged"], total - 1)
+        self.assertEqual([name for name, _msg in entry["errors"]], [lines[-1].name])
+        # Le premier paquet, sain, n'est jamais repassé ligne à ligne.
+        self.assertEqual(got.count(("purge", lines[0].name)), 1)
+
+    def test_the_progress_is_announced_per_chunk(self):
+        import contextlib
+        import io
+
+        journal = []
+        total = cleanup.CHUNK + 20
+        lines = [FakeLine(f"x_mod_{i}", journal=journal) for i in range(total)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run_modules(lines, installed(lines, journal))
+        steps = [
+            line[len(cleanup.STEP) :].strip()
+            for line in out.getvalue().splitlines()
+            if line.startswith(cleanup.STEP)
+        ]
+        label = cleanup.BATCH_LABEL
+        self.assertIn(f"modules {cleanup.CHUNK}/{total} {label}", steps)
+        self.assertIn(f"modules {total}/{total} {label}", steps)
+
+    def test_the_relay_translates_the_progress_label(self):
+        import contextlib
+        import io
+
+        echo = cleanup.make_echo(time.monotonic())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            echo(f"modules 50/120 {cleanup.BATCH_LABEL}")
+        self.assertIn(f"50/120 {cleanup.t(cleanup.BATCH_LABEL)}", out.getvalue())
+
+
 class TestTheReportSurvivesAnything(unittest.TestCase):
     """Sans rapport, on ne sait même pas si la base a été touchée.
 
-    Vécu : `create({})` échouait, l'erreur était notée mais la transaction
-    restait AVORTÉE. La lecture de nom suivante mourait dessus, hors de tout
-    garde, et le script entier s'arrêtait — aucun rapport, juste une trace.
+    Quand `create({})` échoue, l'erreur est notée mais la transaction reste
+    AVORTÉE. Une lecture de nom faite hors de tout garde meurt alors dessus,
+    et le script entier s'arrête — aucun rapport, juste une trace.
     """
 
     def test_reading_the_names_is_inside_the_guard(self):
@@ -368,18 +578,35 @@ class TestTheReportSurvivesAnything(unittest.TestCase):
 class TestTheSilenceThatLookedLikeAHang(unittest.TestCase):
     """Dix-sept minutes sans une ligne, et l'on croit à une boucle infinie.
 
-    Vécu, sur test_neutralize_upgrade_16 : l'outil affichait « ⧖ Nettoyage
-    de … » puis PLUS RIEN. Le processus travaillait — zéro verrou en
-    attente, des requêtes qui changeaient à chaque instantané — mais un
-    travail qui avance et un blocage se ressemblent trait pour trait quand
-    aucun des deux ne parle. On interrompt alors une réparation à moitié
+    Un outil qui affiche « ⧖ Nettoyage de … » puis PLUS RIEN peut très bien
+    travailler — aucun verrou en attente, des requêtes qui changent à chaque
+    instantané — mais un travail qui avance et un blocage se ressemblent
+    trait pour trait quand aucun des deux ne parle. On interrompt alors une réparation à moitié
     faite, ce qui est le pire des deux mondes.
     """
 
     def test_the_pushed_script_announces_what_it_does(self):
         source = cleanup.build_script(1, False)
         self.assertIn(cleanup.STEP, source)
-        self.assertIn("flush=True", source)
+        self.assertIn("sys.stdout.flush()", source)
+
+    def test_the_pushed_script_stays_python_2(self):
+        """Il est exécuté par le shell de la version active, Odoo 10 et son
+        Python 2.7 compris : une f-string ou un print(..., flush=) y est une
+        erreur de syntaxe, et le nettoyage meurt avant d'avoir commencé."""
+        arbre = ast.parse(cleanup.build_script(1, False))
+        self.assertFalse(
+            [n for n in ast.walk(arbre) if isinstance(n, ast.JoinedStr)]
+        )
+        self.assertFalse(
+            [
+                k
+                for n in ast.walk(arbre)
+                if isinstance(n, ast.Call)
+                for k in n.keywords
+                if k.arg == "flush"
+            ]
+        )
 
     def test_it_announces_each_pass(self):
         source = cleanup.build_script(1, False)
@@ -552,17 +779,71 @@ class TestTheSilenceThatLookedLikeAHang(unittest.TestCase):
         )
 
 
+class TestTheScriptDeclaresItsEncoding(unittest.TestCase):
+    """Odoo 9 et 10 lisent l'entrée du shell comme un fichier Python 2.
+
+    Un script non ASCII sans déclaration d'encodage y meurt en erreur de
+    syntaxe avant sa première ligne, et le rapport manque.
+    """
+
+    def pousser(self, script):
+        import io
+
+        class FauxProcessus:
+            def __init__(self):
+                self.stdin = io.StringIO()
+                self.stdin.close = lambda: None
+                self.stdout = iter(
+                    [f"{cleanup.START}\n", "{}\n", f"{cleanup.END}\n"]
+                )
+                self.pid = -1
+
+            def wait(self, timeout=None):
+                return 0
+
+            def poll(self):
+                return 0
+
+        class FauxGroupe:
+            """Le groupe de lib_processus autour du faux processus."""
+
+            code = 0
+
+            def __init__(self, processus):
+                self.processus = processus
+
+            def attendre(self, timeout=None):
+                return 0
+
+            def vivant(self):
+                return False
+
+            def tuer(self, grace=None):
+                return 0
+
+        faux = FauxProcessus()
+        original = cleanup.lib_processus.lancer
+        cleanup.lib_processus.lancer = lambda *a, **kw: FauxGroupe(faux)
+        self.addCleanup(setattr, cleanup.lib_processus, "lancer", original)
+        cleanup.run_shell("db", "./config.conf", script)
+        return faux.stdin.getvalue()
+
+    def test_un_script_sans_declaration_la_recoit(self):
+        envoye = self.pousser("print('modèle')\n")
+        self.assertEqual(envoye, "# -*- coding: utf-8 -*-\nprint('modèle')\n")
+
+    def test_une_declaration_presente_n_est_pas_doublee(self):
+        envoye = self.pousser(cleanup.SHELL_SCRIPT)
+        self.assertEqual(envoye, cleanup.SHELL_SCRIPT)
+
+
 class TestTheCascadeThatKilledEverything(unittest.TestCase):
-    """Vécu, sur test_neutralize_upgrade_13 : sept catégories mortes d'une.
+    """Une catégorie en échec ne doit pas emporter les six autres.
 
-       passe 1 : 0 purgés
-    ⚠️ 0 purgés ; 7 n'ont pas pu l'être :
-       - [modules] - : savepoint "10eb6971..." does not exist
-       - [columns] - : current transaction is aborted, commands ignored
-       ... et ainsi de suite jusqu'à la dernière.
-
-    Une seule panne, six victimes. La cause n'était pas dans OCA mais chez
-    nous : on n'a jamais remis la transaction d'aplomb après l'échec.
+    Une entrée qui échoue laisse la transaction avortée ; si rien ne la
+    remet d'aplomb, chaque catégorie suivante meurt sur « savepoint does
+    not exist » ou « current transaction is aborted », et le rapport
+    annonce 0 purgé sur toute la ligne pour une seule panne.
     """
 
     def build(self):
@@ -632,6 +913,38 @@ class TestADeadCreateDoesNotContaminate(unittest.TestCase):
 
 
 class TestGoingRoundAgain(unittest.TestCase):
+    def test_an_entry_back_after_its_purge_is_a_leftover(self):
+        # Un module laissé « to remove » : purge() rend la main sans
+        # erreur, et find() le ramène à la passe suivante. Le recompter
+        # faisait tourner toutes les passes pour annoncer « rien ne reste ».
+        journal = []
+
+        class Revenant(FakeLine):
+            def purge(self):
+                self.journal.append(("purge", self.name))
+                return True
+
+        modele = cleanup.ORDER[1][1]
+        models = {
+            modele: FakeModel(
+                [
+                    Revenant("coince", journal=journal),
+                    FakeLine("sain", journal=journal),
+                ]
+            )
+        }
+        report, _got = run_script(models, max_round=10)
+        self.assertEqual(len(report["rounds"]), 2)
+        self.assertEqual(report["rounds"][0][0]["purged"], 2)
+        self.assertEqual(report["rounds"][1][0]["purged"], 0)
+        self.assertEqual(
+            [nom for nom, _msg in report["rounds"][1][0]["errors"]],
+            ["coince"],
+        )
+        self.assertEqual(journal.count(("purge", "coince")), 1)
+        restes = cleanup.leftovers(report)
+        self.assertEqual([nom for _k, nom, _m in restes], ["coince"])
+
     def test_what_one_pass_refused_the_next_may_take(self):
         # LE point, et la raison même de boucler : une entrée refuse TANT QUE
         # sa voisine est là. Une ligne qui guérirait toute seule n'existe pas
@@ -989,6 +1302,202 @@ class TestItRefusesTheWrongOdooVersion(unittest.TestCase):
         cleanup.checkout_version = lambda: None
         self.addCleanup(setattr, cleanup, "checkout_version", original_checkout)
         self.assertIsNone(cleanup.require_matching_version("db"))
+
+
+def ligne_de(nom, **attributs):
+    """Une ligne d'assistant avec les champs que lit la protection."""
+    import types
+
+    line = FakeLine(nom)
+    for cle, valeur in attributs.items():
+        setattr(line, cle, types.SimpleNamespace(**valeur))
+    return line
+
+
+# Un module installé que le registre ne charge pas (x_lot_edit) et un
+# module chargé (x_dossier_lot) qui ajoute une colonne à un modèle tiers.
+PROPRIETAIRES = {
+    "SELECT name FROM ir_module_module": [("x_lot_edit",), ("x_dossier_lot",)],
+    "FROM ir_model m": [("x.lot.edit", "x_lot_edit")],
+    "information_schema.columns": [(1,)],
+    "FROM ir_model_fields f": [
+        ("x.dossier", "lot_edit_id", "x_dossier_lot", None),
+        ("x.lot.edit", "group_ids", "x_lot_edit", "x_lot_edit_group_rel"),
+    ],
+    "FROM ir_model_relation r": [("x_lot_edit_field_rel", "x_lot_edit")],
+}
+
+
+class TestWhatAModuleOfTheDatabaseOwnsStays(unittest.TestCase):
+    """Un module installé mais non chargé garde ses modèles, ses tables,
+    ses colonnes et ses xmlid : les purger détruit les données que sa
+    propre migration attend au palier suivant."""
+
+    def lancer(self, models, rows=PROPRIETAIRES, dry_run=False):
+        import json
+
+        journal = []
+        cursor = FakeCursor(journal, rows=rows)
+        env = FakeEnv(models, journal, cursor=cursor)
+        env.registry = type("R", (), {"_init_modules": {"x_dossier_lot"}})()
+        namespace = {"env": env}
+        exec(cleanup.build_script(1, dry_run), namespace)  # noqa: S102
+        return json.loads(json.dumps(namespace["report"]))
+
+    def test_models_tables_columns_and_data_of_owned_modules_stay(self):
+        lignes = {
+            "models": [ligne_de("x.lot.edit"), ligne_de("x.orphelin")],
+            "tables": [
+                ligne_de("x_lot_edit"),
+                ligne_de("x_lot_edit_field_rel"),
+                ligne_de("x_lot_edit_group_rel"),
+                ligne_de("x_table_morte"),
+            ],
+            "columns": [
+                ligne_de("lot_edit_id", model_id={"model": "x.dossier"}),
+                # Même nom de colonne, autre modèle : elle part.
+                ligne_de("lot_edit_id", model_id={"model": "x.autre"}),
+            ],
+            "data": [
+                ligne_de(
+                    "x_lot_edit.action", data_id={"module": "x_lot_edit"}
+                ),
+                ligne_de("x_parti.vue", data_id={"module": "x_parti"}),
+            ],
+        }
+        models = {
+            model: FakeModel(lignes[kind])
+            for kind, model in cleanup.ORDER
+            if kind in lignes
+        }
+        report = self.lancer(models)
+        purge = {
+            kind: [line.name for line in lignes[kind] if line.purged]
+            for kind in lignes
+        }
+        self.assertEqual(purge["models"], ["x.orphelin"])
+        self.assertEqual(purge["tables"], ["x_table_morte"])
+        self.assertEqual(purge["columns"], ["lot_edit_id"])
+        self.assertFalse(lignes["columns"][0].purged)
+        self.assertTrue(lignes["columns"][1].purged)
+        self.assertEqual(purge["data"], ["x_parti.vue"])
+        gardes = {(k, n): (m, charge) for k, n, m, charge in report["kept"]}
+        self.assertEqual(
+            gardes[("models", "x.lot.edit")], ("x_lot_edit", False)
+        )
+        self.assertEqual(
+            gardes[("columns", "lot_edit_id")], ("x_dossier_lot", True)
+        )
+        self.assertIn(("tables", "x_lot_edit_group_rel"), gardes)
+        self.assertIn(("tables", "x_lot_edit_field_rel"), gardes)
+        self.assertEqual(len(report["kept"]), 6)
+
+    def test_kept_entries_are_not_announced_in_a_dry_run(self):
+        models = {
+            "cleanup.purge.wizard.table": FakeModel(
+                [ligne_de("x_lot_edit"), ligne_de("x_table_morte")]
+            )
+        }
+        report = self.lancer(models, dry_run=True)
+        would = [n for e in report["rounds"][0] for n in e["would"]]
+        self.assertEqual(would, ["x_table_morte"])
+
+    def test_unreadable_ownership_purges_nothing_it_protects(self):
+        class Muet(FakeCursor):
+            def execute(self, sql):
+                raise RuntimeError("relation absente")
+
+        lignes = [ligne_de("x_table_morte")]
+        journal = []
+        env = FakeEnv(
+            {"cleanup.purge.wizard.table": FakeModel(lignes)},
+            journal,
+            cursor=Muet(journal),
+        )
+        namespace = {"env": env}
+        exec(cleanup.build_script(1, False), namespace)  # noqa: S102
+        self.assertFalse(lignes[0].purged)
+        self.assertTrue(namespace["report"]["failed"])
+
+    def test_an_installed_module_without_code_is_not_uninstalled(self):
+        # La purge OCA des modules désinstalle un module installé sans
+        # code ; ses tables partaient alors à la passe suivante.
+        lignes = [ligne_de("x_lot_edit"), ligne_de("x_parti")]
+        report = self.lancer(
+            {"cleanup.purge.wizard.module": FakeModel(lignes)}
+        )
+        self.assertFalse(lignes[0].purged)
+        self.assertTrue(lignes[1].purged)
+        self.assertEqual(
+            report["kept"], [["modules", "x_lot_edit", "x_lot_edit", False]]
+        )
+
+    def test_the_kept_list_is_the_one_of_the_last_pass(self):
+        # Une entrée gardée à une passe puis purgée à la suivante ne reste
+        # pas annoncée comme gardée.
+        import json
+
+        class Changeant(FakeCursor):
+            passes = 0
+
+            def execute(self, sql):
+                if "SELECT name FROM ir_module_module" in sql:
+                    Changeant.passes += 1
+                rows = self.rows if Changeant.passes < 2 else {}
+                self._last = []
+                for fragment, valeur in rows.items():
+                    if fragment in sql:
+                        self._last = list(valeur)
+                        break
+
+        lignes = [ligne_de("x_lot_edit"), ligne_de("x_table_morte")]
+        journal = []
+        env = FakeEnv(
+            {"cleanup.purge.wizard.table": FakeModel(lignes)},
+            journal,
+            cursor=Changeant(journal, rows=PROPRIETAIRES),
+        )
+        env.registry = type("R", (), {"_init_modules": set()})()
+        namespace = {"env": env}
+        exec(cleanup.build_script(3, False), namespace)  # noqa: S102
+        report = json.loads(json.dumps(namespace["report"]))
+        self.assertTrue(lignes[0].purged)
+        self.assertEqual(report["kept"], [])
+
+    def test_a_table_with_its_own_name_is_known_by_its_columns(self):
+        # Un modèle protégé dont la table ne porte pas le nom deviné : la
+        # table se reconnaît à ses colonnes, toutes des champs du modèle.
+        rows = dict(PROPRIETAIRES)
+        rows["FROM ir_model_fields f"] = [
+            ("x.lot.edit", "name", "x_lot_edit", None),
+            ("x.lot.edit", "lot_id", "x_lot_edit", None),
+        ]
+        rows["information_schema.columns"] = [
+            ("id",),
+            ("name",),
+            ("lot_id",),
+            ("create_uid",),
+        ]
+        lignes = [ligne_de("x_ancien_nom")]
+        report = self.lancer(
+            {"cleanup.purge.wizard.table": FakeModel(lignes)}, rows=rows
+        )
+        self.assertFalse(lignes[0].purged)
+        self.assertEqual(
+            report["kept"],
+            [["tables", "x_ancien_nom", "x_lot_edit", False]],
+        )
+
+    def test_the_render_names_the_module_not_loaded(self):
+        report = {
+            "rounds": [[]],
+            "missing": [],
+            "failed": [],
+            "kept": [["tables", "x_lot_edit", "x_lot_edit", False]],
+        }
+        texte = cleanup.render(report, "db")
+        self.assertIn("x_lot_edit", texte)
+        self.assertIn(cleanup.t("installed module not loaded"), texte)
 
 
 if __name__ == "__main__":

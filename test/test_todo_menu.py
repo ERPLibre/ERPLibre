@@ -828,6 +828,7 @@ class TestDatabaseMenuNumbering(MenuCoherence, unittest.TestCase):
         "Download database": "download_database_backup_cli",
         "Restore from backup": "restore_from_database",
         "Duplicate a database": "duplicate_database",
+        "Upgrade the PostgreSQL server": "execute_postgresql_upgrade",
         "Erase databases": "drop_database",
     }
 
@@ -910,6 +911,15 @@ class TestGitMenuNumbering(MenuCoherence, unittest.TestCase):
         "🗑  Delete a worktree": "_git_worktree_supprimer",
         "🧽 Forget the worktrees whose directory is gone": "_git_worktree_nettoyer",
         "📍 Find the worktree that holds a branch": "_git_worktree_branche",
+        "🧳 List the working checkouts (one per migration)": (
+            "_wt_checkout_lister"
+        ),
+        "➕ Create a working checkout": "_wt_checkout_creer",
+        "📦 Add an Odoo version to a working checkout": (
+            "_wt_checkout_ajouter_version"
+        ),
+        "🗑  Remove a working checkout": "_wt_checkout_retirer",
+        "🪞 Create or update the dedicated mirror": "_wt_checkout_miroir",
         "📋 List the pull requests of an organisation": "_git_lister_pull_requests",
         "📬 Open a pull request from the current branch": "_git_creer_pull_request",
         "🚦 Status of my pull requests (review, CI, merged)": "_git_statut_mes_pull_requests",
@@ -984,10 +994,42 @@ class TestGitMenuSections(unittest.TestCase):
             rangs.append((section, libelle))
         return rangs
 
-    def test_sections_and_order(self):
+    def tous(self, config):
+        """Le menu Git déplié : les dépôts, puis chaque sous-menu, dans
+        l'ordre où le menu les offre."""
+        groupes = self.obj._git_menu_groups(config)
+        cles = ["repositories"] + [c for c, _m in self.TODO._GIT_SUBMENUS]
+        choices = []
+        for cle in cles:
+            titre, entrees = groupes[cle]
+            choices += [{"section": titre}, *entrees]
+        return self.libelles(choices)
+
+    def test_top_menu_offers_the_repositories_then_one_entry_per_subject(
+        self,
+    ):
+        from collections import Counter
+
         from script.todo.todo_i18n import t
 
         rangs = self.libelles(self.obj._git_menu_choices(self.config))
+        self.assertEqual(
+            Counter(section for section, _l in rangs),
+            {t("Repositories"): 5, t("Code"): 5, t("Other"): 4},
+        )
+        self.assertIn((t("Code"), f"🧳 {t('Working checkouts')} (5)"), rangs)
+        methodes = [
+            c["method"]
+            for c in self.obj._git_menu_choices(self.config)
+            if c.get("method", "").startswith("prompt_execute_git_")
+            and c["method"] != "prompt_execute_git_repo"
+        ]
+        self.assertEqual(methodes, [m for _c, m in self.TODO._GIT_SUBMENUS])
+
+    def test_sections_and_order(self):
+        from script.todo.todo_i18n import t
+
+        rangs = self.tous(self.config)
         self.assertEqual(
             rangs,
             [
@@ -1034,6 +1076,20 @@ class TestGitMenuSections(unittest.TestCase):
                     t("📍 Find the worktree that holds a branch"),
                 ),
                 (
+                    t("Working checkouts"),
+                    t("🧳 List the working checkouts (one per migration)"),
+                ),
+                (t("Working checkouts"), t("➕ Create a working checkout")),
+                (
+                    t("Working checkouts"),
+                    t("📦 Add an Odoo version to a working checkout"),
+                ),
+                (t("Working checkouts"), t("🗑  Remove a working checkout")),
+                (
+                    t("Working checkouts"),
+                    t("🪞 Create or update the dedicated mirror"),
+                ),
+                (
                     t("Pull requests"),
                     t("📋 List the pull requests of an organisation"),
                 ),
@@ -1062,16 +1118,20 @@ class TestGitMenuSections(unittest.TestCase):
         )
 
     def test_no_section_holds_more_than_five_entries(self):
-        """Au-delà de cinq entrées, une section se lit mal : on la coupe."""
+        """Au-delà de cinq entrées, une section se lit mal : on la coupe.
+        Vaut pour le menu Git comme pour chacun de ses sous-menus."""
         from collections import Counter
 
-        rangs = self.libelles(self.obj._git_menu_choices(self.config))
-        trop = {
-            section: nombre
-            for section, nombre in Counter(s for s, _l in rangs).items()
-            if nombre > 5
-        }
-        self.assertEqual(trop, {})
+        for rangs in (
+            self.tous(self.config),
+            self.libelles(self.obj._git_menu_choices(self.config)),
+        ):
+            trop = {
+                section: nombre
+                for section, nombre in Counter(s for s, _l in rangs).items()
+                if nombre > 5
+            }
+            self.assertEqual(trop, {})
 
     def test_an_entry_without_group_lands_in_tools(self):
         """« Ajouter une automatisation » écrit une entrée sans groupe."""
@@ -1079,12 +1139,13 @@ class TestGitMenuSections(unittest.TestCase):
 
         ajout = {"prompt_description": "X", "bash_command": "true"}
         inconnu = dict(ajout, prompt_description="Y", menu_group="zzz")
-        rangs = self.libelles(self.obj._git_menu_choices([ajout, inconnu]))
+        rangs = self.tous([ajout, inconnu])
         self.assertIn((t("Tools"), "X"), rangs)
         self.assertIn((t("Tools"), "Y"), rangs)
 
     def test_the_typed_number_skips_the_sections(self):
-        """[27] est l'éditeur vim, après vingt-six entrées et sept sections."""
+        """[12] ouvre la configuration git (après cinq dépôts et six
+        sujets), où [3] est l'éditeur vim ; [0] revient au menu Git."""
         from unittest import mock
 
         self.obj.config_file = mock.Mock()
@@ -1092,7 +1153,10 @@ class TestGitMenuSections(unittest.TestCase):
         appels = []
         with (
             mock.patch.object(self.TODO, "fill_help_info", return_value=""),
-            mock.patch("script.todo.todo.click.prompt", side_effect=["27", "1", "0"]),
+            mock.patch(
+                "script.todo.todo.click.prompt",
+                side_effect=["12", "3", "0", "1", "0"],
+            ),
             mock.patch.object(
                 self.TODO,
                 "execute_from_configuration",
@@ -2421,12 +2485,14 @@ class TestUpdateMenuNumbering(MenuCoherence, unittest.TestCase):
 
     SOURCE = TODO_DIR / "todo.py"
     ENTRY = "def prompt_execute_update(self):"
-    END = "def _update_odoo_migration(self):"
+    END = "def _update_odoo_migration(self"
     MINIMUM = 1
 
     EXPECTED = {
         "Upgrade Odoo - Migration Database": "_update_odoo_migration",
+        "Migration dashboard": "_migration_dashboard",
         "Upgrade Poetry - Dependency of Odoo": "upgrade_poetry",
+        "Migration reports - archive index": "_migration_reports",
     }
 
 
@@ -2512,11 +2578,12 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
         menu.fill_help_info = lambda choices: ""
         menu.execute_from_configuration = mock.Mock()
         menu._update_odoo_migration = mock.Mock()
+        menu._migration_dashboard = mock.Mock()
         menu.upgrade_poetry = mock.Mock()
-        with (
-            mock.patch.object(module.click, "prompt", side_effect=saisies),
-            redirect_stdout(io.StringIO()) as sortie,
-        ):
+        menu._migration_reports = mock.Mock()
+        with mock.patch.object(
+            module.click, "prompt", side_effect=saisies
+        ), redirect_stdout(io.StringIO()) as sortie:
             rendu = menu.prompt_execute_update()
         introuvable = module.t("Command not found !") in sortie.getvalue()
         return menu, rendu, introuvable
@@ -2527,7 +2594,9 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
         attendus = {
             "1": "execute_from_configuration",
             "2": "_update_odoo_migration",
-            "3": "upgrade_poetry",
+            "3": "_migration_dashboard",
+            "4": "upgrade_poetry",
+            "5": "_migration_reports",
         }
         for rang, methode in attendus.items():
             with self.subTest(rang=rang):
@@ -2543,7 +2612,7 @@ class TestPremiereEntreeJoignable(unittest.TestCase):
                     )
 
     def test_update_refuse_le_rang_au_dela_de_la_liste(self):
-        menu, rendu, introuvable = self.lancer_update(["4", "0"])
+        menu, rendu, introuvable = self.lancer_update(["6", "0"])
         self.assertIs(rendu, False)
         self.assertTrue(introuvable)
 
