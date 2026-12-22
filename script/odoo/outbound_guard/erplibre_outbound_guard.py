@@ -30,7 +30,17 @@ Ce que chaque remplacement fait :
   db.backup (auto_backup)  action_backup, action_backup_all et cleanup ne
                            font rien
   ir.cron                  _process_jobs et method_direct_trigger ne
-                           lancent rien
+                           lancent rien ; en Odoo 8 et 9, que le fil des
+                           tâches appelle directement, _acquire_job rend
+                           False, « rien à prendre », qui clôt sa boucle
+
+Les chemins des modules visés changent avec la version : « openerp » en
+Odoo 8 et 9, les modèles du cœur sous base/ir/ jusqu'à Odoo 11, sous
+base/models/ ensuite. TARGETS les nomme tous.
+
+Le chercheur d'import parle les deux protocoles : find_spec pour Python 3,
+find_module et load_module (PEP 302) pour Python 2.7, celui d'Odoo 8 à 10,
+qui appelle find_module sur chaque chercheur à chaque import.
 
 Chaque blocage s'ajoute, en une ligne JSON, au fichier que nomme
 JOURNAL_ENV ; l'import d'Odoo y écrit une ligne « armed » par processus,
@@ -46,6 +56,9 @@ import time
 _logger = logging.getLogger("erplibre.outbound_guard")
 
 GUARD_ENV = "ERPLIBRE_OUTBOUND_GUARD"
+# Le paquet d'Odoo : « openerp » en 8 et 9, « odoo » ensuite. Son import
+# écrit la ligne « armed ».
+ROOTS = ("odoo", "openerp")
 JOURNAL_ENV = "ERPLIBRE_OUTBOUND_JOURNAL"
 
 # {module importé: [(nom de méthode, fabrique du remplacement)]}.
@@ -88,9 +101,10 @@ def _ids(self):
 
 def no_mail_send(original):
     def _send(self, *args, **kwargs):
-        journal("mail_blocked", db=_base(self), ids=_ids(self))
+        ids = _ids(self)
+        journal("mail_blocked", db=_base(self), ids=ids)
         _logger.warning(
-            "outbound guard: %s mail.mail kept outgoing, not sent", len(self)
+            "outbound guard: %s mail.mail kept outgoing, not sent", len(ids)
         )
         return True
 
@@ -101,6 +115,7 @@ def _delivery_error():
     for nom in (
         "odoo.addons.base.models.ir_mail_server",
         "odoo.addons.base.ir.ir_mail_server",
+        "openerp.addons.base.ir.ir_mail_server",
     ):
         module = sys.modules.get(nom)
         if module is not None and hasattr(module, "MailDeliveryException"):
@@ -153,31 +168,56 @@ def no_cron(original):
     return rien
 
 
+def no_cron_job(original):
+    """_acquire_job d'Odoo 8 et 9, méthode de classe que le fil des tâches
+    rappelle tant qu'elle rend vrai : False dit « rien à prendre » et clôt
+    sa boucle. Un enregistrement par base et par processus."""
+
+    def rien(cls, *args, **kwargs):
+        base = args[0] if args else kwargs.get("db_name", "")
+        if ("cron", base) not in _deja:
+            _deja.add(("cron", base))
+            journal("cron_blocked", db=base)
+        return False
+
+    return rien
+
+
+_MAIL = [("send", no_mail_send), ("_send", no_mail_send)]
+_SMTP = [("send_email", refuse_smtp), ("connect", refuse_smtp)]
+_FETCH = [("fetch_mail", no_op("fetchmail_blocked"))]
+_CRON = [
+    ("_process_jobs", no_cron),
+    ("method_direct_trigger", no_op("cron_blocked")),
+]
+_CRON_8 = [
+    ("_acquire_job", no_cron_job),
+    ("method_direct_trigger", no_op("cron_blocked")),
+]
+
 TARGETS.update(
     {
-        "odoo.addons.mail.models.mail_mail": [
-            ("send", no_mail_send),
-            ("_send", no_mail_send),
-        ],
-        "odoo.addons.base.models.ir_mail_server": [
-            ("send_email", refuse_smtp),
-            ("connect", refuse_smtp),
-        ],
-        "odoo.addons.fetchmail.models.fetchmail": [
-            ("fetch_mail", no_op("fetchmail_blocked")),
-        ],
-        "odoo.addons.mail.models.fetchmail": [
-            ("fetch_mail", no_op("fetchmail_blocked")),
-        ],
+        # Odoo 8 et 9.
+        "openerp.addons.mail.mail_mail": _MAIL,
+        "openerp.addons.mail.models.mail_mail": _MAIL,
+        "openerp.addons.base.ir.ir_mail_server": _SMTP,
+        "openerp.addons.fetchmail.fetchmail": _FETCH,
+        "openerp.addons.base.ir.ir_cron": _CRON_8,
+        # Odoo 10 et 11 : le cœur range ses modèles sous base/ir/.
+        "odoo.addons.base.ir.ir_mail_server": _SMTP,
+        "odoo.addons.base.ir.ir_cron": _CRON,
+        # Odoo 10 et suivants.
+        "odoo.addons.mail.models.mail_mail": _MAIL,
+        "odoo.addons.fetchmail.models.fetchmail": _FETCH,
         "odoo.addons.auto_backup.models.db_backup": [
             ("action_backup", no_op("backup_blocked")),
             ("action_backup_all", no_op("backup_blocked")),
             ("cleanup", no_op("backup_blocked")),
         ],
-        "odoo.addons.base.models.ir_cron": [
-            ("_process_jobs", no_cron),
-            ("method_direct_trigger", no_op("cron_blocked")),
-        ],
+        # Odoo 12 et suivants : base/models/. fetchmail entre dans mail en 16.
+        "odoo.addons.base.models.ir_mail_server": _SMTP,
+        "odoo.addons.base.models.ir_cron": _CRON,
+        "odoo.addons.mail.models.fetchmail": _FETCH,
     }
 )
 
@@ -224,13 +264,24 @@ class _Chargeur(object):
 
     def exec_module(self, module):
         self._chargeur.exec_module(module)
-        if module.__name__ == "odoo" and ("armed", 0) not in _deja:
-            _deja.add(("armed", 0))
-            journal("armed", argv=sys.argv[:6])
-        patch(module)
+        _arme(module)
 
     def __getattr__(self, nom):
         return getattr(self._chargeur, nom)
+
+
+def _arme(module):
+    """Ce qui suit l'import d'un module visé : la ligne « armed » au
+    premier import du paquet d'Odoo, puis le remplacement des méthodes."""
+    if module.__name__ in ROOTS and ("armed", 0) not in _deja:
+        _deja.add(("armed", 0))
+        journal("armed", argv=sys.argv[:6])
+    patch(module)
+
+
+# Les noms en cours de chargement par load_module (Python 2) : le
+# chercheur s'efface pour eux, et l'import ordinaire les trouve.
+_en_cours = set()
 
 
 class _Chercheur(object):
@@ -238,7 +289,7 @@ class _Chercheur(object):
     et d'« odoo » pour la ligne « armed »."""
 
     def find_spec(self, fullname, path=None, target=None):
-        if fullname != "odoo" and fullname not in TARGETS:
+        if fullname not in ROOTS and fullname not in TARGETS:
             return None
         for chercheur in sys.meta_path:
             if chercheur is self or not hasattr(chercheur, "find_spec"):
@@ -249,6 +300,30 @@ class _Chercheur(object):
                     spec.loader = _Chargeur(spec.loader)
                 return spec
         return None
+
+    def find_module(self, fullname, path=None):
+        """Python 2 : rend ce chercheur comme chargeur d'un module visé,
+        None pour tout autre nom — l'import ordinaire le prend alors."""
+        if fullname not in ROOTS and fullname not in TARGETS:
+            return None
+        if fullname in _en_cours:
+            return None
+        return self
+
+    def load_module(self, fullname):
+        """Python 2 : importe fullname par l'import ordinaire, ce
+        chercheur effacé pour ce nom, puis le corrige."""
+        if fullname in sys.modules:
+            return sys.modules[fullname]
+        import importlib
+
+        _en_cours.add(fullname)
+        try:
+            module = importlib.import_module(fullname)
+        finally:
+            _en_cours.discard(fullname)
+        _arme(module)
+        return module
 
 
 def install():
