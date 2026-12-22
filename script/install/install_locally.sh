@@ -285,6 +285,37 @@ if [[ "${EL_PHASE}" != "setup" ]]; then
                 || echo "Dependances incompletes : poetry install s'en chargera."
         fi
         rm -f "${contraintes_verrou}"
+        # Python 3.7 : pour chaque paquet sans roue, Poetry 1.5 résout
+        # setuptools et wheel avec son propre solveur avant de construire,
+        # et sous 3.7 cette résolution coûte des minutes par paquet, sur un
+        # seul cœur. pip construit d'abord ces paquets, à la version et aux
+        # empreintes du verrou, et Poetry les trouve en place. Un échec
+        # laisse le travail à Poetry. Voir script/poetry/poetry_lock_sdists.py.
+        case "${PYTHON_VERSION_MAJOR}" in
+            3.[0-7])
+                export_verrou="$(mktemp)"
+                etiquettes="$(mktemp)"
+                sources_seules="$(mktemp)"
+                if "${POETRY_ODOO_PATH}" export -f requirements.txt \
+                    --output "${export_verrou}" > /dev/null 2>&1 \
+                    && "${VENV_ODOO_PATH}/bin/python" -c \
+                        "from pip._vendor.packaging import tags; print('\n'.join(str(t) for t in tags.sys_tags()))" \
+                        > "${etiquettes}" \
+                    && "./${VENV_ERPLIBRE_PATH}/bin/python" \
+                        ./script/poetry/poetry_lock_sdists.py \
+                        --export "${export_verrou}" --tags "${etiquettes}" \
+                        poetry.lock > "${sources_seules}" \
+                    && [[ -s "${sources_seules}" ]]; then
+                    echo "Paquets sans roue, construits par pip :" \
+                        $(grep -oE '^[A-Za-z0-9][A-Za-z0-9._-]*==' "${sources_seules}" | tr -d '=')
+                    "${VENV_ODOO_PATH}/bin/python" -m pip install -q \
+                        --no-deps --require-hashes --no-warn-conflicts \
+                        -r "${sources_seules}" \
+                        || echo "Construction par pip incomplete : poetry install s'en chargera."
+                fi
+                rm -f "${export_verrou}" "${etiquettes}" "${sources_seules}"
+                ;;
+        esac
         # shellcheck disable=SC2086
         "${POETRY_ODOO_PATH}" install --no-root ${POETRY_VERBOSE} ${POETRY_INTERACTION}
         retVal=$?
