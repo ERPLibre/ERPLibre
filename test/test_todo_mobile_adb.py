@@ -1351,9 +1351,11 @@ class MenuMobile(unittest.TestCase):
         self.assertIn("kill-server", sortie)
 
     def test_the_menu_dispatches_and_returns_false(self):
+        # « inconnu » n'est le numéro d'aucune entrée, quel que soit le
+        # nombre d'entrées que le menu compte.
         with (
             mock.patch.object(
-                mobile_menu.click, "prompt", side_effect=["1", "36", "0"]
+                mobile_menu.click, "prompt", side_effect=["1", "inconnu", "0"]
             ),
             mock.patch.object(TODO, "_menu_header", return_value=""),
             mock.patch.object(TODO, "_mobile_devices") as appareils,
