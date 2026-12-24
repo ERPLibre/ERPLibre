@@ -155,6 +155,7 @@ from script.git.repo_upgrade import (  # noqa: E402
     paint,
     t,
 )
+from script.version import install_lock  # noqa: E402
 
 SCHEMA = 1
 
@@ -338,7 +339,7 @@ def borne(delai, echeance):
 GRACE = 5
 
 
-def lancer(argv, delai, cwd, env, en_direct=False):
+def lancer(argv, delai, cwd, env, en_direct=False, pass_fds=()):
     """(code, sortie) d'une commande longue, lancée dans son propre groupe
     de processus (lib_processus).
 
@@ -347,8 +348,10 @@ def lancer(argv, delai, cwd, env, en_direct=False):
     install » lancent ne lui survivent pas. Un Ctrl+C l'arrête de même
     avant de remonter, la session propre de la commande ne recevant pas
     celui du terminal. `en_direct` laisse la sortie au terminal (la sortie
-    rendue est alors vide). Une commande qui ne démarre pas rend le code 1
-    et son motif ; un délai expiré, le code 124.
+    rendue est alors vide). `pass_fds` sont les descripteurs que la
+    commande garde ouverts, tous les autres étant fermés. Une commande qui
+    ne démarre pas rend le code 1 et son motif ; un délai expiré, le code
+    124.
     """
     sortie = None if en_direct else subprocess.PIPE
     command_echo.show(argv, cwd)
@@ -362,6 +365,7 @@ def lancer(argv, delai, cwd, env, en_direct=False):
             stderr=subprocess.STDOUT if sortie else None,
             text=True,
             errors="replace",
+            pass_fds=pass_fds,
         )
     except OSError as exc:
         return 1, str(exc)
@@ -1999,6 +2003,20 @@ def _installer(racine, horodatage=None, en_direct=False, echeance=None):
     install » suivant : il est retiré s'il n'existait pas avant. La sortie
     va dans « deps.log » du dossier de la passe, URL sans secret ; le délai
     est DELAI_DEPS, borné par `echeance`.
+
+    Poetry écrit dans le venv que update_env_version.py installe : il tourne
+    sous le verrou d'installation du checkout (install_lock), attendu s'il
+    est pris, et repris sans attente quand cette passe l'a hérité. Poetry
+    reçoit le descripteur : tuer la passe ne libère pas le checkout tant
+    qu'il écrit encore. Ce verrou s'ajoute à celui de la passe (`verrou`),
+    qui exclut deux passes sans attendre et que update_env_version.py ne
+    prend jamais : l'ordre des deux est toujours le même.
+
+    L'attente du verrou n'est pas bornée : `echeance` passée une fois le
+    verrou obtenu, poetry n'est pas lancé — avec la seconde qui resterait,
+    il serait tué en pleine écriture. La charge porte alors
+    « saute_delai » et l'erreur MOTIF_DELAI, avec le code EXIT_OK d'un
+    budget épuisé avant l'étape.
     """
     couple = repo_state.lire_fichier(racine, ".erplibre-version") or ""
     venv = os.path.join(racine, f".venv.{couple}")
@@ -2033,17 +2051,28 @@ def _installer(racine, horodatage=None, en_direct=False, echeance=None):
     artifacts = os.path.join(racine, "artifacts")
     artifacts_avant = os.path.exists(artifacts)
     argv = [poetry, "install", "--no-root", "--no-interaction"]
-    try:
-        charge["code"], sortie = lancer(
-            argv,
-            borne(DELAI_DEPS, echeance),
-            racine,
-            env,
-            en_direct=en_direct,
-        )
-    finally:
-        if not artifacts_avant and os.path.isdir(artifacts):
-            shutil.rmtree(artifacts, True)
+    chemin_verrou = os.path.join(racine, install_lock.INSTALL_LOCK_FILE)
+    with install_lock.install_lock(chemin_verrou):
+        if echue(echeance):
+            charge["error"] = MOTIF_DELAI
+            charge["saute_delai"] = True
+            return charge, EXIT_OK
+        transmis = install_lock.lock_fds(chemin_verrou)
+        env.pop(install_lock.INSTALL_LOCK_FD_ENV, None)
+        if transmis:
+            env[install_lock.INSTALL_LOCK_FD_ENV] = str(transmis[0])
+        try:
+            charge["code"], sortie = lancer(
+                argv,
+                borne(DELAI_DEPS, echeance),
+                racine,
+                env,
+                en_direct=en_direct,
+                pass_fds=transmis,
+            )
+        finally:
+            if not artifacts_avant and os.path.isdir(artifacts):
+                shutil.rmtree(artifacts, True)
     charge["sortie"] = queue(sortie)
     os.makedirs(dossier, exist_ok=True)
     with open(os.path.join(dossier, "deps.log"), "w") as fh:
@@ -2320,6 +2349,8 @@ def _passe(
             charge["deps"], code_deps = _installer(
                 racine, horodatage, echeance=echeance
             )
+            if charge["deps"].get("saute_delai"):
+                charge["budget_epuise"] = True
     charge["budget_epuise"] = charge["budget_epuise"] or any(
         r.get("etat") == "saute_delai" for r in resultats + (charge["clones"] or [])
     )

@@ -32,6 +32,7 @@ from script.todo.version_manager import (
     diagnostiquer_version,
     get_odoo_version,
 )
+from script.version.install_lock import install_lock, venv_imports_odoo
 
 
 def _odoo_de(version_erplibre):
@@ -234,27 +235,40 @@ class PythonMenuMixin:
         Une cible réussie est inscrite dans .erplibre-state.json, comme le
         fait l'installation complète : la ligne d'état du TODO lit ce
         fichier, et sans cela elle montrerait l'ancien Python.
+
+        Chaque cible tourne sous le verrou d'installation du checkout, de sa
+        première commande à son inscription : une autre installation la
+        fait attendre. Les commandes en héritent, et update_env_version.py
+        le reprend sans attendre le menu. Le retour à l'Odoo de départ et
+        l'inscription de la version courante le reprennent aussi :
+        set_version_switched relit puis réécrit .erplibre-state.json, et
+        sans le verrou effacerait l'inscription d'une installation
+        intercalée entre les deux.
         """
         bilan = []
         for entree in cibles:
-            reussi = True
-            for commande in self._python_versions_commandes(entree):
-                status = self.execute.exec_command_live(commande, source_erplibre=False)
-                if status:
-                    print(f"❌ {t('Step failed, the next ones are skipped:')}")
-                    print(f"   {commande}")
-                    reussi = False
-                    break
-            if reussi:
-                self._python_versions_enregistrer(entree)
+            with install_lock():
+                reussi = True
+                for commande in self._python_versions_commandes(entree):
+                    status = self.execute.exec_command_live(
+                        commande, source_erplibre=False
+                    )
+                    if status:
+                        print(f"❌ {t('Step failed, the next ones are skipped:')}")
+                        print(f"   {commande}")
+                        reussi = False
+                        break
+                if reussi:
+                    reussi = self._python_versions_enregistrer(entree)
             bilan.append((entree["cible"], reussi))
-        retour = self._python_versions_retour(active, cibles)
-        if retour:
-            self.execute.exec_command_live(
-                self._python_versions_switch(retour), source_erplibre=False
-            )
-        finale = self._poetry_drift_version()
-        self._python_versions_marquer_courante(finale)
+        with install_lock():
+            retour = self._python_versions_retour(active, cibles)
+            if retour:
+                self.execute.exec_command_live(
+                    self._python_versions_switch(retour), source_erplibre=False
+                )
+            finale = self._poetry_drift_version()
+            self._python_versions_marquer_courante(finale)
         print()
         for cible, reussi in bilan:
             etat = "✅" if reussi else "❌"
@@ -306,17 +320,28 @@ class PythonMenuMixin:
 
     @staticmethod
     def _python_versions_enregistrer(entree):
-        """Inscrit la cible comme installée, en gardant son choix d'extra."""
+        """Inscrit la cible comme installée, en gardant son choix d'extra, et
+        rend vrai ; rend faux sans rien inscrire quand son venv n'importe
+        pas odoo. Des commandes réussies ne prouvent pas un venv complet, et
+        un témoin « installé » sur un venv incomplet fait sauter
+        l'installation suivante."""
+        if not venv_imports_odoo(f".venv.{entree['cible']}"):
+            print(
+                f"❌ {t('The venv cannot import odoo: not recorded as installed:')}"
+                f" .venv.{entree['cible']}"
+            )
+            return False
         try:
             from script.version import erplibre_state
         except ImportError:
-            return
+            return True
         erplibre_state.set_version_installed(
             entree["odoo"],
             extra=erplibre_state.get_version_extra(entree["odoo"]),
             python=entree["python"],
             poetry=entree["poetry"],
         )
+        return True
 
     @staticmethod
     def _python_versions_marquer_courante(finale):

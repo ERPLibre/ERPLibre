@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
-"""Verrou d'installation et preuve d'un venv utilisable dans
-update_env_version.py.
+"""Verrou d'installation et preuve d'un venv utilisable (install_lock.py),
+et les chemins qui s'en servent : update_env_version.py et le « poetry
+install » de repo_pull.py. Le menu TODO des versions de Python est éprouvé
+dans test_poetry_venv_drift.py.
 
-Deux installations dans un même checkout s'excluent par un flock ; l'état
-« installé » ne s'écrit, et « Nothing to do » ne se répond, que sur un venv
-qui importe odoo. Les interpréteurs des venvs sont des scripts bouchons, les
+Deux installations dans un même checkout s'excluent par un flock, qu'une
+commande lancée sous le verrou reprend sans attendre ; l'état « installé »
+ne s'écrit, et « Nothing to do » ne se répond, que sur un venv qui importe
+odoo. Les interpréteurs des venvs sont des scripts bouchons, les
 détenteurs du verrou de vrais processus : aucun ne dure plus de quelques
 secondes.
 """
@@ -14,6 +17,7 @@ secondes.
 import errno
 import fcntl
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -24,6 +28,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from script.version import install_lock
 from script.version import update_env_version as uev
 from script.version.update_env_version import (
     Update,
@@ -122,7 +127,7 @@ class TestInstallLock(_DansUnDossier):
         prend le verrou : jamais deux à la fois dans le checkout."""
         proc = self.detenteur(1.5)
         debut = time.monotonic()
-        with self.assertLogs(uev._logger, "WARNING") as journal:
+        with self.assertLogs(install_lock._logger, "WARNING") as journal:
             fh = take_install_lock()
         self.addCleanup(fh.close)
         self.assertGreaterEqual(time.monotonic() - debut, 1.0)
@@ -187,7 +192,7 @@ class TestInstallLock(_DansUnDossier):
     def test_a_filesystem_without_flock_installs_without_lock(self):
         refus = OSError(errno.ENOLCK, "No locks available")
         with patch("fcntl.flock", side_effect=refus):
-            with self.assertLogs(uev._logger, "WARNING"):
+            with self.assertLogs(install_lock._logger, "WARNING"):
                 self.assertIsNone(take_install_lock())
 
 
@@ -214,7 +219,7 @@ class TestVenvImportsOdoo(_DansUnDossier):
 
     def test_a_missing_dependency_is_named(self):
         _interpreteur(VENV, 1, "ModuleNotFoundError: No module named 'werkzeug'")
-        with self.assertLogs(uev._logger, "INFO") as journal:
+        with self.assertLogs(install_lock._logger, "INFO") as journal:
             self.assertFalse(venv_imports_odoo(VENV))
         self.assertIn("werkzeug", journal.output[-1])
 
@@ -313,6 +318,201 @@ class TestTheStateFollowsTheVenv(_Update):
         marque.assert_not_called()
 
 
+# Une commande lancée sous le verrou : elle le prend, l'écrit dans
+# « enfant.ok », puis le rend. `timeout` borne l'attente : une commande qui
+# attendrait son propre parent sort en 124 au lieu de figer le test.
+ENFANT = (
+    f"timeout 10 {shlex.quote(sys.executable)} -c "
+    + shlex.quote(
+        f"import sys; sys.path.insert(0, {ROOT!r})\n"
+        "from script.version.install_lock import (\n"
+        "    release_install_lock, take_install_lock)\n"
+        "fh = take_install_lock()\n"
+        "open('enfant.ok', 'w').write('repris')\n"
+        "release_install_lock(fh)\n"
+    )
+    + "; echo $? > enfant.code"
+)
+
+
+class TestTheInheritedLock(_DansUnDossier):
+    """Une commande lancée sous le verrou le reprend sans attendre le
+    processus qui l'a lancée, et sans le libérer."""
+
+    def setUp(self):
+        super().setUp()
+        p = patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_child_under_the_lock_does_not_wait_for_its_parent(self):
+        debut = time.monotonic()
+        proc = self.detenteur(0, ENFANT)
+        proc.wait(timeout=20)
+        self.assertLess(time.monotonic() - debut, 8)
+        with open("enfant.code") as f:
+            self.assertEqual(f.read().strip(), "0")
+        with open("enfant.ok") as f:
+            self.assertEqual(f.read(), "repris")
+
+    def test_taking_it_again_keeps_the_holder(self):
+        """La reprise rend un duplicata : le fermer ne libère pas le
+        détenteur, et le PID inscrit reste le sien."""
+        fh = take_install_lock()
+        self.addCleanup(release_install_lock, fh)
+        repris = take_install_lock()
+        self.assertNotEqual(repris.fileno(), fh.fileno())
+        release_install_lock(repris)
+        self.assertEqual(os.environ[uev.INSTALL_LOCK_FD_ENV], str(fh.fileno()))
+        self.assertFalse(_verrou_libre())
+        release_install_lock(fh)
+        self.assertTrue(_verrou_libre())
+
+    def test_a_variable_naming_another_file_is_ignored(self):
+        with open("autre", "w") as autre:
+            os.environ[uev.INSTALL_LOCK_FD_ENV] = str(autre.fileno())
+            self.assertIsNone(install_lock.inherited_lock_fd())
+            fh = take_install_lock()
+            self.addCleanup(release_install_lock, fh)
+            self.assertEqual(os.environ[uev.INSTALL_LOCK_FD_ENV], str(fh.fileno()))
+
+    def test_a_closed_descriptor_waits_for_the_holder(self):
+        """La variable survit au descripteur qu'un Popen a fermé : la
+        commande attend alors le détenteur, comme toute autre."""
+        proc = self.detenteur(1.5)
+        os.environ[uev.INSTALL_LOCK_FD_ENV] = "1000"
+        debut = time.monotonic()
+        with self.assertLogs(install_lock._logger, "WARNING") as journal:
+            fh = take_install_lock()
+        self.addCleanup(fh.close)
+        self.assertGreaterEqual(time.monotonic() - debut, 1.0)
+        self.assertIn(f"pid {proc.pid}", journal.output[0])
+
+    def test_execute_hands_the_lock_to_its_command(self):
+        """exec_command_live transmet le descripteur : update_env_version.py
+        lancé par le menu TODO reprend le verrou du menu."""
+        from script.execute.execute import Execute
+
+        fh = take_install_lock()
+        self.addCleanup(release_install_lock, fh)
+        self.assertEqual(install_lock.lock_fds(), (fh.fileno(),))
+        with patch("sys.stdout"):
+            code = Execute().exec_command_live(
+                ENFANT, source_erplibre=False, quiet=True
+            )
+        self.assertFalse(code)
+        with open("enfant.code") as f:
+            self.assertEqual(f.read().strip(), "0")
+        self.assertFalse(_verrou_libre())
+
+
+class TestRepoPullPoetry(_DansUnDossier):
+    """Le « poetry install » de repo_pull.py tourne sous le verrou
+    d'installation, et poetry le reçoit."""
+
+    COUPLE = "odoo18.0_python3.12.16"
+
+    def setUp(self):
+        super().setUp()
+        from script.git import repo_pull
+
+        self.repo_pull = repo_pull
+        p = patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        with open(".erplibre-version", "w") as f:
+            f.write(self.COUPLE + "\n")
+        os.makedirs(os.path.join(f".venv.{self.COUPLE}", "bin"))
+        open(os.path.join(f".venv.{self.COUPLE}", "bin", "poetry"), "w").close()
+        self.vu = {}
+
+    def faux_lancer(self, argv, delai, cwd, env, en_direct=False, pass_fds=()):
+        """Relève ce que poetry recevrait, et si le verrou est tenu."""
+        self.vu = {
+            "quand": time.monotonic(),
+            "libre": _verrou_libre(),
+            "pass_fds": pass_fds,
+            "env": env.get(uev.INSTALL_LOCK_FD_ENV),
+        }
+        return 0, "ok\n"
+
+    def installer(self, echeance=None):
+        with patch.object(self.repo_pull, "lancer", side_effect=self.faux_lancer):
+            return self.repo_pull._installer(
+                os.getcwd(), "20261224T0000", echeance=echeance
+            )
+
+    def test_poetry_waits_for_a_held_lock(self):
+        self.detenteur(1.5)
+        debut = time.monotonic()
+        with self.assertLogs(install_lock._logger, "WARNING"):
+            _charge, code = self.installer()
+        self.assertEqual(code, self.repo_pull.EXIT_OK)
+        self.assertGreaterEqual(self.vu["quand"] - debut, 1.0)
+        self.assertFalse(self.vu["libre"])
+        self.assertTrue(_verrou_libre())
+
+    def test_a_budget_spent_waiting_does_not_start_poetry(self):
+        self.detenteur(1.5)
+        with self.assertLogs(install_lock._logger, "WARNING"):
+            charge, code = self.installer(echeance=time.monotonic() + 0.5)
+        self.assertEqual(code, self.repo_pull.EXIT_OK)
+        self.assertEqual(self.vu, {})
+        self.assertTrue(charge["saute_delai"])
+        self.assertEqual(charge["error"], self.repo_pull.MOTIF_DELAI)
+        self.assertTrue(_verrou_libre())
+
+    def test_a_budget_left_after_the_wait_starts_poetry(self):
+        self.detenteur(0.5)
+        with self.assertLogs(install_lock._logger, "WARNING"):
+            charge, code = self.installer(echeance=time.monotonic() + 60)
+        self.assertEqual(code, self.repo_pull.EXIT_OK)
+        self.assertIn("pass_fds", self.vu)
+        self.assertNotIn("saute_delai", charge)
+
+    def test_poetry_receives_the_descriptor(self):
+        self.installer()
+        (fd,) = self.vu["pass_fds"]
+        self.assertEqual(self.vu["env"], str(fd))
+        self.assertNotIn(uev.INSTALL_LOCK_FD_ENV, os.environ)
+
+    def test_a_pass_launched_under_the_lock_does_not_wait(self):
+        fh = take_install_lock()
+        self.addCleanup(release_install_lock, fh)
+        debut = time.monotonic()
+        _charge, code = self.installer()
+        self.assertEqual(code, self.repo_pull.EXIT_OK)
+        self.assertLess(self.vu["quand"] - debut, 1.0)
+        self.assertEqual(self.vu["pass_fds"], (fh.fileno(),))
+        self.assertFalse(_verrou_libre())
+
+
+class TestApplyExtraModules(_Update):
+    """--with_extra inscrit le choix des extras, et « installé » seulement
+    sur un venv qui importe odoo."""
+
+    def appliquer(self, importe):
+        with (
+            patch.object(uev, "venv_imports_odoo", return_value=importe),
+            patch.object(uev, "set_version_installed") as installe,
+            patch.object(uev, "set_version_extra") as extra,
+            patch.object(uev.os, "system", return_value=0),
+        ):
+            self.assertEqual(self.update.apply_extra_modules(), 0)
+        return installe, extra
+
+    def test_a_usable_venv_is_recorded_with_its_extras(self):
+        installe, extra = self.appliquer(True)
+        installe.assert_called_once()
+        self.assertTrue(installe.call_args.kwargs["extra"])
+        extra.assert_not_called()
+
+    def test_an_unusable_venv_records_only_the_extras(self):
+        installe, extra = self.appliquer(False)
+        installe.assert_not_called()
+        extra.assert_called_once_with("18.0", True)
+
+
 class TestMainTakesTheLock(_DansUnDossier):
     """main() prend le verrou avant de valider quand il modifie le
     checkout, et pas pour la simple lecture des versions."""
@@ -366,6 +566,13 @@ class TestMainTakesTheLock(_DansUnDossier):
 
     def test_reading_versions_does_not(self):
         self.lancer([]).assert_not_called()
+
+    def test_with_extra_takes_the_lock(self):
+        for nom in ("apply_extra_modules", "add_extra_to_config_conf"):
+            p = patch.object(Update, nom, return_value=0)
+            p.start()
+            self.addCleanup(p.stop)
+        self.lancer(["--with_extra"]).assert_called_once()
 
 
 if __name__ == "__main__":

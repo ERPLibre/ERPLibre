@@ -542,7 +542,10 @@ class TestPycharmEtExtra(EnvironnementJetable):
         self.installee.side_effect = lambda *a, **k: lances_avant.append(
             list(self.shell.commandes)
         )
-        with self.assertLogs(U._logger, "INFO"):
+        with (
+            self.assertLogs(U._logger, "INFO"),
+            mock.patch.object(U, "venv_imports_odoo", return_value=True),
+        ):
             self.assertEqual(self.u.apply_extra_modules(), 256)
         self.installee.assert_called_once_with(
             "18.0", extra=True, python="3.12.16", poetry="2.1.3"

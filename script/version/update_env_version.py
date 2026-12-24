@@ -23,6 +23,7 @@ try:
         get_version_extra,
         get_version_installed,
         print_state,
+        set_version_extra,
         set_version_installed,
         set_version_switched,
     )
@@ -34,6 +35,7 @@ except ImportError:
             get_version_extra,
             get_version_installed,
             print_state,
+            set_version_extra,
             set_version_installed,
             set_version_switched,
         )
@@ -46,6 +48,25 @@ try:
     from script.version import erplibre_home_versions
 except ImportError:
     import erplibre_home_versions
+
+# Le verrou d'installation et la preuve d'un venv utilisable vivent dans
+# install_lock.py, que repo_pull.py et le menu TODO importent aussi.
+try:
+    from script.version.install_lock import (
+        INSTALL_LOCK_FD_ENV,
+        INSTALL_LOCK_FILE,
+        release_install_lock,
+        take_install_lock,
+        venv_imports_odoo,
+    )
+except ImportError:
+    from install_lock import (
+        INSTALL_LOCK_FD_ENV,
+        INSTALL_LOCK_FILE,
+        release_install_lock,
+        take_install_lock,
+        venv_imports_odoo,
+    )
 
 logging.basicConfig(level=os.environ.get("LOGLEVEL", "INFO"))
 
@@ -88,111 +109,6 @@ def local_manifest_frozen(path=LOCAL_MANIFEST_PATH):
         return None
     sha = re.compile(r"[0-9a-f]{40}")
     return any(sha.fullmatch(p.get("revision") or "") for p in racine.iter("project"))
-
-
-# Le verrou d'installation du checkout, à sa racine. Son contenu est le PID
-# du processus qui le tient, lu par celui qui attend pour le nommer.
-INSTALL_LOCK_FILE = ".erplibre-install.lock"
-# Variable d'environnement qui porte, pour les commandes lancées, le numéro
-# du descripteur hérité qui tient le verrou.
-INSTALL_LOCK_FD_ENV = "EL_INSTALL_LOCK_FD"
-
-
-def take_install_lock(path=INSTALL_LOCK_FILE):
-    """Prend le verrou d'installation du checkout et rend le fichier ouvert
-    qui le tient ; le verrou dure tant que ce fichier reste ouvert. Rend
-    None, sans verrou, quand fcntl manque ou que le système de fichiers
-    refuse flock.
-
-    Deux installations dans un même checkout écrivent dans le même venv et
-    le même état : sans verrou, l'une inscrit « installé » par-dessus
-    l'échec de l'autre, ou décide d'après un état que l'autre est en train
-    de changer. Un verrou déjà pris fait attendre, et le dit : la suite
-    valide alors l'environnement tel que l'autre l'a laissé.
-
-    Le descripteur est hérité par les commandes que ce script lance, et son
-    numéro exporté dans EL_INSTALL_LOCK_FD : le verrou dure tant que l'une
-    d'elles l'a ouvert. Un script tué pendant « poetry install » ne libère
-    donc pas le checkout tant que poetry écrit encore dans le venv. Une
-    commande qui reste en arrière-plan au-delà de l'installation (un git
-    daemon) ferme ce descripteur, sans quoi elle tiendrait le verrou pour
-    toujours."""
-    try:
-        import fcntl
-    except ImportError:
-        return None
-    # « a+ » : ouvrir ne vide pas le fichier, le PID du détenteur reste
-    # lisible pour qui attend.
-    fh = open(path, "a+")
-    try:
-        try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            fh.seek(0)
-            detenteur = fh.read().strip() or "?"
-            _logger.warning(
-                f"Another installation is running in this checkout"
-                f" (pid {detenteur} or a command it launched, lock {path}):"
-                f" waiting for it to end."
-            )
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-    except OSError as e:
-        _logger.warning(f"Lock {path} unavailable ({e}): no install lock.")
-        fh.close()
-        return None
-    fh.seek(0)
-    fh.truncate()
-    fh.write(f"{os.getpid()}\n")
-    fh.flush()
-    os.set_inheritable(fh.fileno(), True)
-    os.environ[INSTALL_LOCK_FD_ENV] = str(fh.fileno())
-    return fh
-
-
-def release_install_lock(fh):
-    """Ferme le verrou `fh` rendu par take_install_lock ; sans effet sur
-    None. Le verrou n'est libre qu'une fois fermé aussi par les commandes
-    lancées qui l'ont hérité et vivent encore. Un second appel est sans
-    effet."""
-    if fh is None or fh.closed:
-        return
-    if os.environ.get(INSTALL_LOCK_FD_ENV) == str(fh.fileno()):
-        del os.environ[INSTALL_LOCK_FD_ENV]
-    fh.close()
-
-
-def venv_imports_odoo(venv, timeout=600):
-    """Vrai si l'interpréteur du venv `venv` importe le paquet odoo.
-
-    `import odoo` charge les dépendances qu'Odoo exige au démarrage
-    (werkzeug, lxml, psycopg2…) : c'est la preuve qu'un venv est utilisable,
-    là où sa seule présence ne prouve rien — un « poetry install » arrêté en
-    route laisse un venv, son Poetry et ses sources. Le paquet odoo y est
-    visible par le lien que install_locally.sh pose dans site-packages.
-
-    « -I » écarte PYTHONPATH et le dossier courant : seul le venv répond.
-    La dernière ligne d'erreur de l'import est journalisée."""
-    python = os.path.join(venv, "bin", "python")
-    if not os.access(python, os.X_OK):
-        _logger.info(f"Missing interpreter '{python}'.")
-        return False
-    try:
-        fini = subprocess.run(
-            [python, "-I", "-c", "import odoo"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            timeout=timeout,
-        )
-    except (OSError, subprocess.TimeoutExpired) as e:
-        _logger.info(f"'{python}' cannot import odoo: {e}")
-        return False
-    if fini.returncode != 0:
-        lignes = fini.stderr.decode(errors="replace").strip().splitlines()
-        _logger.info(
-            f"'{python}' cannot import odoo: {lignes[-1] if lignes else fini.returncode}"
-        )
-        return False
-    return True
 
 
 _logger = logging.getLogger(__name__)
@@ -767,13 +683,24 @@ class Update:
         env is valid, so get_version_extra() stayed False and CybroOdoo was
         never cloned nor added to config.conf. Returns the os.system status."""
         _logger.info("Applying extra modules (CybroOdoo) to the manifest...")
+        # Le choix des extras s'inscrit toujours ; le témoin « installé »
+        # seulement sur un venv qui importe odoo, comme après une
+        # installation : sinon l'installation suivante répondrait « Nothing
+        # to do » sur un venv incomplet.
         if _STATE_AVAILABLE:
-            set_version_installed(
-                self.new_version_odoo,
-                extra=True,
-                python=self.new_version_python,
-                poetry=self.new_version_poetry,
-            )
+            if venv_imports_odoo(self.expected_venv_name):
+                set_version_installed(
+                    self.new_version_odoo,
+                    extra=True,
+                    python=self.new_version_python,
+                    poetry=self.new_version_poetry,
+                )
+            else:
+                _logger.warning(
+                    f"'{self.expected_venv_name}' cannot import odoo: extra"
+                    " modules recorded, version not recorded as installed."
+                )
+                set_version_extra(self.new_version_odoo, True)
         self.execute_log.append("Extra modules (CybroOdoo)")
         return os.system("./script/manifest/update_manifest_local_dev.sh")
 
@@ -1000,6 +927,7 @@ def main():
         or update.config.partial_install
         or update.config.is_in_switch
         or update.config.force_install
+        or update.config.with_extra
     ):
         verrou = take_install_lock()
     _logger.info(f"Work on directory {os.getcwd()}")

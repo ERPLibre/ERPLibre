@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,13 +28,14 @@ sys.path.insert(0, str(RACINE))
 
 sys.argv = ["todo.py"]
 from script.poetry import poetry_venv_drift as drift  # noqa: E402
-from script.todo import todo_i18n  # noqa: E402
+from script.todo import python_menu, todo_i18n  # noqa: E402
+from script.todo import version_manager as vm  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 from script.todo.version_manager import (  # noqa: E402
     diagnostiquer_version,
     get_odoo_version,
 )
-from script.todo import version_manager as vm  # noqa: E402
+from script.version import install_lock  # noqa: E402
 
 VERSION = "odoo18.0_python3.12.16"
 # Un checkout resté sur un patch de Python que le json ne connaît plus.
@@ -940,12 +942,113 @@ class TestVersionsPython(BancMenu):
 
     def test_une_cible_reussie_est_inscrite_dans_l_etat(self):
         self.preparer([NON_SUPPORTEE])
-        self.jouer(["1", "o"])
+        with patch.object(python_menu, "venv_imports_odoo", return_value=True):
+            self.jouer(["1", "o"])
         etat = json.loads(Path(".erplibre-state.json").read_text())
         entree = etat["odoo_versions"]["18.0"]
         self.assertEqual("3.12.16", entree["python"])
         self.assertEqual("2.5.1", entree["poetry"])
         self.assertTrue(entree["installed"])
+
+    def test_un_venv_qui_n_importe_pas_odoo_n_est_pas_inscrit(self):
+        # Les trois commandes réussissent, mais le venv n'importe pas odoo :
+        # la cible est un échec, et rien n'est inscrit « installé ».
+        self.preparer([NON_SUPPORTEE])
+        with patch.object(python_menu, "venv_imports_odoo", return_value=False):
+            texte, _ = self.jouer(["1", "o"])
+        self.assertEqual(3, len(self.installe()))
+        self.assertIn(f"❌ {VERSION}", texte)
+        etat_fichier = Path(".erplibre-state.json")
+        if etat_fichier.exists():
+            etat = json.loads(etat_fichier.read_text())
+            entree = etat["odoo_versions"].get("18.0", {})
+            self.assertFalse(entree.get("installed"))
+
+    def test_les_commandes_tournent_sous_le_verrou(self):
+        # Chaque commande voit le verrou tenu et son descripteur exporté :
+        # update_env_version.py le reprend au lieu d'attendre le menu.
+        self.preparer([NON_SUPPORTEE])
+        vus = []
+
+        def executer(commande, **_kwargs):
+            vus.append(install_lock.lock_fds())
+            return 0
+
+        self.todo.execute.exec_command_live.side_effect = executer
+        with (
+            patch.object(python_menu, "venv_imports_odoo", return_value=True),
+            patch("builtins.input", side_effect=["1", "o"]),
+            patch("sys.stdout", io.StringIO()),
+        ):
+            self.todo.execute_python_versions()
+        self.assertEqual(3, len(vus))
+        self.assertTrue(all(len(fds) == 1 for fds in vus), vus)
+        self.assertIsNone(install_lock.inherited_lock_fd())
+
+    def test_l_inscription_de_la_courante_tourne_sous_le_verrou(self):
+        # set_version_switched relit puis réécrit l'état : il le fait
+        # verrou tenu, comme le « --switch » du retour.
+        self.preparer([VERSION], sources=("18.0", "17.0"), active=VERSION)
+        vus = {}
+
+        def executer(commande, **_kwargs):
+            if "--switch" in commande:
+                vus.setdefault("switch", []).append(install_lock.lock_fds())
+            return 0
+
+        def marquer(_finale):
+            vus["marquer"] = install_lock.lock_fds()
+
+        self.todo.execute.exec_command_live.side_effect = executer
+        with (
+            patch.object(python_menu, "venv_imports_odoo", return_value=True),
+            patch.object(
+                self.todo, "_python_versions_marquer_courante", side_effect=marquer
+            ),
+            patch("builtins.input", side_effect=["1", "o"]),
+            patch("sys.stdout", io.StringIO()),
+        ):
+            self.todo.execute_python_versions()
+        self.assertEqual(1, len(vus["marquer"]))
+        self.assertTrue(all(len(fds) == 1 for fds in vus["switch"]), vus)
+        self.assertIsNone(install_lock.inherited_lock_fd())
+
+    def test_une_autre_installation_fait_attendre(self):
+        # Un détenteur du verrou le garde 1,5 s : la première commande ne
+        # part qu'après.
+        self.preparer([NON_SUPPORTEE])
+        detenteur = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                f"import sys, time; sys.path.insert(0, {str(RACINE)!r})\n"
+                "from script.version.install_lock import take_install_lock\n"
+                "fh = take_install_lock(); print('pris', flush=True)\n"
+                "time.sleep(1.5)\n",
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.addCleanup(detenteur.stdout.close)
+        self.addCleanup(detenteur.wait)
+        self.addCleanup(detenteur.kill)
+        self.assertEqual("pris", detenteur.stdout.readline().strip())
+        quand = []
+
+        def executer(commande, **_kwargs):
+            quand.append(time.monotonic())
+            return 0
+
+        self.todo.execute.exec_command_live.side_effect = executer
+        debut = time.monotonic()
+        with (
+            patch.object(python_menu, "venv_imports_odoo", return_value=True),
+            patch("builtins.input", side_effect=["1", "o"]),
+            patch("sys.stdout", io.StringIO()),
+            self.assertLogs(install_lock._logger, "WARNING"),
+        ):
+            self.todo.execute_python_versions()
+        self.assertGreaterEqual(quand[0] - debut, 1.0)
 
     def test_une_cible_ratee_n_est_pas_inscrite(self):
         self.preparer([NON_SUPPORTEE])

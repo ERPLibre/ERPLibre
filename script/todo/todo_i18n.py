@@ -22608,6 +22608,10 @@ TRANSLATIONS = {
         "fr": "Étape en échec, les suivantes sont sautées :",
         "en": "Step failed, the next ones are skipped:",
     },
+    "The venv cannot import odoo: not recorded as installed:": {
+        "fr": "Le venv n'importe pas odoo : non inscrit comme installé :",
+        "en": "The venv cannot import odoo: not recorded as installed:",
+    },
     "By file name, from image_db": {
         "fr": "Par nom de fichier, depuis image_db",
         "en": "By file name, from image_db",
