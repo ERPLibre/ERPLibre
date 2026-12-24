@@ -49,6 +49,12 @@ type Meta struct {
 	// laquelle il est rangé (voir CleStatut), pas un champ qu'un tel lecteur
 	// ignore.
 	StatusOnly bool `json:"status_only,omitempty"`
+	// Accept porte, sur la copie d'une REPRÉSENTATION (voir CleVariante),
+	// l'en-tête Accept normalisé qui l'a choisie. Son URL est celle de
+	// l'objet de base : sans ce champ, rien dans le méta ne dit sous quelle
+	// clé la variante se range, et « --recle » ne saurait que la confondre
+	// avec sa base. Vide sur un objet de base.
+	Accept string `json:"accept,omitempty"`
 }
 
 // StatutReel rend le statut gardé, 200 quand le méta n'en porte pas : un méta
@@ -357,7 +363,7 @@ func CleDe(method string, u *url.URL) string {
 // chaque fois. La clé de base reste écrite comme avant ; la variante s'y
 // ajoute. Rend "" pour un Accept vide : la requête n'en choisit aucune.
 func CleVariante(key, accept string) string {
-	accept = strings.Join(strings.Fields(strings.ToLower(accept)), " ")
+	accept = normaliserAccept(accept)
 	if accept == "" {
 		return ""
 	}
@@ -365,15 +371,23 @@ func CleVariante(key, accept string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Copier publie sous dst le corps et les métadonnées rangés sous src, par le
+// normaliserAccept rend l'en-tête Accept sous la forme que hache CleVariante :
+// en minuscules, les blancs réduits à une espace.
+func normaliserAccept(accept string) string {
+	return strings.Join(strings.Fields(strings.ToLower(accept)), " ")
+}
+
+// CopierVariante publie sous dst le corps et les métadonnées rangés sous src,
+// le méta marqué de l'en-tête Accept qui choisit cette représentation, par le
 // même temporaire et le même renommage qu'une écriture ordinaire : une copie
 // interrompue ne laisse rien de visible. La date d'usage de src n'est pas
 // touchée.
-func (s *Store) Copier(src, dst string) error {
+func (s *Store) CopierVariante(src, dst, accept string) error {
 	m, err := s.LireMeta(src)
 	if err != nil {
 		return err
 	}
+	m.Accept = normaliserAccept(accept)
 	_, bodyPath := s.paths(src)
 	f, err := os.Open(bodyPath)
 	if err != nil {

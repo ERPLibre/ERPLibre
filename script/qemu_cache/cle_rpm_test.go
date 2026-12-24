@@ -6,6 +6,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -328,5 +329,126 @@ func TestReclerMigreLesClesRPMPrecedentes(t *testing.T) {
 	}
 	if CleDe("GET", ur) != Key("GET", rawhide) {
 		t.Error("le RPM de rawhide ne se range pas sous son URL entière")
+	}
+}
+
+// planterMeta écrit un objet de méta donné sous la clé donnée.
+func planterMeta(t *testing.T, s *Store, cle string, m Meta, corps string) {
+	t.Helper()
+	w, err := s.NewWriter(cle, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(corps)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Commit(int64(len(corps))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Une variante porte l'URL de sa base : la passe la rangeait sous la clé de
+// la base, et l'une des deux disparaissait. Elle suit désormais sa base, et
+// une variante qui ne note pas son Accept reste où elle est.
+func TestReclerGardeLesVariantes(t *testing.T) {
+	const accept = "application/vnd.npm.install-v1+json"
+	enTetes := http.Header{"Vary": {"accept-encoding, accept"}}
+
+	t.Run("base déplacée, variante notée", func(t *testing.T) {
+		s := &Store{Dir: t.TempDir()}
+		brut := "https://a.example/pub/rocky/9.8/BaseOS/s390x/os/repodata/repomd.xml"
+		u, _ := url.Parse(brut)
+		ancienne := ancienneCle("GET", u)
+		m := Meta{URL: brut, Method: "GET", Status: 200, Class: "volatile", Header: enTetes}
+		planterMeta(t, s, ancienne, m, "base")
+		mv := m
+		mv.Accept = accept
+		planterMeta(t, s, CleVariante(ancienne, accept), mv, "variante")
+
+		bilan, err := s.Recler(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bilan.Deplaces != 2 || bilan.Fondus != 0 {
+			t.Errorf("bilan %+v, attendu deux déplacements", bilan)
+		}
+		if lu := lireCorps(t, s, CleDe("GET", u)); lu != "base" {
+			t.Errorf("base : %q", lu)
+		}
+		if lu := lireCorps(t, s, CleVariante(CleDe("GET", u), accept)); lu != "variante" {
+			t.Errorf("variante : %q", lu)
+		}
+	})
+
+	t.Run("variante sans Accept noté", func(t *testing.T) {
+		s := &Store{Dir: t.TempDir()}
+		brut := "https://registre.example/paquet"
+		u, _ := url.Parse(brut)
+		base := CleDe("GET", u)
+		m := Meta{URL: brut, Method: "GET", Status: 200, Class: "volatile", Header: enTetes}
+		planterMeta(t, s, base, m, "base")
+		ancienneVariante := CleVariante(base, accept)
+		planterMeta(t, s, ancienneVariante, m, "variante")
+
+		bilan, err := s.Recler(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bilan.VariantesLaissees != 1 || bilan.Deplaces != 0 || bilan.Fondus != 0 {
+			t.Errorf("bilan %+v, attendu une variante laissée", bilan)
+		}
+		if lu := lireCorps(t, s, base); lu != "base" {
+			t.Errorf("base : %q", lu)
+		}
+		if lu := lireCorps(t, s, ancienneVariante); lu != "variante" {
+			t.Errorf("variante : %q", lu)
+		}
+	})
+
+	// Sans Accept noté, la base sous une ancienne clé se reconnaît à cette
+	// clé (voir cleHistorique) et part ; la variante voisine reste.
+	t.Run("base sous ancienne clé, variante sans Accept noté", func(t *testing.T) {
+		s := &Store{Dir: t.TempDir()}
+		brut := "https://a.example/pub/rocky/9.8/BaseOS/s390x/os/repodata/repomd.xml"
+		u, _ := url.Parse(brut)
+		ancienne := ancienneCle("GET", u)
+		m := Meta{URL: brut, Method: "GET", Status: 200, Class: "volatile", Header: enTetes}
+		planterMeta(t, s, ancienne, m, "base")
+		ancienneVariante := CleVariante(ancienne, accept)
+		planterMeta(t, s, ancienneVariante, m, "variante")
+
+		bilan, err := s.Recler(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bilan.Deplaces != 1 || bilan.VariantesLaissees != 1 || bilan.Fondus != 0 {
+			t.Errorf("bilan %+v, attendu un déplacement et une variante laissée", bilan)
+		}
+		if lu := lireCorps(t, s, CleDe("GET", u)); lu != "base" {
+			t.Errorf("base : %q", lu)
+		}
+		if lu := lireCorps(t, s, ancienneVariante); lu != "variante" {
+			t.Errorf("variante : %q", lu)
+		}
+	})
+}
+
+// Le service note l'Accept sur la copie qu'il range sous la variante.
+func TestCopierVarianteNoteLAccept(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	m := Meta{URL: "https://registre.example/paquet", Method: "GET", Status: 200}
+	planterMeta(t, s, "aa00base", m, "corps")
+	if err := s.CopierVariante("aa00base", "bb00vari", "  Application/JSON "); err != nil {
+		t.Fatal(err)
+	}
+	mv, err := s.LireMeta("bb00vari")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv.Accept != "application/json" {
+		t.Errorf("Accept noté %q", mv.Accept)
+	}
+	if mb, _ := s.LireMeta("aa00base"); mb.Accept != "" {
+		t.Errorf("la base porte un Accept : %q", mb.Accept)
 	}
 }
