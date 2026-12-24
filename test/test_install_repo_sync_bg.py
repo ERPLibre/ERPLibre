@@ -178,6 +178,14 @@ class TestValidateEnvironmentOdooSources(unittest.TestCase):
         )
         self.installe.start()
         self.addCleanup(self.installe.stop)
+        # Le venv factice n'a pas d'interpréteur : l'import d'odoo est
+        # supposé réussir, test_install_lock_state.py le couvre.
+        importe = patch(
+            "script.version.update_env_version.venv_imports_odoo",
+            return_value=True,
+        )
+        importe.start()
+        self.addCleanup(importe.stop)
 
     def _odoo_bin(self):
         os.makedirs(os.path.join("odoo18.0", "odoo"))

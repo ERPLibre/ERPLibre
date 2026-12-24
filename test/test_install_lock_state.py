@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+# © 2026 TechnoLibre (http://www.technolibre.ca)
+# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+"""Verrou d'installation et preuve d'un venv utilisable dans
+update_env_version.py.
+
+Deux installations dans un même checkout s'excluent par un flock ; l'état
+« installé » ne s'écrit, et « Nothing to do » ne se répond, que sur un venv
+qui importe odoo. Les interpréteurs des venvs sont des scripts bouchons, les
+détenteurs du verrou de vrais processus : aucun ne dure plus de quelques
+secondes.
+"""
+
+import errno
+import fcntl
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from unittest.mock import patch
+
+from script.version import update_env_version as uev
+from script.version.update_env_version import (
+    Update,
+    release_install_lock,
+    take_install_lock,
+    venv_imports_odoo,
+)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VENV = ".venv.odoo18.0_python3.12.16"
+
+# Un processus qui prend le verrou, le dit sur sa sortie, puis le garde
+# `argv[2]` secondes. `argv[3]`, s'il est donné, est une commande lancée par
+# os.system avant l'annonce, qui hérite du verrou.
+DETENTEUR = textwrap.dedent(
+    """
+    import os, sys, time
+    sys.path.insert(0, {root!r})
+    from script.version.update_env_version import take_install_lock
+    fh = take_install_lock(sys.argv[1])
+    if len(sys.argv) > 3:
+        os.system(sys.argv[3])
+    print("pris", flush=True)
+    time.sleep(float(sys.argv[2]))
+    """
+).format(root=ROOT)
+
+
+def _verrou_libre():
+    """Vrai si personne ne tient le verrou du dossier courant."""
+    with open(uev.INSTALL_LOCK_FILE) as f:
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+    return True
+
+
+def _pid_lu(chemin):
+    with open(chemin) as f:
+        return int(f.read())
+
+
+def _attendre_fin(pid, delai=10):
+    fin = time.monotonic() + delai
+    while os.path.exists(f"/proc/{pid}") and time.monotonic() < fin:
+        time.sleep(0.05)
+
+
+class _DansUnDossier(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+
+    def detenteur(self, duree, commande=None):
+        """Lance un détenteur du verrou et attend qu'il le tienne."""
+        args = [sys.executable, "-c", DETENTEUR, uev.INSTALL_LOCK_FILE, str(duree)]
+        if commande:
+            args.append(commande)
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertEqual(proc.stdout.readline().strip(), "pris")
+        return proc
+
+
+class TestInstallLock(_DansUnDossier):
+    def setUp(self):
+        super().setUp()
+        # take_install_lock exporte le descripteur dans l'environnement de ce
+        # processus : chaque test le rend tel qu'il l'a trouvé.
+        p = patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_holder_writes_its_pid(self):
+        fh = take_install_lock()
+        self.addCleanup(fh.close)
+        with open(uev.INSTALL_LOCK_FILE) as f:
+            self.assertEqual(f.read().strip(), str(os.getpid()))
+
+    def test_the_descriptor_is_exported_and_inheritable(self):
+        fh = take_install_lock()
+        self.addCleanup(release_install_lock, fh)
+        self.assertEqual(os.environ[uev.INSTALL_LOCK_FD_ENV], str(fh.fileno()))
+        self.assertTrue(os.get_inheritable(fh.fileno()))
+        release_install_lock(fh)
+        self.assertNotIn(uev.INSTALL_LOCK_FD_ENV, os.environ)
+        self.assertTrue(_verrou_libre())
+
+    def test_a_second_installation_waits_and_names_the_holder(self):
+        """L'installation qui arrive pendant une autre attend sa fin, puis
+        prend le verrou : jamais deux à la fois dans le checkout."""
+        proc = self.detenteur(1.5)
+        debut = time.monotonic()
+        with self.assertLogs(uev._logger, "WARNING") as journal:
+            fh = take_install_lock()
+        self.addCleanup(fh.close)
+        self.assertGreaterEqual(time.monotonic() - debut, 1.0)
+        self.assertIn(f"pid {proc.pid}", journal.output[0])
+
+    def test_the_lock_is_free_once_closed(self):
+        take_install_lock().close()
+        with open(uev.INSTALL_LOCK_FILE) as f:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_a_command_outliving_the_holder_keeps_it(self):
+        """Le script qui meurt pendant l'installation ne libère pas le
+        checkout tant qu'une commande qu'il a lancée écrit encore : c'est
+        poetry qui continue après un kill du script."""
+        proc = self.detenteur(0, "sleep 30 & echo $! > enfant.pid")
+        proc.wait(timeout=10)
+        enfant = _pid_lu("enfant.pid")
+        self.addCleanup(_tuer, enfant)
+        self.assertTrue(os.path.exists(f"/proc/{enfant}"))
+        self.assertFalse(_verrou_libre())
+        _tuer(enfant)
+        _attendre_fin(enfant)
+        self.assertTrue(_verrou_libre())
+
+    def test_a_killed_holder_does_not_free_it_under_its_command(self):
+        """kill -9 du seul script : sa commande en cours garde le verrou."""
+        proc = self.detenteur(30, "sleep 30 & echo $! > enfant.pid")
+        enfant = _pid_lu("enfant.pid")
+        self.addCleanup(_tuer, enfant)
+        proc.kill()
+        proc.wait(timeout=10)
+        self.assertFalse(_verrou_libre())
+        _tuer(enfant)
+        _attendre_fin(enfant)
+        self.assertTrue(_verrou_libre())
+
+    def test_the_git_daemon_of_the_manifest_does_not_keep_it(self):
+        """Le lancement du git daemon de update_manifest_local_dev.sh ferme
+        le descripteur hérité : un daemon orphelin ne bloque personne."""
+        script = os.path.join(
+            ROOT, "script", "manifest", "update_manifest_local_dev.sh"
+        )
+        with open(script) as f:
+            source = f.read()
+        debut = source.index('(\n  case "${EL_INSTALL_LOCK_FD}"')
+        fin = source.index(") &\n", debut) + len(") &\n")
+        lancement = source[debut:fin].replace(
+            "exec git daemon --base-path=. --export-all --reuseaddr"
+            " --informative-errors ${DAEMON_VERBOSE}",
+            "exec sleep 30",
+        )
+        self.assertIn("exec sleep 30", lancement)
+        with open("lance.sh", "w") as f:
+            f.write(lancement + "echo $! > enfant.pid\n")
+        proc = self.detenteur(0, "bash lance.sh")
+        proc.wait(timeout=10)
+        enfant = _pid_lu("enfant.pid")
+        self.addCleanup(_tuer, enfant)
+        self.assertTrue(os.path.exists(f"/proc/{enfant}"))
+        self.assertTrue(_verrou_libre())
+
+    def test_a_filesystem_without_flock_installs_without_lock(self):
+        refus = OSError(errno.ENOLCK, "No locks available")
+        with patch("fcntl.flock", side_effect=refus):
+            with self.assertLogs(uev._logger, "WARNING"):
+                self.assertIsNone(take_install_lock())
+
+
+def _tuer(pid):
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def _interpreteur(venv, code, message=""):
+    """Un bin/python bouchon qui écrit `message` sur stderr et rend `code`."""
+    os.makedirs(os.path.join(venv, "bin"), exist_ok=True)
+    chemin = os.path.join(venv, "bin", "python")
+    with open(chemin, "w") as f:
+        f.write(f"#!/bin/sh\necho '{message}' >&2\nexit {code}\n")
+    os.chmod(chemin, 0o755)
+
+
+class TestVenvImportsOdoo(_DansUnDossier):
+    def test_an_importable_venv(self):
+        _interpreteur(VENV, 0)
+        self.assertTrue(venv_imports_odoo(VENV))
+
+    def test_a_missing_dependency_is_named(self):
+        _interpreteur(VENV, 1, "ModuleNotFoundError: No module named 'werkzeug'")
+        with self.assertLogs(uev._logger, "INFO") as journal:
+            self.assertFalse(venv_imports_odoo(VENV))
+        self.assertIn("werkzeug", journal.output[-1])
+
+    def test_a_venv_without_interpreter(self):
+        os.makedirs(VENV)
+        self.assertFalse(venv_imports_odoo(VENV))
+
+    def test_the_interpreter_is_isolated(self):
+        """« -I » : ni PYTHONPATH ni le dossier courant ne fournissent odoo."""
+        os.makedirs(os.path.join(VENV, "bin"))
+        chemin = os.path.join(VENV, "bin", "python")
+        with open(chemin, "w") as f:
+            f.write('#!/bin/sh\necho "$@" > args.txt\n')
+        os.chmod(chemin, 0o755)
+        venv_imports_odoo(VENV)
+        with open("args.txt") as f:
+            self.assertEqual(f.read().split(), ["-I", "-c", "import", "odoo"])
+
+
+class _Update(_DansUnDossier):
+    def setUp(self):
+        super().setUp()
+        with patch("sys.argv", ["prog", "--install_dev"]):
+            self.update = Update()
+        self.update.new_version_python = "3.12.16"
+        self.update.new_version_erplibre = "odoo18.0_python3.12.16"
+        self.update.new_version_odoo = "18.0"
+        self.update.new_version_poetry = "2.5.1"
+        self.update.expected_venv_name = VENV
+        self.update.expected_addons_name = os.path.join("odoo18.0", "addons")
+        self.update.expected_odoo_name = "odoo18.0"
+
+
+class TestTheSkipVerifiesTheVenv(_Update):
+    """Une version marquée installée, au venv et aux sources présents, mais
+    dont le venv n'importe pas odoo, se réinstalle."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join("odoo18.0", "addons"))
+        os.makedirs(os.path.join("odoo18.0", "odoo"))
+        open(os.path.join("odoo18.0", "odoo", "odoo-bin"), "w").close()
+        site = os.path.join(VENV, "lib", "python3.12", "site-packages")
+        os.makedirs(os.path.join(site, "poetry-2.5.1.dist-info"))
+        for cible, valeur in (
+            ("get_version_installed", True),
+            ("local_manifest_frozen", None),
+        ):
+            p = patch.object(uev, cible, return_value=valeur)
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch.object(Update, "update_link_file", return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_an_incomplete_venv_requires_install(self):
+        _interpreteur(VENV, 1, "ModuleNotFoundError: No module named 'werkzeug'")
+        self.assertFalse(self.update.validate_environment())
+
+    def test_a_usable_venv_has_nothing_to_do(self):
+        _interpreteur(VENV, 0)
+        self.assertTrue(self.update.validate_environment())
+
+    def test_a_switch_does_not_import(self):
+        self.update.config.install_dev = False
+        with patch.object(uev, "venv_imports_odoo") as importe:
+            self.assertTrue(self.update.validate_environment())
+        importe.assert_not_called()
+
+
+class TestTheStateFollowsTheVenv(_Update):
+    """L'état « installé » ne s'écrit que sur un venv qui importe odoo."""
+
+    def installer(self, code_install, importe):
+        with (
+            patch.object(Update, "install_erplibre", return_value=code_install),
+            patch.object(uev, "venv_imports_odoo", return_value=importe),
+            patch.object(uev, "set_version_installed") as marque,
+        ):
+            code = self.update.update_environment()
+        return code, marque
+
+    def test_success_and_usable_venv_is_recorded(self):
+        code, marque = self.installer(0, True)
+        self.assertFalse(code)
+        marque.assert_called_once()
+
+    def test_success_on_an_unusable_venv_is_a_failure(self):
+        code, marque = self.installer(0, False)
+        self.assertTrue(code)
+        marque.assert_not_called()
+
+    def test_a_failed_install_is_not_recorded(self):
+        code, marque = self.installer(256, True)
+        self.assertTrue(code)
+        marque.assert_not_called()
+
+
+class TestMainTakesTheLock(_DansUnDossier):
+    """main() prend le verrou avant de valider quand il modifie le
+    checkout, et pas pour la simple lecture des versions."""
+
+    def lancer(self, argv):
+        etapes = ("check_version_data", "detect_version", "validate_version")
+        patchs = [patch.object(Update, nom) for nom in etapes]
+        patchs += [
+            patch.object(Update, "validate_environment", return_value=True),
+            patch.object(Update, "pycharm_update"),
+            patch.object(uev.erplibre_home_versions, "log_versions"),
+            patch.object(uev.os, "system", return_value=0),
+            patch("sys.argv", ["prog"] + argv),
+        ]
+        for p in patchs:
+            p.start()
+            self.addCleanup(p.stop)
+        with patch.object(uev, "take_install_lock", return_value=None) as verrou:
+            self.assertEqual(uev.main(), 0)
+        return verrou
+
+    def test_install_dev_takes_the_lock(self):
+        self.lancer(["--install_dev"]).assert_called_once()
+
+    def test_the_lock_comes_before_reading_the_versions(self):
+        """Une installation qui a attendu lit les fichiers de version que
+        l'autre a laissés, pas ceux d'avant son attente."""
+        ordre = []
+        for nom in ("check_version_data", "detect_version", "validate_version"):
+            p = patch.object(Update, nom, side_effect=lambda *a, n=nom: ordre.append(n))
+            p.start()
+            self.addCleanup(p.stop)
+        with patch.object(
+            uev, "take_install_lock", side_effect=lambda: ordre.append("verrou")
+        ):
+            p = patch("sys.argv", ["prog", "--install_dev"])
+            p.start()
+            self.addCleanup(p.stop)
+            for q in (
+                patch.object(Update, "validate_environment", return_value=True),
+                patch.object(Update, "pycharm_update"),
+                patch.object(uev.os, "system", return_value=0),
+            ):
+                q.start()
+                self.addCleanup(q.stop)
+            self.assertEqual(uev.main(), 0)
+        self.assertEqual(ordre[0], "verrou")
+        self.assertEqual(
+            ordre[1:], ["check_version_data", "detect_version", "validate_version"]
+        )
+
+    def test_reading_versions_does_not(self):
+        self.lancer([]).assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

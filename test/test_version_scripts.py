@@ -448,6 +448,12 @@ class TestEcritureDesVersions(EnvironnementJetable):
 class TestInstallationDev(EnvironnementJetable):
     options = ("--install_dev", "--with_extra")
 
+    def setUp(self):
+        super().setUp()
+        # Sans venv réel : l'import d'odoo est supposé réussir,
+        # test_install_lock_state.py couvre l'échec.
+        mock.patch.object(U, "venv_imports_odoo", return_value=True).start()
+
     def test_reussite_enregistree_et_dossiers_addons_crees(self):
         """Une installation réussie (code 0) est enregistrée avec ses
         versions et l'option extra ; chaque dossier « addons* » reçoit son

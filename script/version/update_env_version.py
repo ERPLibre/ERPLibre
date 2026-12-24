@@ -90,6 +90,111 @@ def local_manifest_frozen(path=LOCAL_MANIFEST_PATH):
     return any(sha.fullmatch(p.get("revision") or "") for p in racine.iter("project"))
 
 
+# Le verrou d'installation du checkout, à sa racine. Son contenu est le PID
+# du processus qui le tient, lu par celui qui attend pour le nommer.
+INSTALL_LOCK_FILE = ".erplibre-install.lock"
+# Variable d'environnement qui porte, pour les commandes lancées, le numéro
+# du descripteur hérité qui tient le verrou.
+INSTALL_LOCK_FD_ENV = "EL_INSTALL_LOCK_FD"
+
+
+def take_install_lock(path=INSTALL_LOCK_FILE):
+    """Prend le verrou d'installation du checkout et rend le fichier ouvert
+    qui le tient ; le verrou dure tant que ce fichier reste ouvert. Rend
+    None, sans verrou, quand fcntl manque ou que le système de fichiers
+    refuse flock.
+
+    Deux installations dans un même checkout écrivent dans le même venv et
+    le même état : sans verrou, l'une inscrit « installé » par-dessus
+    l'échec de l'autre, ou décide d'après un état que l'autre est en train
+    de changer. Un verrou déjà pris fait attendre, et le dit : la suite
+    valide alors l'environnement tel que l'autre l'a laissé.
+
+    Le descripteur est hérité par les commandes que ce script lance, et son
+    numéro exporté dans EL_INSTALL_LOCK_FD : le verrou dure tant que l'une
+    d'elles l'a ouvert. Un script tué pendant « poetry install » ne libère
+    donc pas le checkout tant que poetry écrit encore dans le venv. Une
+    commande qui reste en arrière-plan au-delà de l'installation (un git
+    daemon) ferme ce descripteur, sans quoi elle tiendrait le verrou pour
+    toujours."""
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    # « a+ » : ouvrir ne vide pas le fichier, le PID du détenteur reste
+    # lisible pour qui attend.
+    fh = open(path, "a+")
+    try:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fh.seek(0)
+            detenteur = fh.read().strip() or "?"
+            _logger.warning(
+                f"Another installation is running in this checkout"
+                f" (pid {detenteur} or a command it launched, lock {path}):"
+                f" waiting for it to end."
+            )
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    except OSError as e:
+        _logger.warning(f"Lock {path} unavailable ({e}): no install lock.")
+        fh.close()
+        return None
+    fh.seek(0)
+    fh.truncate()
+    fh.write(f"{os.getpid()}\n")
+    fh.flush()
+    os.set_inheritable(fh.fileno(), True)
+    os.environ[INSTALL_LOCK_FD_ENV] = str(fh.fileno())
+    return fh
+
+
+def release_install_lock(fh):
+    """Ferme le verrou `fh` rendu par take_install_lock ; sans effet sur
+    None. Le verrou n'est libre qu'une fois fermé aussi par les commandes
+    lancées qui l'ont hérité et vivent encore. Un second appel est sans
+    effet."""
+    if fh is None or fh.closed:
+        return
+    if os.environ.get(INSTALL_LOCK_FD_ENV) == str(fh.fileno()):
+        del os.environ[INSTALL_LOCK_FD_ENV]
+    fh.close()
+
+
+def venv_imports_odoo(venv, timeout=600):
+    """Vrai si l'interpréteur du venv `venv` importe le paquet odoo.
+
+    `import odoo` charge les dépendances qu'Odoo exige au démarrage
+    (werkzeug, lxml, psycopg2…) : c'est la preuve qu'un venv est utilisable,
+    là où sa seule présence ne prouve rien — un « poetry install » arrêté en
+    route laisse un venv, son Poetry et ses sources. Le paquet odoo y est
+    visible par le lien que install_locally.sh pose dans site-packages.
+
+    « -I » écarte PYTHONPATH et le dossier courant : seul le venv répond.
+    La dernière ligne d'erreur de l'import est journalisée."""
+    python = os.path.join(venv, "bin", "python")
+    if not os.access(python, os.X_OK):
+        _logger.info(f"Missing interpreter '{python}'.")
+        return False
+    try:
+        fini = subprocess.run(
+            [python, "-I", "-c", "import odoo"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        _logger.info(f"'{python}' cannot import odoo: {e}")
+        return False
+    if fini.returncode != 0:
+        lignes = fini.stderr.decode(errors="replace").strip().splitlines()
+        _logger.info(
+            f"'{python}' cannot import odoo: {lignes[-1] if lignes else fini.returncode}"
+        )
+        return False
+    return True
+
+
 _logger = logging.getLogger(__name__)
 
 PROJECT_NAME = os.path.basename(os.getcwd())
@@ -514,6 +619,19 @@ class Update:
                     + ": the repo sync is required."
                 )
                 status = False
+        # Un venv marqué installé doit aussi être UTILISABLE : l'état ne dit
+        # que ce qu'un processus a écrit, pas ce que le venv contient. Testé
+        # en dernier, sur un environnement par ailleurs valide : l'import
+        # coûte quelques secondes.
+        if (
+            self.config.install_dev
+            and status
+            and not venv_imports_odoo(self.expected_venv_name)
+        ):
+            _logger.info(
+                f"'{self.expected_venv_name}' is incomplete: installation required."
+            )
+            status = False
         return status
 
     def update_environment(self):
@@ -547,6 +665,16 @@ class Update:
             if self.config.install_dev:
                 _logger.info("Installation.")
                 status = self.install_erplibre()
+                # L'état ne s'écrit que sur un venv qui importe odoo : un
+                # code de retour nul ne prouve pas à lui seul que poetry a
+                # tout posé, et un état « installé » sur un venv incomplet
+                # fait sauter l'installation suivante.
+                if not status and not venv_imports_odoo(self.expected_venv_name):
+                    _logger.error(
+                        f"Installation ended, but '{self.expected_venv_name}'"
+                        " cannot import odoo: not recorded as installed."
+                    )
+                    status = 1
                 if _STATE_AVAILABLE and not status:
                     set_version_installed(
                         self.new_version_odoo,
@@ -860,6 +988,20 @@ def remove_dot_path(path):
 
 def main():
     update = Update()
+    # Tenu jusqu'à la sortie de main(), AVANT toute lecture : les fichiers de
+    # version qu'une installation concurrente réécrit, puis l'état et le venv
+    # qu'elle modifie. Une installation qui a attendu décide donc de la
+    # version visée et de « Nothing to do » d'après ce que l'autre a laissé.
+    # La simple lecture des versions n'attend personne.
+    verrou = None
+    if (
+        update.config.install
+        or update.config.install_dev
+        or update.config.partial_install
+        or update.config.is_in_switch
+        or update.config.force_install
+    ):
+        verrou = take_install_lock()
     _logger.info(f"Work on directory {os.getcwd()}")
     _logger.info("Get data version")
     update.check_version_data()
@@ -936,6 +1078,7 @@ def main():
     if update.config.with_extra and exit_code == 0:
         update.add_extra_to_config_conf()
 
+    release_install_lock(verrou)
     return exit_code
     # TODO ignore this if installation fail
 

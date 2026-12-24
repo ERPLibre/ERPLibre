@@ -55,7 +55,18 @@ if pkill -f "daemon --base-path=. --export-all" 2>/dev/null; then
   sleep 1  # let the kernel release port 9418 before we rebind
 fi
 
-git daemon --base-path=. --export-all --reuseaddr --informative-errors ${DAEMON_VERBOSE} &
+# Le daemon ne garde pas le verrou d'installation que ce script a hérité
+# (EL_INSTALL_LOCK_FD, posé par update_env_version.py) : un daemon resté
+# orphelin le tiendrait sinon pour toujours, et l'installation suivante
+# attendrait sans fin. Le sous-shell ferme ce descripteur puis devient le
+# daemon par exec, si bien que $! reste le PID du daemon.
+(
+  case "${EL_INSTALL_LOCK_FD}" in
+    '' | *[!0-9]*) ;;
+    *) eval "exec ${EL_INSTALL_LOCK_FD}>&-" ;;
+  esac
+  exec git daemon --base-path=. --export-all --reuseaddr --informative-errors ${DAEMON_VERBOSE}
+) &
 DAEMON_PID=$!
 # Always stop the daemon we started, whatever happens next (success or error),
 # without ever failing the script if it is already gone.
