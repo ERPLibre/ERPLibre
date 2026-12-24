@@ -6966,6 +6966,150 @@ def build_installer_initrd(
     print(f"  preseed embarqué dans {out} ({out.stat().st_size} octets)")
 
 
+# Espace libre exigé, avant toute création de disque, sur le système de
+# fichiers qui portera le qcow2 de la VM. Un disque hôte plein met en pause,
+# sur erreur d'E/S, TOUTES les VM qui y écrivent, pas seulement la nouvelle ;
+# une VM ERPLibre installée occupe environ VM_INSTALLED_GIB. --min-free-disk
+# l'emporte sur EL_QEMU_MIN_FREE_GIB, qui l'emporte sur le défaut ; 0
+# désactive. Un lot de VM créées ensemble exige en plus VM_INSTALLED_GIB par
+# autre VM du lot : chacune ne mesure que le libre du moment, et un qcow2
+# creux n'occupe sa place qu'une fois l'invité installé.
+MIN_FREE_ENV = "EL_QEMU_MIN_FREE_GIB"
+MIN_FREE_DEFAULT_GIB = 20.0
+VM_INSTALLED_GIB = 15.0
+GIB = 1024**3
+
+
+def min_free_gib(option: float | None) -> float:
+    """Le seuil d'espace libre en Gio : l'option, sinon la variable, sinon
+    MIN_FREE_DEFAULT_GIB. Une valeur illisible ou négative arrête le
+    programme en nommant sa source, plutôt que de retomber sur le défaut."""
+    if option is not None:
+        source, brut = "--min-free-disk", str(option)
+    else:
+        brut = os.environ.get(MIN_FREE_ENV, "").strip()
+        if not brut:
+            return MIN_FREE_DEFAULT_GIB
+        source = MIN_FREE_ENV
+    try:
+        valeur = float(brut.replace(",", "."))
+    except ValueError:
+        valeur = -1.0
+    if valeur < 0 or valeur != valeur:
+        sys.exit(
+            f"Erreur : {source}={brut!r} n'est pas un nombre de Gio positif"
+            " ou nul (0 désactive la vérification d'espace libre)."
+        )
+    return valeur
+
+
+def point_de_montage(chemin: str) -> str:
+    """Le point de montage du système de fichiers qui contient `chemin`."""
+    courant = os.path.realpath(chemin)
+    while not os.path.ismount(courant) and courant != os.path.dirname(courant):
+        courant = os.path.dirname(courant)
+    return courant
+
+
+def espace_libre(directory: Path, runner: Runner) -> tuple[str, int] | None:
+    """(point de montage, octets libres pour un non-root) du système de
+    fichiers qui portera `directory`, ou None si rien ne permet de le lire.
+
+    Un répertoire absent se juge sur son premier ancêtre existant, là où
+    mkdir l'écrira. os.statvfs ne demande que la traversée du chemin, pas sa
+    lecture : il suffit pour un pool libvirt en 0711. Sur un refus, « df »
+    passe par le Runner sous sudo, jamais à blanc : un --dry-run ne demande
+    pas de mot de passe, et rend alors None. Les octets sont f_bavail, ceux
+    que df affiche en « Disponible », hors réserve de root : qemu écrit le
+    disque d'une VM sous un compte non root.
+    """
+    chemin = Path(directory)
+    while True:
+        try:
+            st = os.statvfs(chemin)
+            return point_de_montage(str(chemin)), st.f_bavail * st.f_frsize
+        except (FileNotFoundError, NotADirectoryError):
+            if chemin == chemin.parent:
+                return None
+            chemin = chemin.parent
+        except PermissionError:
+            break
+        except OSError:
+            return None
+    if not runner.use_sudo or runner.dry_run:
+        return None
+    code, sortie = runner.run(
+        ["df", "-P", "-B1", str(chemin)],
+        privileged=True,
+        capture=True,
+        echo=False,
+    )
+    lignes = sortie.strip().splitlines() if code == 0 else []
+    champs = lignes[-1].split() if len(lignes) >= 2 else []
+    if len(champs) < 6 or not champs[3].isdigit():
+        return None
+    return " ".join(champs[5:]), int(champs[3])
+
+
+def octets_recuperes(disk: Path, force: bool) -> int:
+    """Ce que libère le remplacement de `disk` sous --force : ses blocs
+    réellement alloués (un qcow2 est creux), 0 sans --force ou illisible."""
+    if not force:
+        return 0
+    try:
+        return os.stat(disk).st_blocks * 512
+    except OSError:
+        return 0
+
+
+def disk_space_refusal(
+    directory: Path,
+    seuil_gib: float,
+    runner: Runner,
+    recupere: int = 0,
+    autres_vms: int = 0,
+) -> str:
+    """Pourquoi le système de fichiers de `directory` est trop plein pour y
+    créer un disque de VM ; "" s'il a au moins `seuil_gib` Gio libres, si le
+    seuil vaut 0, ou si l'espace libre ne se lit pas (un état inconnu ne
+    bloque pas, il est signalé). `recupere` : octets que libère le disque
+    remplacé, comptés comme libres. `autres_vms` : VM créées dans le même
+    lot sur ce système de fichiers, qui ajoutent chacune VM_INSTALLED_GIB
+    au seuil."""
+    if seuil_gib <= 0:
+        return ""
+    requis_gib = seuil_gib + max(autres_vms, 0) * VM_INSTALLED_GIB
+    mesure = espace_libre(directory, runner)
+    if mesure is None:
+        print(
+            f"  ⚠ Espace libre de {directory} illisible : la vérification"
+            f" du seuil ({seuil_gib:g} Gio) est sautée."
+        )
+        return ""
+    montage, libre = mesure
+    libre += recupere
+    if libre >= requis_gib * GIB:
+        return ""
+    if autres_vms > 0:
+        sujet = f"les disques de {autres_vms + 1} VM"
+        exige = (
+            f"requis : {requis_gib:g} Gio (seuil {seuil_gib:g} Gio"
+            f" + {autres_vms} autres VM × {VM_INSTALLED_GIB:g} Gio)"
+        )
+    else:
+        sujet = "le disque de la VM"
+        exige = f"seuil : {seuil_gib:g} Gio"
+    return (
+        f"Erreur : espace disque insuffisant pour créer {sujet}.\n"
+        f"  Système de fichiers : {montage} (répertoire {directory})\n"
+        f"  Libre : {libre / GIB:.1f} Gio, {exige}.\n"
+        "  Un disque hôte plein met en pause toutes les VM qui y écrivent ;"
+        f" une VM ERPLibre installée occupe environ {VM_INSTALLED_GIB:g} Gio.\n"
+        "  Libérez de la place, choisissez un autre --disk-dir, ou changez le"
+        f" seuil : --min-free-disk GIO ou {MIN_FREE_ENV}=GIO (0 désactive)."
+    )
+
+
 def create_blank_disk(
     disk: Path,
     size: str,
@@ -9556,6 +9700,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     g_run.add_argument(
+        "--min-free-disk",
+        type=float,
+        default=None,
+        metavar="GIO",
+        help=(
+            "Espace libre exigé, en Gio, sur le système de fichiers de"
+            " --disk-dir avant de créer le disque (défaut :"
+            f" ${MIN_FREE_ENV}, sinon {MIN_FREE_DEFAULT_GIB:g}). 0 désactive."
+        ),
+    )
+    g_run.add_argument(
         "--no-wait-ip",
         action="store_true",
         help="N'attend pas l'attribution de l'IP à la fin.",
@@ -9856,6 +10011,23 @@ def main() -> None:
             " une console muette."
         )
 
+    disk = args.disk_dir / f"{args.name}.qcow2"
+    seed = args.seed_dir / f"{args.name}-seed.iso"
+
+    # Avant l'invite du mot de passe, les paquets, le téléchargement et toute
+    # écriture de disque. À blanc, le refus s'affiche sans arrêter : l'aperçu
+    # reste complet.
+    refus_espace = disk_space_refusal(
+        args.disk_dir,
+        min_free_gib(args.min_free_disk),
+        runner,
+        octets_recuperes(disk, args.force),
+    )
+    if refus_espace and args.dry_run:
+        print(f"\n  [dry-run] {refus_espace}")
+    elif refus_espace:
+        sys.exit(refus_espace)
+
     pw_hash = resolve_password(args)
     ssh_keys = load_ssh_keys(args.ssh_key)
     if not pw_hash and not ssh_keys:
@@ -9864,9 +10036,6 @@ def main() -> None:
             "            Ajoutez --ssh-key, --ask-password ou --password-hash.\n",
             file=sys.stderr,
         )
-
-    disk = args.disk_dir / f"{args.name}.qcow2"
-    seed = args.seed_dir / f"{args.name}-seed.iso"
 
     if not args.dry_run:
         ensure_tools(runner, args.assume_yes, args.no_install_deps)

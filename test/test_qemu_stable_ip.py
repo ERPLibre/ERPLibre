@@ -333,6 +333,7 @@ class LeDeploiement(unittest.TestCase):
                 ],
             ),
             mock.patch.object(DQ, "ensure_tools"),
+            mock.patch.object(DQ, "disk_space_refusal", return_value=""),
             mock.patch.object(DQ, "domaine_present", return_value=False),
             mock.patch.object(DQ, "preflight_firmware", sonde or mock.Mock()),
             mock.patch.object(DQ, "download_image"),
