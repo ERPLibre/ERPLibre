@@ -653,3 +653,101 @@ class LeReadme(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaSerie(unittest.TestCase):
+    """lib_erp_vm.en_serie : une VM réussie est défaite avant la suivante,
+    et une VM qui ne tient plus sur le disque de l'hôte n'est pas créée."""
+
+    class Vm:
+        def __init__(self, nom, ok=True):
+            self.etat = {"nom": nom, "echec": "", "controles": {}}
+            self.ok = ok
+            self.menee = False
+            self.dits = []
+
+        def mener(self):
+            self.menee = True
+            self.etat["controles"]["installation"] = self.ok
+            return self.etat
+
+        def dire(self, texte):
+            self.dits.append(texte)
+
+        def echouer(self, etape):
+            self.etat["echec"] = self.etat["echec"] or etape
+            return False
+
+    def setUp(self):
+        import lib_erp_vm
+
+        self.lib = lib_erp_vm
+        self.banc = mock.Mock(gabarit=tryton_long.GABARIT, nom_base="t")
+        self.defaites = []
+        p = mock.patch.object(
+            lib_erp_vm,
+            "defaire_la_course",
+            lambda c, j, b, noms=None: self.defaites.append(noms) or [],
+        )
+        p.start()
+        self.addCleanup(p.stop)
+        self.besoin = (
+            tryton_long.GABARIT.disque_ecrit_go
+            + tryton_long.GABARIT.marge_disque_go
+        )
+
+    def courir(self, vms, libre, garder=False):
+        with mock.patch.object(
+            self.lib, "capacite_hote", lambda: (16, 99999, libre)
+        ):
+            return self.lib.en_serie(self.banc, None, vms, None, garder)
+
+    def test_une_vm_reussie_est_defaite_avant_la_suivante(self):
+        vms = [self.Vm("a"), self.Vm("b"), self.Vm("c")]
+        self.courir(vms, self.besoin)
+        # La dernière reste au défaire final de la course.
+        self.assertEqual(self.defaites, [{"a"}, {"b"}])
+        self.assertTrue(all(vm.menee for vm in vms))
+
+    def test_garder_ne_defait_rien(self):
+        self.courir([self.Vm("a"), self.Vm("b")], self.besoin, garder=True)
+        self.assertEqual(self.defaites, [])
+
+    def test_une_vm_en_echec_reste_pour_l_inspection(self):
+        self.courir([self.Vm("a", ok=False), self.Vm("b")], self.besoin)
+        self.assertEqual(self.defaites, [])
+
+    def test_sans_place_la_vm_suivante_n_est_pas_creee(self):
+        vms = [self.Vm("a", ok=False), self.Vm("b")]
+        etats = self.courir(vms, self.besoin - 1)
+        self.assertTrue(vms[0].menee)
+        self.assertFalse(vms[1].menee)
+        self.assertEqual(etats[1]["echec"], "disque insuffisant")
+        self.assertIn("VM non créée", vms[1].dits[0])
+
+
+class LeRapport(unittest.TestCase):
+    """Course.ecrire garde le rapport précédent entier quand le nouveau ne
+    s'écrit pas, et ne lève pas sur un disque plein."""
+
+    def test_un_disque_plein_laisse_le_rapport_precedent(self):
+        with tempfile.TemporaryDirectory() as d:
+            course = tryton_long.Course.__new__(tryton_long.Course)
+            course.chemin = os.path.join(d, "r.json")
+            course.verrou = __import__("threading").Lock()
+            course.rapport = {"etages": [{"nom": "a"}]}
+            course.ecrire()
+            course.rapport = {"etages": [{"nom": "a"}, {"nom": "b"}]}
+            reel = json.dump
+
+            def plein(*a, **k):
+                raise OSError(28, "No space left on device")
+
+            with mock.patch.object(
+                tryton_long.json, "dump", plein
+            ), contextlib.redirect_stderr(io.StringIO()):
+                course.ecrire()
+            self.assertIs(json.dump, reel)
+            with open(course.chemin, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh), {"etages": [{"nom": "a"}]})
+            self.assertEqual(os.listdir(d), ["r.json"])

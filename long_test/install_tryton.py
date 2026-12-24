@@ -643,9 +643,22 @@ class Course:
         }
 
     def ecrire(self):
+        """Réécrit le rapport par un fichier voisin renommé : le rapport
+        précédent reste entier tant que le nouveau n'est pas écrit en
+        entier. Un disque plein n'interrompt pas la course, qui garde son
+        état en mémoire et peut encore défaire ses VM."""
+        provisoire = self.chemin + ".tmp"
         with self.verrou:
-            with open(self.chemin, "w", encoding="utf-8") as fh:
-                json.dump(self.rapport, fh, indent=2)
+            try:
+                with open(provisoire, "w", encoding="utf-8") as fh:
+                    json.dump(self.rapport, fh, indent=2)
+                os.replace(provisoire, self.chemin)
+            except OSError as e:
+                with contextlib.suppress(OSError):
+                    os.remove(provisoire)
+                print(
+                    f"  (rapport non écrit : {e})", file=sys.stderr, flush=True
+                )
 
     def inscrire(self, etage):
         """Inscrit la VM avant sa création : une course qui meurt en route

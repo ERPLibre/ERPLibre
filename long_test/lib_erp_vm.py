@@ -339,17 +339,55 @@ def prerequis(
     return not manque
 
 
-def defaire_la_course(course, journal, nom_base):
+def defaire_la_course(course, journal, nom_base, noms=None):
     """Défait chaque VM du rapport de `course`, par UUID, sans question :
-    la course vient de les créer. Rend les noms encore debout."""
+    la course vient de les créer ; `noms` borne aux VM nommées. Rend les
+    noms encore debout."""
     rafraichir_sudo(journal)
     for etage in list(course.rapport["etages"]):
+        if noms is not None and etage["nom"] not in noms:
+            continue
         if detruire_etage1(
             journal, etage["nom"], attendu=etage["uuid"] or None
         ):
             retirer_alias({"etages": [etage]}, journal, nom_base)
             course.retirer(etage)
     return [e["nom"] for e in course.rapport["etages"]]
+
+
+def place_pour_une(gabarit, disque_go):
+    """Vrai si `disque_go` libres tiennent encore une VM du `gabarit`."""
+    return disque_go >= gabarit.disque_ecrit_go + gabarit.marge_disque_go
+
+
+def en_serie(banc, course, vms, journal, garder):
+    """Mène les `vms` l'une après l'autre ; rend leurs états, dans l'ordre.
+
+    La disposition en série ne promet de la place que pour UNE VM : une VM
+    réussie est donc défaite avant la suivante, sauf `garder`, et la place
+    libre est relue avant chaque création. Une VM qui ne tient plus échoue
+    sans être créée, au lieu de remplir le disque de l'hôte ; une VM en
+    échec reste pour l'inspection."""
+    etats = []
+    for i, vm in enumerate(vms):
+        libre = capacite_hote()[2]
+        if i and not place_pour_une(banc.gabarit, libre):
+            besoin = (
+                banc.gabarit.disque_ecrit_go + banc.gabarit.marge_disque_go
+            )
+            vm.dire(
+                f"✗ disque de l'hôte : {libre} Go libres, {besoin} Go"
+                " demandés ; VM non créée"
+            )
+            vm.echouer("disque insuffisant")
+            etats.append(vm.etat)
+            continue
+        etat = vm.mener()
+        etats.append(etat)
+        reussie = not etat["echec"] and all(etat["controles"].values())
+        if reussie and not garder and i < len(vms) - 1:
+            defaire_la_course(course, journal, banc.nom_base, {etat["nom"]})
+    return etats
 
 
 # ── La course ─────────────────────────────────────────────────────────────
@@ -488,9 +526,11 @@ def mener(argv, banc):
     dire(f"  rapport : {course.chemin}", journal)
 
     vms = [banc.vm(course, cible) for cible in cibles]
-    fils = len(vms) if mode_course == "parallele" else 1
-    with ThreadPoolExecutor(max_workers=fils) as pool:
-        etats = list(pool.map(lambda vm: vm.mener(), vms))
+    if mode_course == "parallele":
+        with ThreadPoolExecutor(max_workers=len(vms)) as pool:
+            etats = list(pool.map(lambda vm: vm.mener(), vms))
+    else:
+        etats = en_serie(banc, course, vms, journal, args.garder)
 
     ok_vms = True
     for vm, etat in zip(vms, etats):

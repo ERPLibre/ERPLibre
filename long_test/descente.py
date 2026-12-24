@@ -90,11 +90,18 @@ DELAIS = {
 
 
 def dire(msg, journal=None):
+    """Affiche `msg` horodaté et l'ajoute au `journal`. Un journal qui ne
+    s'écrit plus (disque plein) ne fait pas tomber l'appelant : la ligne
+    reste à l'écran, et le défaire d'une course peut encore libérer la
+    place."""
     ligne = f"[{time.strftime('%H:%M:%S')}] {msg}"
     print(ligne, flush=True)
     if journal:
-        with open(journal, "a", encoding="utf-8") as fh:
-            fh.write(ligne + "\n")
+        try:
+            with open(journal, "a", encoding="utf-8") as fh:
+                fh.write(ligne + "\n")
+        except OSError as e:
+            print(f"  (journal non écrit : {e})", file=sys.stderr, flush=True)
 
 
 def capacite_hote():
@@ -1164,8 +1171,7 @@ def a_defaire(rapport, nom_base=""):
     etages = [
         e
         for e in (rapport.get("etages") or [])
-        if identite_de(e)
-        and e.get("parent_alias")
+        if identite_de(e) and e.get("parent_alias")
         # « cree » est le seul champ qui dise que la machine est à NOUS. Les
         # deux autres conditions ne protégeaient que par accident : elles
         # tenaient parce que rien ne décrivait un hôte emprunté. Depuis qu'une

@@ -177,9 +177,12 @@ SYSTEMES = (
 VCPUS = 2
 MEMOIRE_MO = profil.MIN_RAM_MB
 DISQUE = "20G"
-# Ce qu'une installation écrit, à comparer à l'espace libre de l'hôte : un
-# qcow2 ne prend que ce qu'on y écrit. L'estimation du descripteur.
-DISQUE_ECRIT_GO = profil.EXTRA_DISK_GB
+# Ce qu'une VM de la course écrit sur l'hôte, à comparer à son espace
+# libre : un qcow2 ne prend que ce qu'on y écrit. Le qcow2 d'une VM ERPNext
+# de développement atteint 13,7 Go après l'installation, la sauvegarde et la
+# restauration ; extra_disk_gb du descripteur dimensionne le disque de
+# l'invité, pas ce que l'hôte doit fournir.
+DISQUE_ECRIT_GO = 14
 MARGE_RAM_MO = 1024
 MARGE_DISQUE_GO = 8
 GABARIT = lib_erp_vm.Gabarit(
