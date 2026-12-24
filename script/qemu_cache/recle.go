@@ -14,12 +14,15 @@ import (
 // « --recle » range à nouveau les objets sous la clé que le service calcule
 // AUJOURD'HUI.
 //
-// LE MANQUE QU'IL COMBLE. La clé d'un fichier portable a changé : seule la fin
-// du chemin compte désormais (voir SegmentsDeCle), là où le chemin entier
-// comptait. Les objets écrits sous l'ancienne règle restent sur le disque mais
-// deviennent introuvables : le service les redemande à l'amont, et l'espace
-// qu'ils occupent ne sert plus personne. La passe les range sous la clé
-// courante, sans rien retélécharger.
+// LE MANQUE QU'IL COMBLE. Quand la règle qui calcule la clé d'un fichier
+// portable change (voir KeySansHote), les objets écrits sous l'ancienne règle
+// restent sur le disque mais deviennent introuvables : le service les
+// redemande à l'amont, et l'espace qu'ils occupent ne sert plus personne. La
+// passe recalcule la clé de chaque objet depuis l'URL de son méta, quelle que
+// soit la règle qui l'avait rangé, et le range sous la clé courante, sans
+// rien retélécharger. Un fichier qui ne se range plus sans son hôte — un RPM
+// d'arbre roulant, ou dont le chemin ne nomme pas la distribution — part de
+// même sous la clé de son URL entière.
 //
 // ELLE FOND AUSSI LES COPIES. Un même fichier vivait sous plusieurs chemins de
 // miroir, donc sous plusieurs clés ; la clé courante les réunit, et deux
