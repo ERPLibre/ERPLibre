@@ -4,12 +4,14 @@
 """Le verrou d'installation d'un checkout et la preuve d'un venv utilisable.
 
 Le prennent : update_env_version.py, le « poetry install » de
-repo_pull.py et l'installation des versions de Python du menu TODO — les
-chemins qui inscrivent une version « installée » ou y mènent. Un
-install_locally.sh lancé seul, par une cible make ou par la mise à jour
-Poetry du menu TODO, écrit dans le venv sans le prendre. Seule la
-bibliothèque standard sert : update_env_version.py tourne avec le Python
-du système.
+repo_pull.py, l'installation des versions de Python du menu TODO et
+install_locally.sh — les chemins qui écrivent dans le venv ou inscrivent
+une version « installée ». install_locally.sh, qui est du shell, passe par
+la commande « exec » de ce fichier (voir _main) : lancé seul, par une
+cible make ou par la mise à jour Poetry du menu TODO, il attend lui aussi
+une autre installation. Seule la bibliothèque standard sert, et aucun
+import de paquet : update_env_version.py et install_locally.sh le lancent
+avec le Python du système.
 
 L'attente est bornée par EL_INSTALL_LOCK_TIMEOUT, en secondes (voir
 lock_timeout) ; passé ce délai, take_install_lock lève InstallLockTimeout
@@ -28,6 +30,7 @@ import logging
 import math
 import os
 import subprocess
+import sys
 import time
 
 _logger = logging.getLogger(__name__)
@@ -38,6 +41,10 @@ INSTALL_LOCK_FILE = ".erplibre-install.lock"
 # Variable d'environnement qui porte, pour les commandes lancées, le numéro
 # du descripteur hérité qui tient le verrou.
 INSTALL_LOCK_FD_ENV = "EL_INSTALL_LOCK_FD"
+# Le PID du processus que la commande « exec » remplace par sa commande :
+# exec garde le PID, si bien qu'un script qui y lit son propre $$ sait qu'il
+# tourne déjà sous le verrou et ne se relance pas (voir install_locally.sh).
+INSTALL_LOCK_PID_ENV = "EL_INSTALL_LOCK_PID"
 # Délai d'attente du verrou, en secondes ; 0 : sans limite.
 INSTALL_LOCK_TIMEOUT_ENV = "EL_INSTALL_LOCK_TIMEOUT"
 # Quatre heures : une installation complète dépasse l'heure sur les
@@ -326,3 +333,55 @@ def venv_imports_odoo(venv, timeout=600):
         )
         return False
     return True
+
+
+def _main(argv):
+    """« install_lock.py exec [--] COMMANDE ARGS... » : prend le verrou du
+    checkout courant puis devient COMMANDE par execvp, qui garde le PID et
+    les descripteurs hérités. Le verrou vit donc autant que la commande et
+    ses enfants, sans processus qui l'attende. EL_INSTALL_LOCK_PID reçoit
+    ce PID, que la commande reconnaît pour le sien.
+
+    Sans verrou possible (fcntl absent, fichier du verrou impossible à
+    ouvrir, flock refusé), la commande tourne quand même, après un
+    avertissement : une installation ne se bloque pas faute de verrou. Un
+    délai invalide ou écoulé sort en 1 sans la lancer ; une attente
+    interrompue par Ctrl-C, en 130 ; une commande introuvable, en 127 ; un
+    usage incorrect, en 2."""
+    if argv[:1] != ["exec"]:
+        print("usage: install_lock.py exec [--] COMMAND [ARGS...]", file=sys.stderr)
+        return 2
+    commande = argv[1:]
+    if commande[:1] == ["--"]:
+        commande = commande[1:]
+    if not commande:
+        print("usage: install_lock.py exec [--] COMMAND [ARGS...]", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    try:
+        verrou = take_install_lock()  # noqa: F841 (tenu jusqu'à execvp)
+    except InstallLockError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Interrupted while waiting for the install lock.", file=sys.stderr)
+        return 130
+    except OSError as e:
+        # Dernier recours : take_install_lock rend déjà None sur les OSError
+        # qu'il connaît.
+        print(f"WARNING: no install lock ({e}).", file=sys.stderr)
+    # Le fichier rendu reste ouvert jusqu'à execvp : un verrou pris ici a
+    # son descripteur hérité par la commande, un verrou repris garde celui
+    # qu'il a reçu ; le duplicata se ferme à l'exec.
+    os.environ[INSTALL_LOCK_PID_ENV] = str(os.getpid())
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        os.execvp(commande[0], commande)
+    except OSError as e:
+        print(f"ERROR: cannot run {commande[0]}: {e}", file=sys.stderr)
+        return 127
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]))

@@ -1,4 +1,25 @@
 #!/usr/bin/env bash
+# Le verrou d'installation du checkout (script/version/install_lock.py) :
+# le script se relance par sa commande « exec », qui prend le verrou, ou le
+# reprend sans attendre quand il est hérité, puis redevient ce script sous le
+# même PID. EL_INSTALL_LOCK_PID égal à $$ dit que c'est fait ; un
+# install_locally.sh enfant a un autre $$ et repasse par elle, qui reprend le
+# verrou hérité. Sans Python 3 utilisable, le script continue sans verrou :
+# une installation ne se bloque pas faute de verrou. Les options données à
+# bash (« bash -x », « bash -e »…) passent à la relance ; « ${a[@]+…} » tient
+# sous « set -u » avec le bash 3.2 de macOS, où un tableau vide y échoue.
+if [[ "${EL_INSTALL_LOCK_PID:-}" != "$$" ]]; then
+    if [[ -f ./script/version/install_lock.py ]] \
+        && python3 -c 'import sys; sys.exit(sys.version_info < (3, 6))' 2>/dev/null; then
+        el_bash_opts=()
+        for el_opt in e u v x; do
+            [[ $- == *${el_opt}* ]] && el_bash_opts+=("-${el_opt}")
+        done
+        exec python3 ./script/version/install_lock.py exec -- "${BASH:-bash}" \
+            ${el_bash_opts[@]+"${el_bash_opts[@]}"} "$0" "$@"
+    fi
+    echo "WARNING: python3 3.6+ or install_lock.py unavailable, install without the install lock." >&2
+fi
 . ./env_var.sh
 EL_USER=${USER}
 EL_HOME=$PWD
