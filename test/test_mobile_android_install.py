@@ -94,7 +94,18 @@ def executable(chemin, texte):
     chemin.chmod(chemin.stat().st_mode | stat.S_IXUSR)
 
 
+# Le dépôt mobile suit sa propre branche : un `repo sync` peut y ramener un
+# installateur antérieur aux options que ces tests exercent.
+INSTALLATEUR_ACTUEL = (
+    INSTALLATEUR.is_file()
+    and "--print-sdk-root" in INSTALLATEUR.read_text(errors="replace")
+)
+
+
 @unittest.skipUnless(INSTALLATEUR.is_file(), "dépôt mobile absent")
+@unittest.skipUnless(
+    INSTALLATEUR_ACTUEL, "install-android.sh du dépôt mobile antérieur"
+)
 @unittest.skipUnless(shutil.which("unzip"), "unzip absent")
 class TestInstallateur(unittest.TestCase):
     def setUp(self):
@@ -413,6 +424,7 @@ class TestGarde(unittest.TestCase):
             if k not in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME")
         }
         environ.update(
+            HOME=str(self.racine),
             FAUX_JOURNAL=str(self.journal),
             FAUX_SDK=str(self.sdk),
             FAUX_JAVA="/jdk21",
@@ -453,15 +465,11 @@ class TestGarde(unittest.TestCase):
             " . ./script/mobile/lib_android_sdk.sh;"
             f' el_android_ready "{self.app}"; rc=$?;'
             ' echo "rc=$rc ANDROID_HOME=${ANDROID_HOME:-} JAVA_HOME=${JAVA_HOME:-}"'
+            ' "SDK_ROOT=${ANDROID_SDK_ROOT:-}"; echo "PATH=$PATH"'
         )
 
     def _garde(self, **env):
-        script = (
-            ". ./script/install/lib_non_interactive.sh;"
-            " . ./script/mobile/lib_android_sdk.sh;"
-            f' el_android_ready "{self.app}"; rc=$?;'
-            ' echo "rc=$rc ANDROID_HOME=${ANDROID_HOME:-} JAVA_HOME=${JAVA_HOME:-}"'
-        )
+        script = self._script()
         return subprocess.run(
             ["bash", "-c", script],
             cwd=RACINE,
@@ -476,13 +484,40 @@ class TestGarde(unittest.TestCase):
         res = self._garde()
         self.assertIn("rc=0 ANDROID_HOME= JAVA_HOME=", res.stdout)
 
-    def test_an_old_installer_is_not_run(self):
+    def test_an_old_installer_without_sdk_stops_the_build(self):
         """Un installateur qui ignore --print-sdk-root installerait tout à
-        l'appel : il n'est pas lancé."""
+        l'appel : il n'est pas lancé. Sans SDK nulle part, la garde arrête
+        la compilation en le disant, au lieu de laisser native-run échouer
+        après le bundle web."""
         executable(self.app / "install-android.sh", ANCIEN_INSTALLATEUR)
         res = self._garde()
-        self.assertIn("rc=0 ANDROID_HOME=", res.stdout)
+        self.assertIn("rc=1", res.stdout)
+        self.assertIn("aucun SDK Android", res.stdout)
+        self.assertIn("--print-sdk-root", res.stdout)
         self.assertEqual("", self.journal.read_text())
+
+    def test_an_old_installer_with_an_sdk_exports_it(self):
+        """Un SDK déjà posé suffit, sous ~/Android/Sdk ou sous l'ancien
+        ~/android : ANDROID_HOME, ANDROID_SDK_ROOT et platform-tools sur le
+        PATH sont exportés pour Gradle et native-run, et l'installateur
+        antérieur n'est pas lancé."""
+        executable(self.app / "install-android.sh", ANCIEN_INSTALLATEUR)
+        for sdk in (self.racine / "android", self.racine / "Android" / "Sdk"):
+            executable(sdk / "platform-tools" / "adb", "#!/bin/sh\n")
+            res = self._garde()
+            self.assertIn(f"rc=0 ANDROID_HOME={sdk} ", res.stdout)
+            self.assertIn(f"SDK_ROOT={sdk}\n", res.stdout)
+            self.assertIn(f":{sdk}/platform-tools\n", res.stdout)
+        self.assertEqual("", self.journal.read_text())
+
+    def test_the_stop_message_says_how_to_get_through(self):
+        """Le message nomme ce qui annule un checkout fait à la main (le
+        repo sync de l'installation) et la marche qui aboutit."""
+        executable(self.app / "install-android.sh", ANCIEN_INSTALLATEUR)
+        sortie = self._garde().stdout
+        self.assertIn("repo sync", sortie)
+        self.assertIn(f"'{self.app}/install-android.sh' && source ~/.bashrc", sortie)
+        self.assertIn("./mobile/compile_and_run.sh", sortie)
 
     def test_ready_exports_what_the_installer_names(self):
         executable(self.app / "install-android.sh", FAUX_INSTALLATEUR)
@@ -519,19 +554,34 @@ class TestAppelants(unittest.TestCase):
     """La garde passe avant tout le reste de la compilation, et
     l'installation ne lance pas un installateur antérieur."""
 
-    def test_the_builds_call_the_guard_before_entering_the_app(self):
+    def test_the_builds_call_the_guard_first(self):
+        """Avant d'entrer dans l'application, et avant la garde des outils
+        hôtes : sans SDK rien n'aboutit, et l'installateur les construit."""
         for nom in ("compile_and_run.sh", "compile_and_run_livereload.sh"):
             texte = (RACINE / "mobile" / nom).read_text()
             garde = texte.index('el_android_ready "${APP_DIR}" || exit 1')
             self.assertLess(
                 texte.index(". ./script/mobile/lib_android_sdk.sh"), garde, nom
             )
+            self.assertLess(garde, texte.index("el_host_tools_ready"), nom)
             self.assertLess(garde, texte.index('cd "${APP_DIR}"'), nom)
 
     def test_the_install_runs_only_a_current_installer(self):
+        """Un installateur antérieur n'est pas lancé ; sans SDK existant,
+        l'installation rend 1 au lieu de laisser la compilation échouer."""
         texte = (RACINE / "mobile" / "install_mobile_dev.sh").read_text()
         self.assertIn("el_android_installer ./mobile/erplibre_home_mobile", texte)
         self.assertNotIn("\n./mobile/erplibre_home_mobile/install-android.sh", texte)
+        sans_sdk = texte[texte.index("el_android_legacy_message") :]
+        self.assertLess(sans_sdk.index("exit 1"), sans_sdk.index("fi\n"))
+
+    def test_the_build_waits_for_a_successful_install(self):
+        texte = (RACINE / "mobile" / "install_and_run.sh").read_text()
+        self.assertIn("./mobile/install_mobile_dev.sh || exit 1\n", texte)
+        self.assertLess(
+            texte.index("install_mobile_dev.sh"),
+            texte.index("./mobile/compile_and_run.sh"),
+        )
 
 
 if __name__ == "__main__":

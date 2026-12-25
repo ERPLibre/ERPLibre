@@ -208,13 +208,15 @@ WORKSPACE="$(pwd)"
 # compilation native qui en manque n'échouerait qu'à l'étape Gradle (section 3
 # de l'en-tête).
 . ./script/install/lib_non_interactive.sh
-. ./script/mobile/lib_host_tools.sh
-el_host_tools_ready "${APP_DIR}" || exit 1
 # Le JDK et le SDK Android, que l'installateur de l'application désigne et
 # que Gradle comme le déployeur de `cap run` lisent dans l'environnement
-# (script/mobile/lib_android_sdk.sh).
+# (script/mobile/lib_android_sdk.sh). Avant les outils hôtes : sans SDK
+# la compilation ne peut pas aboutir, et l'installateur construit aussi
+# ces outils.
 . ./script/mobile/lib_android_sdk.sh
 el_android_ready "${APP_DIR}" || exit 1
+. ./script/mobile/lib_host_tools.sh
+el_host_tools_ready "${APP_DIR}" || exit 1
 
 cd "${APP_DIR}" || exit 1
 echo "Application : $(pwd) ($(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'hors git'))"

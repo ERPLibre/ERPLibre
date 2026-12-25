@@ -6,14 +6,18 @@
 
 # Le JDK, le SDK Android, le NDK et les sources natives, par l'installateur
 # de l'application, qui ne refait rien de ce qui est déjà là. Un installateur
-# qui ignore --print-sdk-root (dépôt mobile antérieur) ne se relance pas sans
-# erreur : il n'est pas lancé.
+# qui ignore --print-sdk-root (dépôt mobile antérieur, celui que le repo sync
+# ci-dessus ramène tant que la branche suivie ne le porte pas) ne se relance
+# pas sans erreur : il n'est pas lancé. Un SDK déjà posé suffit alors ; sans
+# lui, l'installation s'arrête ici plutôt qu'après le bundle web.
 . ./script/mobile/lib_android_sdk.sh
 if INSTALLATEUR_ANDROID="$(el_android_installer ./mobile/erplibre_home_mobile)"; then
   "${INSTALLATEUR_ANDROID}" || exit 1
+elif SDK_ANDROID="$(el_android_legacy_sdk)"; then
+  echo "install-android.sh du dépôt mobile antérieur : non lancé, SDK existant gardé (${SDK_ANDROID})."
 else
-  echo "mobile/erplibre_home_mobile/install-android.sh absent ou antérieur à --print-sdk-root :"
-  echo "SDK Android non installé. Mettez à jour le dépôt mobile, puis relancez."
+  el_android_legacy_message ./mobile/erplibre_home_mobile
+  exit 1
 fi
 
 # Les outils hôtes de la compilation native (protoc, flatc), construits une
