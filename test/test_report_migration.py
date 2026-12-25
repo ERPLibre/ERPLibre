@@ -203,6 +203,170 @@ class TestThePagesAreClassified(unittest.TestCase):
         self.assertIn(("/c", "unchanged"), r)
 
 
+def remplacer(texte, nombre):
+    """`texte` dont les `nombre` premières lignes sont réécrites."""
+    lignes = texte.splitlines()
+    for i in range(nombre):
+        lignes[i] = f"Ligne réécrite {i}."
+    return "\n".join(lignes)
+
+
+class TestTheMovedPagesToReview(unittest.TestCase):
+    """Une page déplacée n'est à revoir que par son contenu."""
+
+    def deplacee(self, texte_avant, texte_apres, statut=200):
+        entries = report.compare_pages(
+            [page("/a", text=texte_avant)],
+            [
+                page("/a", final="/b", text=texte_apres, status=statut),
+                page("/b", text=texte_apres, status=statut),
+            ],
+        )
+        (item,) = [e for e in entries if e["path"] == "/a"]
+        return item
+
+    def test_a_redirect_to_near_identical_content_is_not_to_review(self):
+        item = self.deplacee(LONG, remplacer(LONG, 1))
+        self.assertEqual((item["state"], item["via"]), ("moved", "redirect"))
+        self.assertEqual(item["similarity"], 0.95)
+        self.assertTrue(report.reached_by_redirect(item))
+        self.assertFalse(report.to_review(item))
+
+    def test_a_redirect_to_a_rewritten_content_is_to_review(self):
+        item = self.deplacee(LONG, remplacer(LONG, 10))
+        self.assertEqual(item["similarity"], 0.5)
+        self.assertTrue(report.to_review(item))
+
+    def test_a_move_found_by_content_is_to_review(self):
+        entries = report.compare_pages(
+            [page("/a", text=LONG)],
+            [page("/a", status=404), page("/b", text=LONG)],
+        )
+        (item,) = [e for e in entries if e["path"] == "/a"]
+        self.assertEqual((item["state"], item["via"]), ("moved", "content"))
+        self.assertTrue(report.to_review(item))
+
+    def test_a_redirect_that_does_not_answer_2xx_is_to_review(self):
+        item = self.deplacee(LONG, LONG, statut=304)
+        self.assertEqual(item["state"], "moved")
+        self.assertTrue(report.to_review(item))
+
+    def test_a_redirect_to_a_page_with_a_new_defect_is_to_review(self):
+        entries = report.compare_pages(
+            [page("/a", text=LONG)],
+            [
+                page("/a", final="/b", text=LONG),
+                page("/b", text=LONG, broken_links=["/lien-mort"]),
+            ],
+        )
+        (item,) = [e for e in entries if e["path"] == "/a"]
+        self.assertEqual(item["similarity"], 1.0)
+        self.assertFalse(report.reached_by_redirect(item))
+        self.assertTrue(report.to_review(item))
+
+    def test_a_redirect_to_a_broken_page_has_no_similarity_reason(self):
+        entries = report.compare_pages(
+            [page("/a", text=LONG)],
+            [page("/a", final="/b", text=LONG), page("/b", status=404)],
+        )
+        (item,) = [e for e in entries if e["path"] == "/a"]
+        self.assertEqual(item["state"], "moved")
+        self.assertNotIn("similarity", item)
+        self.assertTrue(report.to_review(item))
+        self.assertEqual(
+            report.state_hint(item),
+            report.t("The old address redirects to the new one."),
+        )
+
+    def test_the_html_keeps_the_page_without_a_checkbox(self):
+        item = self.deplacee(LONG, remplacer(LONG, 1))
+        sortie = report.render(TestTheHtml().rapport([item]))
+        self.assertIn("data-state='moved'", sortie)
+        self.assertNotIn("class='review'", sortie)
+        self.assertIn(f"{report.t('To review')} (0)", sortie)
+        self.assertIn("(95 %)", sortie)
+
+
+class TestAnEmptySourcePage(unittest.TestCase):
+    """Une source sans texte ne se compare pas : ressemblance inconnue."""
+
+    VIDE = "\t\t\t"
+
+    def test_the_similarity_is_unknown_and_said(self):
+        (item,) = report.compare_pages(
+            [page("/c", text=self.VIDE)], [page("/c", text=LONG)]
+        )
+        self.assertIsNone(item["similarity"])
+        self.assertTrue(item["empty_source"])
+        # Rien ne prouve que la page est la même : elle reste à revoir.
+        self.assertEqual(item["state"], "modified")
+        self.assertTrue(report.to_review(item))
+        raison = report.t(
+            "Nothing to compare: the source page has no content."
+        )
+        self.assertIn(raison, report.state_hint(item))
+        self.assertNotIn("%", report.state_hint(item))
+
+    def test_a_redirect_from_an_empty_source_is_to_review(self):
+        entries = report.compare_pages(
+            [page("/c", text=self.VIDE)],
+            [page("/c", final="/d", text=LONG), page("/d", text=LONG)],
+        )
+        (item,) = [e for e in entries if e["path"] == "/c"]
+        self.assertEqual(item["state"], "moved")
+        self.assertIsNone(item["similarity"])
+        self.assertFalse(report.reached_by_redirect(item))
+        self.assertTrue(report.to_review(item))
+
+    def test_the_html_and_the_count_survive_the_json(self):
+        entries = report.compare_pages(
+            [page("/c", text=self.VIDE)], [page("/c", text=LONG)]
+        )
+        relu = json.loads(json.dumps(entries))
+        sortie = report.render(TestTheHtml().rapport(relu))
+        raison = report.t(
+            "Nothing to compare: the source page has no content."
+        )
+        self.assertIn(report.esc(raison), sortie)
+        self.assertIn(f"{report.t('To review')} (1)", sortie)
+        self.assertIn("class='review'", sortie)
+
+    def test_two_empty_texts_are_identical(self):
+        (item,) = report.compare_pages(
+            [page("/c", text=self.VIDE)], [page("/c", text="")]
+        )
+        self.assertEqual(item["similarity"], 1.0)
+        self.assertNotIn("empty_source", item)
+
+    def test_an_emptied_target_stays_to_review(self):
+        (item,) = report.compare_pages(
+            [page("/c", text=LONG)], [page("/c", text=self.VIDE)]
+        )
+        self.assertEqual(item["similarity"], 0.0)
+        self.assertEqual(item["state"], "modified")
+        self.assertTrue(report.to_review(item))
+        entries = report.compare_pages(
+            [page("/c", text=LONG)],
+            [page("/c", final="/d", text=""), page("/d", text="")],
+        )
+        (item,) = [e for e in entries if e["path"] == "/c"]
+        self.assertTrue(report.to_review(item))
+
+    def test_an_empty_removed_page_is_not_matched_by_content(self):
+        entries = report.compare_pages(
+            [page("/c", text=self.VIDE)],
+            [page("/c", status=404), page("/d", text="")],
+        )
+        (item,) = [e for e in entries if e["path"] == "/c"]
+        self.assertEqual(item["state"], "removed")
+
+    def test_the_timeline_says_the_content_appears(self):
+        changes = report.hop_changes(
+            page("/c", text=self.VIDE), page("/c", text=LONG), "."
+        )
+        self.assertEqual(changes, [report.t("Content appears")])
+
+
 class TestTheSitewideBreakage(unittest.TestCase):
     def test_a_footer_link_is_reported_once(self):
         lst = [page(f"/p{i}", text=LONG) for i in range(4)]

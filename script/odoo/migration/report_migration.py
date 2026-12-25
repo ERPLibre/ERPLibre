@@ -105,6 +105,13 @@ MAX_HEIGHT = 65000
 MOVED_RATIO = 0.6
 # Au-dessus, la différence de texte est du bruit : un espace, une date.
 SAME_RATIO = 0.995
+# Au-dessus, une page déplacée que l'ancienne adresse atteint par une
+# redirection qui répond n'est plus à revoir. Le ratio compare les lignes du
+# texte de la zone de contenu (2 × lignes communes / lignes des deux
+# côtés) : 0,9 tolère une ligne remplacée sur dix — un libellé, une date —
+# et refuse une ligne perdue sur une page de cinq. En dessous, le contenu a
+# changé en même temps que l'adresse.
+REDIRECT_SAME_RATIO = 0.9
 # Écart visuel entre deux captures bureau, réduites à VISUAL_WIDTH pixels
 # de large : part moyenne des pixels qui diffèrent, et écart de hauteur.
 # Deux captures d'une même page rendue deux fois restent sous 0,01 ; un
@@ -152,7 +159,9 @@ STATE_LABEL = {
     "added": "Page added",
     "unchanged": "Page unchanged",
 }
-# Ce qu'un responsable de site doit revoir : tout, sauf l'inchangé.
+# Ce qu'un responsable de site doit revoir : tout, sauf l'inchangé. Une
+# page déplacée par une redirection au contenu presque identique en sort
+# (voir `to_review`), sans changer d'état.
 STATE_TO_REVIEW = {"error", "removed", "moved", "modified", "added"}
 
 # Ce que le navigateur sait de la page, en un appel. Le texte est celui de
@@ -1178,7 +1187,10 @@ def hop_changes(avant, apres, out_dir):
         return []
     lst = []
     ratio, _r, _a = text_diff(avant.get("text"), apres.get("text"))
-    if ratio < SAME_RATIO:
+    if not text_lines(avant.get("text")) and text_lines(apres.get("text")):
+        # Un texte vide ne se compare pas : 0 % ne dirait rien de plus.
+        lst.append(t("Content appears"))
+    elif ratio < SAME_RATIO:
         lst.append(f"{t('Text')} {round(100 * ratio)} %")
     a = (avant.get("shots") or {}).get("desktop")
     b = (apres.get("shots") or {}).get("desktop")
@@ -1308,6 +1320,9 @@ def compare_pages(source_pages, target_pages):
     for item in entries:
         if item["state"] != "removed":
             continue
+        if not text_lines(item["old"].get("text")):
+            # Une page sans texte ressemble à toute autre page sans texte.
+            continue
         meilleure, ratio = None, 0.0
         for candidate in nouvelles:
             r, _a, _b = text_diff(
@@ -1396,8 +1411,16 @@ def entry(state, old, new, **extra):
 
 
 def details(old, new):
-    """Ce qui diffère entre deux versions d'une même page."""
+    """Ce qui diffère entre deux versions d'une même page.
+
+    Une source sans texte face à une cible qui en a ne se mesure pas : la
+    ressemblance vaut None et `empty_source` le dit. Deux textes vides sont
+    identiques (1,0) ; une cible vidée de son texte vaut 0, contenu perdu.
+    """
     ratio, retirees, ajoutees = text_diff(old.get("text"), new.get("text"))
+    source_vide = not text_lines(old.get("text")) and bool(
+        text_lines(new.get("text"))
+    )
     seo = []
     for champ in ("title", "description"):
         if (old.get(champ) or "").strip() != (new.get(champ) or "").strip():
@@ -1416,14 +1439,14 @@ def details(old, new):
         f for f in placeholders(new) if f not in set(placeholders(old))
     ]
     deja_illisibles = {c.get("text") for c in old.get("illegible") or []}
-    return {
+    resultat = {
         "contrast_new": [
             c
             for c in new.get("illegible") or []
             if c.get("text") not in deja_illisibles
         ],
         "placeholders_new": factices,
-        "similarity": round(ratio, 3),
+        "similarity": None if source_vide else round(ratio, 3),
         "removed_lines": retirees[:MAX_DIFF_LINES],
         "added_lines": ajoutees[:MAX_DIFF_LINES],
         "more_lines": max(
@@ -1442,6 +1465,9 @@ def details(old, new):
             not in {urllib.parse.urlparse(x).path for x in avant_images}
         ],
     }
+    if source_vide:
+        resultat["empty_source"] = True
+    return resultat
 
 
 def compare_two(old, new):
@@ -1514,8 +1540,11 @@ def visually_changed(item):
 
 
 def is_changed(item):
+    """Vrai quand la page est à revoir. Une ressemblance inconnue (source
+    sans texte) compte comme un changement : rien ne prouve le contraire."""
     return bool(
-        item["similarity"] < SAME_RATIO
+        item["similarity"] is None
+        or item["similarity"] < SAME_RATIO
         or visually_changed(item)
         or item.get("placeholders_new")
         or item.get("contrast_new")
@@ -1524,6 +1553,49 @@ def is_changed(item):
         or item["broken_links_new"]
         or item["broken_images_new"]
     )
+
+
+def reached_by_redirect(item):
+    """Vrai pour une page déplacée que l'ancienne adresse atteint par une
+    redirection, dont la destination répond 2xx avec un texte presque
+    identique (REDIRECT_SAME_RATIO) et sans défaut nouveau : texte de
+    démonstration, contraste, lien ou image cassés, formulaire changé.
+    L'écart visuel n'y entre pas. Fonction de l'entrée seule : elle se
+    réévalue sur un report.json déjà écrit."""
+    statut = (item.get("new") or {}).get("status") or 0
+    ressemblance = item.get("similarity")
+    return bool(
+        item["state"] == "moved"
+        and item.get("via") == "redirect"
+        and 200 <= statut < 300
+        and ressemblance is not None
+        and ressemblance >= REDIRECT_SAME_RATIO
+        and not item.get("placeholders_new")
+        and not item.get("contrast_new")
+        and not item.get("broken_links_new")
+        and not item.get("broken_images_new")
+        and item.get("forms_old") == item.get("forms_new")
+    )
+
+
+def to_review(item):
+    """Vrai quand l'entrée attend un responsable de site : son état est à
+    revoir, sauf une page déplacée que `reached_by_redirect` couvre."""
+    return item["state"] in STATE_TO_REVIEW and not reached_by_redirect(item)
+
+
+def similarity_text(item):
+    """La ressemblance du texte en phrase, ou pourquoi elle ne se mesure
+    pas.
+
+    Vide quand l'entrée n'a pas de ressemblance sans que la source soit
+    vide : une destination qui ne répond pas ne se compare pas."""
+    if item.get("empty_source"):
+        return t("Nothing to compare: the source page has no content.")
+    ressemblance = item.get("similarity")
+    if ressemblance is None:
+        return ""
+    return f"{t('Text similarity')} : {round(100 * ressemblance)} %."
 
 
 def split_sitewide(entries):
@@ -4383,7 +4455,7 @@ def page_card(item, index, label_old, label_new, mobile, default_lang=None):
         f"<article class='page' id='p{index}' data-state='{state}'"
         f" data-lang='{lang}'>",
     ]
-    if state in STATE_TO_REVIEW:
+    if to_review(item):
         parties.append(
             f"<label class='check'><input type='checkbox' class='review'"
             f" data-page='{cle}'> {esc(t('Reviewed'))}</label>"
@@ -4417,11 +4489,23 @@ def page_card(item, index, label_old, label_new, mobile, default_lang=None):
 def state_hint(item):
     state = item["state"]
     if state == "moved":
+        if reached_by_redirect(item):
+            return (
+                f"{t('The old address redirects to a near-identical page')}"
+                f" ({round(100 * item['similarity'])} %)."
+            )
         if item.get("via") == "redirect":
-            return t("The old address redirects to the new one.")
+            return " ".join(
+                x
+                for x in (
+                    t("The old address redirects to the new one."),
+                    similarity_text(item),
+                )
+                if x
+            )
         return (
             f"{t('Same content at a new address')}"
-            f" ({round(100 * item.get('similarity', 0))} %)."
+            f" ({round(100 * (item.get('similarity') or 0))} %)."
             f" {t('A 301 redirect from the old address is proposed below.')}"
         )
     if state == "removed":
@@ -4440,10 +4524,7 @@ def state_hint(item):
             "New in this version: check its content and its place in the menu."
         )
     if state == "modified":
-        texte = (
-            f"{t('Text similarity')} :"
-            f" {round(100 * item.get('similarity', 1))} %."
-        )
+        texte = similarity_text(item)
         visuel = item.get("visual")
         if visuel and visually_changed(item):
             texte += (
@@ -5995,9 +6076,13 @@ def render(report):
     defaut = lst_lang[0] if len(lst_lang) > 1 else None
 
     # À revoir
-    out.append(f"<h2 id='todo'>{esc(t('To review'))}</h2><ol class='todo'>")
+    a_revoir = sum(1 for item in entries if to_review(item))
+    out.append(
+        f"<h2 id='todo'>{esc(t('To review'))} ({a_revoir})</h2>"
+        "<ol class='todo'>"
+    )
     for index, item in enumerate(entries):
-        if item["state"] not in STATE_TO_REVIEW:
+        if not to_review(item):
             continue
         cle = esc(entry_key(item, index, defaut))
         cible = (
@@ -6481,9 +6566,7 @@ def main(argv=None):
     except RuntimeError as exc:
         print(f"❌ {exc}")
         return 2
-    a_revoir = sum(
-        1 for e in report["entries"] if e["state"] in STATE_TO_REVIEW
-    )
+    a_revoir = sum(1 for e in report["entries"] if to_review(e))
     print(
         f"✅ -> {t('Migration report written:')} {index}"
         f" ({len(report['entries'])} {t('page(s)')}, {a_revoir}"

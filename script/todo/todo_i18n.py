@@ -16856,6 +16856,18 @@ TRANSLATIONS = {
         "fr": "L'ancienne adresse redirige vers la nouvelle.",
         "en": "The old address redirects to the new one.",
     },
+    "The old address redirects to a near-identical page": {
+        "fr": "L'ancienne adresse redirige vers une page presque identique",
+        "en": "The old address redirects to a near-identical page",
+    },
+    "Nothing to compare: the source page has no content.": {
+        "fr": "Rien à comparer : la page source n'a pas de contenu.",
+        "en": "Nothing to compare: the source page has no content.",
+    },
+    "Content appears": {
+        "fr": "Le contenu apparaît",
+        "en": "Content appears",
+    },
     "The page no longer exists in the new version": {
         "fr": "La page n'existe plus dans la nouvelle version",
         "en": "The page no longer exists in the new version",
