@@ -6322,7 +6322,8 @@ class TodoUpgrade:
         failed ; une contrainte qu'aucune stratégie ne couvre va dans
         `manual`. La progression ne porte que des comptes ; les ids et
         les valeurs de chaque groupe, réparé ou non, vont au fichier de
-        `ucd.values_path`, sous private/, nommé par `values_file`. Un
+        `ucd.values_path`, dans le dossier de la migration sous private/,
+        nommé par `values_file`. Un
         relevé vide ne remplace pas un passage qui a déjà réparé. Rend la
         liste, None quand rien n'est à faire, False quand le relevé a
         échoué.
@@ -6345,9 +6346,16 @@ class TodoUpgrade:
             fiches = list(lignes) + [
                 dict(r, action="manual") for r in manuelles
             ]
+            # Le fichier va dans le dossier de la migration, nommé par la
+            # base d'origine comme les journaux d'étape, et non dans un
+            # dossier par palier : l'archive des rapports l'emporte ainsi.
+            dossier_base = (
+                self.dct_progression.get("config_database_name")
+                or database_name
+            )
             try:
                 chemin = ucd.save_values(
-                    ucd.values_path(database_name, version),
+                    ucd.values_path(dossier_base, version),
                     version,
                     fiches,
                     list(membres) + list(lues.get("members") or []),

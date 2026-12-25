@@ -432,7 +432,9 @@ class TestPilot(unittest.TestCase):
             mock.patch.object(ucd, "scan", return_value=scan),
             mock.patch.object(ucd, "apply", return_value=fait) as apply,
             mock.patch.object(ucd, "members", return_value=self.lu) as members,
-            mock.patch.object(ucd, "values_path", return_value=self.fichier),
+            mock.patch.object(
+                ucd, "values_path", return_value=self.fichier
+            ) as chemin,
             mock.patch(
                 "builtins.print",
                 side_effect=lambda *a, **k: self.affiche.append(" ".join(map(str, a))),
@@ -440,7 +442,19 @@ class TestPilot(unittest.TestCase):
         ):
             rendu = TodoUpgrade.dedupe_unique_constraints(obj, "x_base_16", 16)
         self.members = members
+        self.chemin = chemin
         return rendu, apply
+
+    def test_the_file_goes_to_the_folder_of_the_migration(self):
+        """Le dossier est celui de la base d'origine, pas celui du palier."""
+        obj = FauxPilote()
+        obj.dct_progression["config_database_name"] = "x_base"
+        self.lancer(
+            obj,
+            {"rows": [ligne()], "manual": [], "error": ""},
+            {"renamed": ["x_tag_unique_name"], "members": MEMBRES, "error": ""},
+        )
+        self.chemin.assert_called_once_with("x_base", 16)
 
     def test_values_go_to_the_file_never_to_the_console(self):
         obj = FauxPilote()
