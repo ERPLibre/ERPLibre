@@ -85,6 +85,11 @@ fi
 . ./script/install/lib_non_interactive.sh
 . ./script/mobile/lib_host_tools.sh
 el_host_tools_ready "${APP_DIR}" || exit 1
+# Le JDK et le SDK Android, que l'installateur de l'application désigne et
+# que Gradle comme le déployeur de `cap run` lisent dans l'environnement
+# (script/mobile/lib_android_sdk.sh).
+. ./script/mobile/lib_android_sdk.sh
+el_android_ready "${APP_DIR}" || exit 1
 
 cd "${APP_DIR}" || exit 1
 

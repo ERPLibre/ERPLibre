@@ -1636,15 +1636,15 @@ class QemuInstallMixin:
         # rien. Une VM serveur le prend, une VM graphique aussi — et sur
         # celle-ci le SDK est partagé avec Android Studio plutôt que doublé.
         #
-        # « families » le borne à apt, et ce n'est pas un choix : l'installateur
-        # du dépôt mobile, install-android.sh, commence par
-        # « sudo apt install openjdk-17-jdk ». Ailleurs il s'arrête là. Lever
-        # cette limite se fait dans CE script-là, pas ici.
+        # « families » : les quatre gestionnaires dont l'installateur du dépôt
+        # mobile, install-android.sh, porte les noms de paquets (JDK, cmake,
+        # compilateur C++, unzip, wget, git).
         #
-        # « distros_excluded » écarte Debian dans la famille : les noms de JDK
-        # sont ceux d'Ubuntu. Debian 12 n'a pas openjdk-21-jdk, que le
-        # prérequis du SDK installe, ni en principal ni en rétroportages ;
-        # Debian 13 n'a plus openjdk-17-jdk, qu'exige install-android.sh.
+        # « distros_excluded » écarte Debian dans la famille apt : Debian 12
+        # n'a openjdk-21-jdk ni en principal ni en rétroportages, et les
+        # modules de Capacitor 8 compilent en Java 21. L'exclusion vaut pour
+        # la distribution entière, Debian 13 compris : la table ne distingue
+        # pas les versions.
         #
         # Disque : ~1,5 Go de SDK et plateformes, ~2,5 Go de NDK, whisper.cpp
         # et sentencepiece clonés, node_modules, et les artefacts Gradle.
@@ -1659,7 +1659,7 @@ class QemuInstallMixin:
             "arches": ("amd64",),
             "desktops": (),
             "needs_desktop": False,
-            "families": ("apt",),
+            "families": ("apt", "dnf", "pacman", "zypper"),
             "distros_excluded": ("debian",),
             # APRÈS l'installation : le build a besoin du dépôt mobile, que le
             # manifeste ajoute, et du venv d'outils pour le synchroniser.
@@ -1828,7 +1828,7 @@ class QemuInstallMixin:
             "arches": ("amd64",),
             "desktops": (),
             "needs_desktop": False,
-            "families": ("apt",),
+            "families": ("apt", "dnf", "pacman", "zypper"),
             # Même SDK et même JDK que la compilation mobile : mêmes
             # distributions écartées.
             "distros_excluded": ("debian",),
@@ -2381,21 +2381,16 @@ class QemuInstallMixin:
                 "Development;IDE;",
             )
             +
-            # Le SDK partagé, vu depuis la SESSION graphique. install-android.sh
-            # écrit ses exports dans ~/.bashrc, que GNOME ne lit pas : Android
-            # Studio lancé depuis le menu ne verrait donc pas le SDK et
-            # proposerait d'en télécharger un second. environment.d est le
-            # canal que la session utilisateur lit vraiment.
-            "mkdir -p ~/.config/environment.d && "
-            "printf 'ANDROID_HOME=%s/android\\nANDROID_SDK_ROOT=%s/android\\n'"
-            ' "$HOME" "$HOME" '
-            "> ~/.config/environment.d/10-erplibre-android.conf; "
+            # Le SDK que la compilation mobile pose est ~/Android/Sdk, celui
+            # qu'Android Studio prend par défaut ; les étapes du SDK écrivent
+            # sa racine dans environment.d, que la session graphique lit
+            # (_qemu_android_sdk_steps).
+            #
             # repositories.cfg absent, et l'assistant de première ouverture
             # s'arrête sur une erreur au lieu de proposer quoi que ce soit.
             "mkdir -p ~/.android && touch ~/.android/repositories.cfg; "
             + f'echo "   {t("Android Studio installed:")} /opt/android-studio '
             f'({t("command")} studio / android-studio)"; '
-            f'echo "   {t("SDK shared through ANDROID_HOME:")} $HOME/android"; '
             "grep -q vmx /proc/cpuinfo 2>/dev/null "
             "|| grep -q svm /proc/cpuinfo 2>/dev/null "
             f'|| echo "   {t("no nested KVM: the emulator will not run")}"; '
@@ -2442,7 +2437,10 @@ class QemuInstallMixin:
         ),
         # Vécu aussi : le JDK est là, mais Gradle TOURNE sur un plus ancien.
         ("invalid source release", "Gradle running on too old a JDK"),
-        ("cannot overwrite", "SDK already there (upstream installer replays)"),
+        (
+            "answers no --print-sdk-root",
+            "mobile repository older than this ERPLibre (install-android.sh)",
+        ),
         # Un sentencepiece qui récupère protobuf et flatbuffers exécute protoc
         # et flatc sur l'hôte. Sans les outils hôtes du cache
         # (android/tools/build-host-tools.sh de l'application), il les
@@ -2450,8 +2448,7 @@ class QemuInstallMixin:
         # est cryptique ; la cause, non.
         (
             "Exec format error",
-            "protoc or flatc built for the target run on the host"
-            " (host tools missing)",
+            "protoc or flatc built for the target run on the host (host tools missing)",
         ),
         ("Unsupported class file major version", "JDK/Gradle mismatch"),
         ("Could not determine java version", "JDK/Gradle mismatch"),
@@ -2533,7 +2530,9 @@ class QemuInstallMixin:
 
     def _qemu_android_prologue_cmd(self):
         """Ce que la compilation mobile et l'émulateur partagent : le journal
-        détaillé, le coureur d'étapes, le diagnostic, et l'environnement du SDK.
+        détaillé, le coureur d'étapes et le diagnostic. Le SDK et le JDK
+        viennent ensuite de l'installateur du dépôt mobile
+        (_qemu_android_sdk_steps).
 
         Écrit UNE fois même quand les deux options sont cochées — deux
         prologues, ce serait deux journaux et deux SDK."""
@@ -2549,34 +2548,15 @@ class QemuInstallMixin:
             'mstep() { lbl="$1"; shift; echo "   -> $lbl"; '
             'if sh -c "$*" >> "$M" 2>&1; then return 0; fi; '
             f'echo "   ⚠ {t("FAILED:")} $lbl"; mdiag "$M"; return 1; }}; '
-            # Le SDK vit dans $HOME/android, l'emplacement qu'emploie
-            # l'installateur du dépôt. Android Studio, s'il est là, le trouvera
-            # par ANDROID_HOME : un seul SDK sur la machine, pas deux.
-            'export ANDROID_HOME="$HOME/android"; '
-            'export ANDROID_SDK_ROOT="$HOME/android"; '
-            'export PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin'
-            ':$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator"; '
-            # ~/.bashrc n'est pas lu par un « ssh hôte commande » : ce que
-            # l'installateur y écrit ne sert qu'aux sessions futures, pas à la
-            # compilation qui suit immédiatement.
-            #
-            # Le JDK le PLUS RÉCENT installé, et non celui des alternatives.
-            # Mesuré : avec JAVA_HOME sur le 17 que pose l'installateur amont,
-            # Gradle tourne en 17 et s'arrête sur « invalid source release: 21 »
-            # — les modules de Capacitor 8 compilent en 21. Le tri est
-            # « sort -V », donc java-21 passe après java-17, pas avant.
-            "export JAVA_HOME=$(ls -d /usr/lib/jvm/java-*-openjdk-* "
-            "2>/dev/null | sort -V | tail -1); "
-            '[ -n "$JAVA_HOME" ] || export JAVA_HOME=$(dirname $(dirname '
-            "$(readlink -f $(command -v javac 2>/dev/null "
-            "|| command -v java 2>/dev/null) 2>/dev/null) 2>/dev/null) "
-            "2>/dev/null); "
-            'export PATH="$JAVA_HOME/bin:$PATH"; '
+            # Ni SDK ni JDK ici : l'installateur du dépôt mobile les désigne,
+            # une fois posés (_qemu_android_sdk_steps).
         )
 
     def _qemu_android_sdk_steps(self, el_dir):
-        """Les étapes qui posent le SDK : dépôt mobile, prérequis, installateur
-        amont, plateforme réclamée par le projet. Communes aux deux options."""
+        """Les étapes qui posent le SDK : dépôt mobile, paquets de la fenêtre
+        de l'émulateur, installateur du dépôt mobile, puis l'environnement
+        qu'il désigne. Communes aux deux options."""
+        installer = f"{el_dir}/mobile/erplibre_home_mobile/install-android.sh"
         return (
             # Le « test -f » n'est pas une ceinture de plus : c'est la seule
             # vérité disponible. update_manifest_local_mobile.sh finit par
@@ -2598,37 +2578,40 @@ class QemuInstallMixin:
             f'mstep "{t("mobile repository (additive manifest)")}" '
             f"'cd {el_dir} && ./script/manifest/update_manifest_local_mobile.sh; "
             "test -f mobile/erplibre_home_mobile/install-android.sh' && "
-            f'mstep "{t("prerequisites of the upstream installer")}" '
-            # libpulse0 : l'émulateur a DEUX binaires qemu, et seul le
-            # « headless » se passe de PulseAudio. Celui qui ouvre une FENÊTRE —
-            # le cas d'un « ssh -X » — lie libpulse.so.0, absente des images
-            # cloud, et s'arrête sur « cannot open shared object file » même
-            # avec « -no-audio ». Mesuré : c'est la SEULE bibliothèque qui
-            # manque, tout le reste des dépendances Qt voyage dans le bundle.
-            #
-            # openjdk-21 EN PLUS du 17 que pose l'installateur amont : mesuré,
-            # Gradle s'arrête sur « Cannot find a Java installation matching
-            # {languageVersion=21} » — les modules de Capacitor 8 réclament 21.
-            # Les deux JDK cohabitent, et Gradle choisit par sa chaîne d'outils.
-            # unzip et xauth, eux, manquent des images cloud.
-            "'sudo DEBIAN_FRONTEND=noninteractive apt-get "
-            "-o DPkg::Lock::Timeout=600 install -y unzip wget xauth "
-            "libpulse0 openjdk-21-jdk' && "
-            # L'installateur amont n'est PAS idempotent : au second passage il
-            # s'arrête sur « mv: cannot overwrite latest/cmdline-tools ». Mesuré.
-            # On ne le rejoue donc que s'il reste quelque chose à poser — un
-            # déploiement qui se répète ne doit pas échouer sur une réussite
-            # précédente.
-            f'mstep "{t("Android SDK, licences, NDK")}" '
-            f"'cd {el_dir}/mobile/erplibre_home_mobile && "
-            "{ [ -x $HOME/android/cmdline-tools/latest/bin/sdkmanager ] "
-            "|| ./install-android.sh; }' && "
-            f'mstep "{t("SDK platform required by the project")}" '
-            f"'cd {el_dir}/mobile/erplibre_home_mobile && "
-            'v=$(sed -n "s/.*compileSdkVersion *= *\\([0-9]*\\).*/\\1/p" '
-            'android/variables.gradle) && [ -n "$v" ] && '
-            'yes | sdkmanager "platforms;android-$v" '
-            '"build-tools;$v.0.0"\' && '
+            # Entre accolades : le bloc des paquets finit par « fi; », qui
+            # couperait la chaîne des « && ».
+            + "{ "
+            + self._qemu_pkg_install_cmd(self._QEMU_EMULATOR_WINDOW_PKGS)
+            + "} && "
+            # L'installateur du dépôt mobile pose le JDK, les outils en ligne
+            # de commande, la plateforme et les build-tools que
+            # android/variables.gradle demande, le NDK, les sources natives
+            # et les outils hôtes ; il ne refait rien de ce qui est là, et un
+            # déploiement qui se répète le rejoue sans risque. Un dépôt mobile
+            # dont l'installateur ignore --print-sdk-root est antérieur à ce
+            # code : l'étape s'arrête en le nommant (_QEMU_MOBILE_DIAG).
+            + f'mstep "{t("Android SDK, licences, NDK")}" '
+            f"'grep -q -- --print-sdk-root {installer} || "
+            '{ echo "install-android.sh answers no --print-sdk-root"; false; } '
+            f"&& cd {el_dir}/mobile/erplibre_home_mobile && ./install-android.sh' && "
+            # Le SDK et le JDK que l'installateur désigne, dans le shell même
+            # de la compilation : « ssh hôte commande » ne lit pas le
+            # ~/.bashrc où il les écrit. Une affectation rend le code de la
+            # commande substituée, un « export X=$(…) » rendrait celui
+            # d'export.
+            f'ANDROID_HOME="$(bash {installer} --print-sdk-root)" && '
+            f'JAVA_HOME="$(bash {installer} --print-java-home)" && '
+            'export ANDROID_HOME JAVA_HOME ANDROID_SDK_ROOT="$ANDROID_HOME" '
+            'PATH="$JAVA_HOME/bin:$PATH:$ANDROID_HOME/cmdline-tools/latest/bin'
+            ':$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator" && '
+            f'echo "   {t("SDK shared through ANDROID_HOME:")} $ANDROID_HOME" && '
+            # Le même SDK vu de la SESSION graphique, qui ne lit pas
+            # ~/.bashrc : Android Studio lancé depuis le menu le trouve par
+            # environment.d au lieu d'en proposer un second.
+            "mkdir -p ~/.config/environment.d && "
+            "printf 'ANDROID_HOME=%s\\nANDROID_SDK_ROOT=%s\\n' "
+            '"$ANDROID_HOME" "$ANDROID_HOME" '
+            "> ~/.config/environment.d/10-erplibre-android.conf && "
         )
 
     def _qemu_mobile_hooks_cmd(self, el_dir):
@@ -2654,20 +2637,11 @@ class QemuInstallMixin:
         machine dont l'application ne compile pas n'est pas une machine prête.
         Le code de sortie remonte donc jusqu'au tableau de bord.
 
-        Le dépôt mobile porte son propre installateur Android — JDK, outils en
-        ligne de commande, licences acceptées, plateformes, NDK, whisper.cpp et
-        sentencepiece. On l'appelle plutôt que de le réécrire : une seconde
-        implémentation dériverait de la première sans prévenir. Deux choses lui
-        manquent pourtant, et on les ajoute ici :
-          - unzip et wget, qu'il suppose présents et qu'aucune image cloud ne
-            livre ;
-          - la plateforme que le projet réclame VRAIMENT. Son installateur pose
-            android-34 quand android/variables.gradle demande compileSdk 36 ;
-            plutôt que de figer 36 ici, on lit le chiffre dans le fichier.
-
-        L'étape est bornée à apt (voir _QEMU_VM_TOOLS) : cet installateur
-        commence par « sudo apt install openjdk-17-jdk » et s'arrête là
-        ailleurs. La lever se fait dans ce script-là, pas ici.
+        Le SDK, le JDK et le NDK viennent de l'installateur du dépôt mobile,
+        install-android.sh, appelé par _qemu_android_sdk_steps : une seconde
+        implémentation ici dériverait de la première sans prévenir. Ce bloc
+        ne porte que ce qui tient à la VM : le swap, le journal détaillé et
+        la preuve par l'APK.
         """
         return (
             # Du swap AVANT de compiler, et ce n'est pas de la prudence : le
@@ -2849,14 +2823,14 @@ class QemuInstallMixin:
             # écran distant. Les autres drapeaux viennent de la même autorité
             # que le lancement du menu : écran réduit, densité qui va avec, et
             # pas d'instantané en attente si on tue l'émulateur.
-            'ssh -XC $(id -un)@$ip \\"$HOME/android/emulator/emulator '
+            'ssh -XC $(id -un)@$ip \\"$ANDROID_HOME/emulator/emulator '
             f'-avd erplibre {self._QEMU_EMULATOR_FLAGS}\\""; '
             f'echo "   {t("then install the APK:")} '
             # « -t » : l'ABI injectée fait marquer l'APK « testOnly » par AGP,
             # et adb le refuse sans ce drapeau — « INSTALL_FAILED_TEST_ONLY ».
             # Mesuré sur l'émulateur.
             "ssh $(id -un)@$ip "
-            '\\"$HOME/android/platform-tools/adb install -r -t '
+            '\\"$ANDROID_HOME/platform-tools/adb install -r -t '
             f"{el_dir}/mobile/erplibre_home_mobile/android/app/build"
             '/outputs/apk/debug/app-debug.apk\\""; '
             # La voie scrcpy, nommée ici parce que c'est la première
@@ -3050,6 +3024,19 @@ class QemuInstallMixin:
     def _qemu_avd_remote_cmd(self, prod=False):
         """Émulateur seul."""
         return self._qemu_after_remote_cmd(("avd",), prod)
+
+    # Ce qu'il manque aux images cloud pour la FENÊTRE de l'émulateur, ouverte
+    # par « ssh -X » : xauth, et la bibliothèque de PulseAudio. L'émulateur a
+    # deux binaires qemu, et seul le « headless » se passe de PulseAudio ;
+    # celui qui ouvre une fenêtre lie libpulse.so.0 et s'arrête sur « cannot
+    # open shared object file » même avec « -no-audio ». Le reste de ses
+    # dépendances Qt voyage dans le bundle.
+    _QEMU_EMULATOR_WINDOW_PKGS = {
+        "apt": "xauth libpulse0",
+        "dnf": "xorg-x11-xauth pulseaudio-libs",
+        "zypper": "xauth libpulse0",
+        "pacman": "xorg-xauth libpulse",
+    }
 
     # Les outils de terminal qui accompagnent les assistants. Ceux-là SONT
     # empaquetés, sous le même nom dans les quatre familles : rien à résoudre.

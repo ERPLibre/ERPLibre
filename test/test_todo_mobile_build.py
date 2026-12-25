@@ -72,9 +72,11 @@ RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
 sys.argv = ["todo.py"]
 
-from script.todo import mobile_adb  # noqa: E402
-from script.todo import mobile_build  # noqa: E402
-from script.todo import todo_i18n  # noqa: E402
+from script.todo import (
+    mobile_adb,  # noqa: E402
+    mobile_build,  # noqa: E402
+    todo_i18n,  # noqa: E402
+)
 from script.todo import todo as todo_module  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 
@@ -101,34 +103,24 @@ ADB = "/opt/invented/platform-tools/adb"
 SERIE_USB = "MOBTEST0001"
 SERIE_WIFI = "192.0.2.10:5555"
 TELEPHONE_USB = mobile_adb.Appareil(SERIE_USB, "device", "usb", "TESTPHONE_A")
-TELEPHONE_WIFI = mobile_adb.Appareil(
-    SERIE_WIFI, "device", "wifi", "TESTPHONE_A"
-)
+TELEPHONE_WIFI = mobile_adb.Appareil(SERIE_WIFI, "device", "wifi", "TESTPHONE_A")
 
 
 class LeManifesteReduit(unittest.TestCase):
     def test_only_the_remotes_of_the_kept_projects_and_the_default(self):
-        reduit = ET.fromstring(
-            mobile_build.reduce_manifest(MANIFESTE, [OUTIL])
-        )
+        reduit = ET.fromstring(mobile_build.reduce_manifest(MANIFESTE, [OUTIL]))
         self.assertEqual(
             ["alpha", "delta"],
             [r.get("name") for r in reduit.findall("remote")],
         )
         self.assertEqual("delta", reduit.find("default").get("remote"))
-        self.assertEqual(
-            [OUTIL], [p.get("path") for p in reduit.findall("project")]
-        )
+        self.assertEqual([OUTIL], [p.get("path") for p in reduit.findall("project")])
 
     def test_projects_are_copied_as_they_are(self):
         """Attributs et enfants (linkfile) suivent le projet : repo et la
         compilation web lisent le même élément que dans la source."""
-        reduit = ET.fromstring(
-            mobile_build.reduce_manifest(MANIFESTE, [ADDONS, OUTIL])
-        )
-        source = {
-            p.get("path"): p for p in ET.fromstring(MANIFESTE).iter("project")
-        }
+        reduit = ET.fromstring(mobile_build.reduce_manifest(MANIFESTE, [ADDONS, OUTIL]))
+        source = {p.get("path"): p for p in ET.fromstring(MANIFESTE).iter("project")}
         projets = reduit.findall("project")
         # Ordre de la source, pas de la saisie.
         self.assertEqual([OUTIL, ADDONS], [p.get("path") for p in projets])
@@ -177,9 +169,7 @@ class LeManifesteReduit(unittest.TestCase):
             mobile_build.parse_paths(f" ./{OUTIL}/ , {ADDONS},,{OUTIL}"),
         )
         self.assertEqual([], mobile_build.parse_paths(" , . ,"))
-        self.assertEqual(
-            [], mobile_build.unknown_paths(MANIFESTE, [f"./{OUTIL}/"])
-        )
+        self.assertEqual([], mobile_build.unknown_paths(MANIFESTE, [f"./{OUTIL}/"]))
 
     def test_the_test_set_follows_the_odoo_version(self):
         self.assertEqual(
@@ -201,16 +191,11 @@ class LeManifesteReduit(unittest.TestCase):
             self.assertTrue(os.path.isabs(cible))
             self.assertEqual(
                 os.path.realpath(d),
-                os.path.realpath(
-                    os.path.join(os.path.dirname(cible), "..", "..")
-                ),
+                os.path.realpath(os.path.join(os.path.dirname(cible), "..", "..")),
             )
             self.assertEqual(
                 [OUTIL],
-                [
-                    p.get("path")
-                    for p in ET.parse(cible).getroot().iter("project")
-                ],
+                [p.get("path") for p in ET.parse(cible).getroot().iter("project")],
             )
 
 
@@ -247,9 +232,7 @@ class LePrefixeDEnvironnement(unittest.TestCase):
             " ORG_GRADLE_PROJECT_slimApk=false"
             " ERPLIBRE_MANIFEST_PATH='/espace factice/m.xml'"
             " VITE_DEBUG_DEV=false ",
-            mobile_build.env_prefix(
-                mobile_build.SELECTED, "/espace factice/m.xml"
-            ),
+            mobile_build.env_prefix(mobile_build.SELECTED, "/espace factice/m.xml"),
         )
 
     def test_without_the_erplibre_bundle(self):
@@ -354,8 +337,7 @@ class LePrefixeDEnvironnement(unittest.TestCase):
             mobile_build.env_prefix(None),
         )
         self.assertEqual(
-            "env -u CAP_TARGET BUNDLE_SKIP_WHISPER=1 ALL_ABIS=1"
-            " VITE_DEBUG_DEV=false ",
+            "env -u CAP_TARGET BUNDLE_SKIP_WHISPER=1 ALL_ABIS=1 VITE_DEBUG_DEV=false ",
             mobile_build.env_prefix(None, skip_whisper=True, all_abis=True),
         )
 
@@ -498,9 +480,7 @@ class LeQuestionnaire(unittest.TestCase):
         defauts = mobile_build.default_paths("17.0")
         with tempfile.TemporaryDirectory() as d:
             _workspace(d)
-            manifeste = MANIFESTE.replace(OUTIL, defauts[0]).replace(
-                ADDONS, defauts[1]
-            )
+            manifeste = MANIFESTE.replace(OUTIL, defauts[0]).replace(ADDONS, defauts[1])
             Path(d, mobile_build.WORKSPACE_MANIFEST).write_text(manifeste)
             for chemin in defauts:
                 Path(d, chemin).mkdir(parents=True)
@@ -513,10 +493,7 @@ class LeQuestionnaire(unittest.TestCase):
             )
             self.assertEqual(
                 defauts,
-                [
-                    p.get("path")
-                    for p in ET.parse(cible).getroot().iter("project")
-                ],
+                [p.get("path") for p in ET.parse(cible).getroot().iter("project")],
             )
         # L'invite des chemins annonce le jeu de test.
         self.assertIn(", ".join(defauts), entree.call_args_list[1][0][0])
@@ -524,9 +501,7 @@ class LeQuestionnaire(unittest.TestCase):
     def test_unknown_then_missing_paths_are_named_and_asked_again(self):
         with tempfile.TemporaryDirectory() as d:
             _workspace(d, sur_disque=(OUTIL,))
-            rendu, sortie, _ = self._demander(
-                ["4", "nulle/part", ADDONS, OUTIL], d
-            )
+            rendu, sortie, _ = self._demander(["4", "nulle/part", ADDONS, OUTIL], d)
             self.assertEqual(mobile_build.SELECTED, rendu[0])
             self.assertTrue(os.path.isfile(rendu[1]))
         self.assertIn("Not in", sortie)
@@ -588,9 +563,7 @@ class LaCommandeDuMenu(unittest.TestCase):
             mock.patch.object(todo_module.dotenv, "get_key", return_value=""),
             mock.patch.object(todo_module.dotenv, "set_key"),
             mock.patch.object(todo_module, "STRINGS_FILE", "/nulle/part"),
-            mock.patch.object(
-                TODO, "_mobile_rename_preflight", return_value=True
-            ),
+            mock.patch.object(TODO, "_mobile_rename_preflight", return_value=True),
             mock.patch.object(mobile_adb, "adb_path", return_value=adb),
             mock.patch.object(
                 mobile_adb, "devices", return_value=list(appareils)
@@ -660,9 +633,7 @@ class LaCommandeDuMenu(unittest.TestCase):
 
     def test_the_source_choices_ask_the_erplibre_bundle(self):
         commande, entree, _ = self._lancer(["", "3", "", ""])
-        self.assertIn(
-            "🏠 Include Bundle › ERPLibre", entree.call_args_list[2][0][0]
-        )
+        self.assertIn("🏠 Include Bundle › ERPLibre", entree.call_args_list[2][0][0])
         self.assertNotIn("BUNDLE_SKIP_ERPLIBRE=1", commande)
 
     def test_livereload_is_not_asked_the_sources(self):
@@ -680,9 +651,7 @@ class LaCommandeDuMenu(unittest.TestCase):
     def test_the_only_ready_device_is_the_target(self):
         """Un appareil prêt est pris sans question ; celui qui ne l'est pas
         ne compte pas."""
-        non_autorise = mobile_adb.Appareil(
-            "MOBTEST0002", "unauthorized", "usb"
-        )
+        non_autorise = mobile_adb.Appareil("MOBTEST0002", "unauthorized", "usb")
         commande, entree, sortie = self._lancer(
             ["", "1", ""], ADB, [non_autorise, TELEPHONE_USB]
         )
@@ -704,9 +673,7 @@ class LaCommandeDuMenu(unittest.TestCase):
             ["", "1", "", ""], ADB, [TELEPHONE_WIFI, TELEPHONE_USB]
         )
         self.assertTrue(
-            commande.endswith(
-                f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh"
-            ),
+            commande.endswith(f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh"),
             commande,
         )
         self.assertEqual(
@@ -772,9 +739,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         non_autorise = mobile_adb.Appareil(SERIE_USB, "unauthorized", "usb")
         for appareils in ([], [non_autorise]):
             with self.subTest(appareils=appareils):
-                commande, entree, sortie = self._lancer(
-                    ["", "1", "y"], ADB, appareils
-                )
+                commande, entree, sortie = self._lancer(["", "1", "y"], ADB, appareils)
                 self.assertIsNone(commande)
                 self.assertEqual(3, entree.call_count)
                 self.assertIn("on a ready device: nothing is built", sortie)
@@ -784,8 +749,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         commande, _, _ = self._lancer(["", "1", "y"], ADB, [TELEPHONE_USB])
         self.assertTrue(
             commande.endswith(
-                f" CAP_TARGET={SERIE_USB}"
-                " ./mobile/compile_and_run.sh --lan-cleartext"
+                f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh --lan-cleartext"
             ),
             commande,
         )
@@ -794,9 +758,7 @@ class LaCommandeDuMenu(unittest.TestCase):
         # Personnalisation avec livereload, puis Entrée au choix de
         # l'appareil.
         reponses = ["y", "", "", "", "", "", "", "", "y", "", ""]
-        commande, _, _ = self._lancer(
-            reponses, ADB, [TELEPHONE_WIFI, TELEPHONE_USB]
-        )
+        commande, _, _ = self._lancer(reponses, ADB, [TELEPHONE_WIFI, TELEPHONE_USB])
         self.assertEqual(
             f"VITE_DEBUG_DEV=false CAP_TARGET={SERIE_USB}"
             " ./mobile/compile_and_run_livereload.sh",
@@ -827,9 +789,7 @@ class LaCommandeDuMenu(unittest.TestCase):
     def test_the_old_personalization_question_is_gone(self):
         """Une seule source de vérité : les variables des dépôts ne
         s'écrivent plus que dans mobile_build."""
-        source = (RACINE / "script" / "todo" / "todo.py").read_text(
-            encoding="utf-8"
-        )
+        source = (RACINE / "script" / "todo" / "todo.py").read_text(encoding="utf-8")
         self.assertNotIn("Skip manifest repos bundling", source)
         self.assertNotIn("BUNDLE_SKIP_REPOS", source)
 
@@ -866,9 +826,7 @@ class LeFichierDeLApplication(unittest.TestCase):
         with (
             mock.patch.object(todo_module, "MOBILE_HOME_PATH", self.app),
             mock.patch.object(todo_module, "STRINGS_FILE", "/nulle/part"),
-            mock.patch.object(
-                TODO, "_mobile_rename_preflight", return_value=True
-            ),
+            mock.patch.object(TODO, "_mobile_rename_preflight", return_value=True),
             mock.patch.object(mobile_adb, "adb_path", return_value=None),
             mock.patch("builtins.input", side_effect=reponses),
             contextlib.redirect_stdout(io.StringIO()),
@@ -880,17 +838,13 @@ class LeFichierDeLApplication(unittest.TestCase):
         reponses = ["y", "", "", "", "", "y", "", "", "", "", "1", ""]
         commande = self._lancer(reponses)
         self.assertIn(" VITE_DEBUG_DEV=true ./mobile/compile_and_run.sh", commande)
-        self.assertEqual(
-            ENV_PRODUCTION, self.fichier.read_text(encoding="utf-8")
-        )
+        self.assertEqual(ENV_PRODUCTION, self.fichier.read_text(encoding="utf-8"))
 
     def test_a_true_left_in_the_file_no_longer_decides(self):
         """Sans personnalisation, donc sans débogage, la commande pose
         VITE_DEBUG_DEV=false même quand le fichier porte true, et le
         fichier n'est pas réécrit."""
-        texte = ENV_PRODUCTION.replace(
-            "VITE_DEBUG_DEV=false", "VITE_DEBUG_DEV=true"
-        )
+        texte = ENV_PRODUCTION.replace("VITE_DEBUG_DEV=false", "VITE_DEBUG_DEV=true")
         self.fichier.write_text(texte, encoding="utf-8")
         commande = self._lancer(["", "1", ""])
         self.assertIn(" VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh", commande)
@@ -975,11 +929,13 @@ class BancDeScript(unittest.TestCase):
                 racine / "mobile" / self.SCRIPT,
             )
             # Les bibliothèques que compile_and_run.sh source. Sans
-            # android/tools/build-host-tools.sh dans l'application factice,
-            # la garde des outils hôtes passe sans rien dire.
+            # android/tools/build-host-tools.sh ni install-android.sh dans
+            # l'application factice, les gardes des outils hôtes et du SDK
+            # passent sans rien dire.
             for lib in (
                 "script/install/lib_non_interactive.sh",
                 "script/mobile/lib_host_tools.sh",
+                "script/mobile/lib_android_sdk.sh",
             ):
                 (racine / lib).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(RACINE / lib, racine / lib)
@@ -1029,9 +985,7 @@ class BancDeScript(unittest.TestCase):
             if sdk:
                 environ["ANDROID_SDK_ROOT"] = str(racine / sdk)
             chemin = (
-                environ["PATH"]
-                if bin_systeme is None
-                else os.pathsep.join(bin_systeme)
+                environ["PATH"] if bin_systeme is None else os.pathsep.join(bin_systeme)
             )
             environ["PATH"] = f"{racine / 'bin'}{os.pathsep}{chemin}"
             if interrompre is None:
@@ -1058,9 +1012,7 @@ class BancDeScript(unittest.TestCase):
                 )
             self.assertEqual(code, retour, erreur + sortie)
             # Un script arrêté avant tout bouchon n'écrit pas le journal.
-            lignes = (
-                journal.read_text().splitlines() if journal.exists() else []
-            )
+            lignes = journal.read_text().splitlines() if journal.exists() else []
         return lignes, sortie
 
     @staticmethod
@@ -1098,9 +1050,7 @@ class LeScriptDeCompilation(BancDeScript):
 
     def _verificateur(self, lignes):
         return [
-            ligne
-            for ligne in lignes
-            if ligne.startswith("check_bundle_transfer.py")
+            ligne for ligne in lignes if ligne.startswith("check_bundle_transfer.py")
         ]
 
     def test_skip_repos_skips_the_verifier_and_says_why(self):
@@ -1150,15 +1100,9 @@ class LeScriptDeCompilation(BancDeScript):
         self.assertIn("gradlew :app:assembleDebug", lignes)
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
         self.assertEqual(2, len(adb), lignes)
-        self.assertTrue(
-            adb[0].startswith(f"adb -s {SERIE_WIFI} install -r "), adb[0]
-        )
-        self.assertTrue(
-            adb[1].startswith(f"adb -s {SERIE_WIFI} shell monkey "), adb[1]
-        )
-        self.assertFalse(
-            any(ligne.startswith("npx cap run") for ligne in lignes)
-        )
+        self.assertTrue(adb[0].startswith(f"adb -s {SERIE_WIFI} install -r "), adb[0])
+        self.assertTrue(adb[1].startswith(f"adb -s {SERIE_WIFI} shell monkey "), adb[1])
+        self.assertFalse(any(ligne.startswith("npx cap run") for ligne in lignes))
         self.assertNotIn("DEMONSTRATION", sortie)
 
     def test_adb_outside_the_path_comes_from_the_sdk(self):
@@ -1175,9 +1119,7 @@ class LeScriptDeCompilation(BancDeScript):
         )
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
         self.assertEqual(2, len(adb), lignes)
-        self.assertTrue(
-            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb[0]
-        )
+        self.assertTrue(adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb[0])
 
     def test_without_any_adb_the_script_stops_and_says_so(self):
         systeme = ["/usr/bin", "/bin"]
@@ -1215,21 +1157,13 @@ class LeScriptDeCompilation(BancDeScript):
         )
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
         self.assertEqual(2, len(adb), lignes)
-        self.assertTrue(
-            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb[0]
-        )
-        self.assertTrue(
-            adb[1].startswith(f"adb -s {SERIE_USB} shell monkey "), adb[1]
-        )
+        self.assertTrue(adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb[0])
+        self.assertTrue(adb[1].startswith(f"adb -s {SERIE_USB} shell monkey "), adb[1])
         self.assertIn("gradlew :app:assembleDebug -PlanCleartext", lignes)
-        self.assertFalse(
-            any(ligne.startswith("npx cap run") for ligne in lignes)
-        )
+        self.assertFalse(any(ligne.startswith("npx cap run") for ligne in lignes))
 
     def test_lan_cleartext_without_target_keeps_plain_adb(self):
-        lignes, _ = self._lancer(
-            {"BUNDLE_SKIP_REPOS": "1"}, ["--lan-cleartext"]
-        )
+        lignes, _ = self._lancer({"BUNDLE_SKIP_REPOS": "1"}, ["--lan-cleartext"])
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
         self.assertTrue(adb[0].startswith("adb install -r "), adb)
         self.assertTrue(adb[1].startswith("adb shell monkey "), adb)
@@ -1241,18 +1175,12 @@ class LeScriptDeCompilation(BancDeScript):
             {"BUNDLE_SKIP_REPOS": "1", "CAP_TARGET": SERIE_USB},
             ["--bench"],
         )
-        self.assertIn(
-            "gradlew :app:assembleDebug -PlanCleartext -PtrustUserCa", lignes
-        )
+        self.assertIn("gradlew :app:assembleDebug -PlanCleartext -PtrustUserCa", lignes)
         self.assertIn("DEMONSTRATION", sortie)
         self.assertIn("-PtrustUserCa", sortie)
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
-        self.assertTrue(
-            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb
-        )
-        self.assertTrue(
-            adb[1].startswith(f"adb -s {SERIE_USB} shell monkey "), adb
-        )
+        self.assertTrue(adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb)
+        self.assertTrue(adb[1].startswith(f"adb -s {SERIE_USB} shell monkey "), adb)
 
     def test_call_probe_reaches_the_web_build_and_gradle(self):
         """--bench --call-probe : CALL_SPIKE=1 pour la seule compilation
@@ -1265,26 +1193,19 @@ class LeScriptDeCompilation(BancDeScript):
         self.assertIn("npm run build [CALL_SPIKE=1]", lignes)
         self.assertIn("npm install", lignes)
         self.assertIn(
-            "gradlew :app:assembleDebug -PlanCleartext -PtrustUserCa"
-            " -PcallSpike",
+            "gradlew :app:assembleDebug -PlanCleartext -PtrustUserCa -PcallSpike",
             lignes,
         )
         self.assertIn("-PcallSpike", sortie)
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
-        self.assertTrue(
-            adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb
-        )
+        self.assertTrue(adb[0].startswith(f"adb -s {SERIE_USB} install -r "), adb)
 
     def test_call_probe_alone_builds_through_gradle(self):
         """Sans série ni banc, --call-probe construit quand même par gradle :
         `npx cap run android` ne passerait pas la propriété."""
-        lignes, sortie = self._lancer(
-            {"BUNDLE_SKIP_REPOS": "1"}, ["--call-probe"]
-        )
+        lignes, sortie = self._lancer({"BUNDLE_SKIP_REPOS": "1"}, ["--call-probe"])
         self.assertIn("gradlew :app:assembleDebug -PcallSpike", lignes)
-        self.assertFalse(
-            any(ligne.startswith("npx cap run") for ligne in lignes)
-        )
+        self.assertFalse(any(ligne.startswith("npx cap run") for ligne in lignes))
         self.assertNotIn("DEMONSTRATION", sortie)
         adb = [ligne for ligne in lignes if ligne.startswith("adb ")]
         self.assertTrue(adb[0].startswith("adb install -r "), adb)
@@ -1338,9 +1259,7 @@ class LeScriptDeCompilation(BancDeScript):
                 "BUNDLE_SKIP_REPOS": "1",
                 "CAP_TARGET": SERIE_USB,
                 "BOUCHON_ECHEC": f"adb -s {SERIE_USB} install",
-                "BOUCHON_SORTIE": (
-                    "Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"
-                ),
+                "BOUCHON_SORTIE": ("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"),
             },
             code=1,
         )
@@ -1477,8 +1396,7 @@ class LeScriptDeLivereload(BancDeScript):
                 (ligne,) = self._cap_run(lignes)
                 self.assertTrue(
                     ligne.startswith(
-                        f"npx cap run android --target {SERIE_USB}"
-                        " --live-reload "
+                        f"npx cap run android --target {SERIE_USB} --live-reload "
                     ),
                     ligne,
                 )
@@ -1504,9 +1422,7 @@ class LeScriptDeLivereload(BancDeScript):
     def test_without_cap_target_no_target(self):
         lignes, _ = self._lancer({})
         (ligne,) = self._cap_run(lignes)
-        self.assertTrue(
-            ligne.startswith("npx cap run android --live-reload "), ligne
-        )
+        self.assertTrue(ligne.startswith("npx cap run android --live-reload "), ligne)
 
     def test_the_dev_server_answers_before_cap_run_and_stops_after(self):
         """`cap run --live-reload` ne démarre aucun serveur : le script
@@ -1530,9 +1446,7 @@ class LeScriptDeLivereload(BancDeScript):
             occupant.bind(("127.0.0.1", 0))
             occupant.listen()
             port = occupant.getsockname()[1]
-            lignes, sortie = self._lancer(
-                {"LIVERELOAD_PORT": str(port)}, code=1
-            )
+            lignes, sortie = self._lancer({"LIVERELOAD_PORT": str(port)}, code=1)
         self.assertFalse(any(ligne.startswith("npx vite") for ligne in lignes))
         self.assertEqual([], self._cap_run(lignes))
         self.assertIn(f"port {port} is already in use", sortie)
@@ -1591,10 +1505,7 @@ class LesTraductions(unittest.TestCase):
                 " unavailable in this APK."
             ),
             "Build it anyway? (y/N): ",
-            (
-                "Repository paths, separated by commas, default {paths},"
-                " 0 to go back: "
-            ),
+            ("Repository paths, separated by commas, default {paths}, 0 to go back: "),
             "No repository given.",
             "Not in {manifest}: {paths}",
             "Not on disk: {paths}",
@@ -1605,10 +1516,7 @@ class LesTraductions(unittest.TestCase):
             "Several devices are ready, install on:",
             "Device number, Enter for {number}, 0 to cancel: ",
             "No device ready to install the APK.",
-            (
-                "Continue without a target? Capacitor will list its"
-                " emulators (y/N): "
-            ),
+            ("Continue without a target? Capacitor will list its emulators (y/N): "),
             "Build cancelled.",
             (
                 "Use Capacitor livereload — the script starts a Vite dev"

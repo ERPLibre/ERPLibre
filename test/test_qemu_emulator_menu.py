@@ -251,8 +251,10 @@ class TestEmulatorMenu(_MenuCase):
         self.assertEqual(len(started), 1)
         cmd = started[0][-1]
         # Chemin absolu : « ssh hôte 'commande' » ne lit ni ~/.profile ni
-        # ~/.bashrc, et « emulator » seul rend « command not found » — vécu.
-        self.assertIn("$HOME/android/emulator/emulator", cmd)
+        # ~/.bashrc, et « emulator » seul rend « command not found ». La
+        # racine vient d'environment.d, ~/android sans lui.
+        self.assertIn("10-erplibre-android.conf", cmd)
+        self.assertIn("echo $HOME/android)/emulator/emulator", cmd)
         self.assertIn("-no-window", cmd)
         # sg kvm : sans le groupe, l'émulateur n'a pas /dev/kvm et renonce.
         self.assertIn("sg kvm", cmd)
@@ -409,7 +411,8 @@ class TestScrcpyTunnel(unittest.TestCase):
         self.assertNotIn("-no-window", out)
         out, _ = self._play(started=False)
         self.assertIn("-no-window", out)
-        self.assertIn("$HOME/android/emulator/emulator", out)
+        self.assertIn("10-erplibre-android.conf", out)
+        self.assertIn("echo $HOME/android)/emulator/emulator", out)
 
     def test_declining_opens_nothing(self):
         _, calls = self._play(answers=("n",))

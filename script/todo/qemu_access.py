@@ -13,10 +13,10 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from script import lib_processus
 from script.todo import qemu_usb, todo_install
 from script.todo.deploy_form_lib import VM_USER_DEFAULT
 from script.todo.qemu_privilege import sudo_prefix
-from script import lib_processus
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import t
 
@@ -395,9 +395,18 @@ class QemuAccessMixin:
         ip = self._qemu_resolve_ips([name]).get(name)
         return f"{self._qemu_vm_user(name)}@{ip}" if ip else ""
 
-    # Commande de l'émulateur dans la VM. Le chemin est ABSOLU : un
-    # « ssh hôte 'commande' » ne lit ni ~/.profile ni ~/.bashrc.
-    _QEMU_EMULATOR_BIN = "$HOME/android/emulator/emulator"
+    # Racine du SDK dans la VM, lue au lancement : un « ssh hôte 'commande' »
+    # ne lit ni ~/.profile ni ~/.bashrc. La compilation mobile écrit la racine
+    # que désigne install-android.sh dans environment.d ; une VM qui n'a pas
+    # ce fichier a son SDK sous ~/android. Sans guillemets, pour entrer telle
+    # quelle dans un « sg kvm -c "…" ».
+    _QEMU_ANDROID_HOME_SH = (
+        "$(sed -n s/^ANDROID_HOME=//p "
+        "$HOME/.config/environment.d/10-erplibre-android.conf 2>/dev/null "
+        "| grep . || echo $HOME/android)"
+    )
+    # Commande de l'émulateur dans la VM, par un chemin ABSOLU.
+    _QEMU_EMULATOR_BIN = _QEMU_ANDROID_HOME_SH + "/emulator/emulator"
 
     # Drapeaux passés à CHAQUE lancement, et non écrits dans le config.ini de
     # l'AVD : l'émulateur réécrit ce fichier depuis le profil du téléphone au
