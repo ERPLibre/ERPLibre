@@ -3,7 +3,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 """Menu Exécution › Mobile : les téléphones Android vus par adb.
 
-Dix sections : les appareils branchés ou connectés ; adb par Wi-Fi,
+Douze sections : les appareils branchés ou connectés ; adb par Wi-Fi,
 configuré par le câble ou appairé sans câble (Android 11+), ce qui libère
 l'unique port USB du téléphone pour un Stream Deck en OTG, l'adresse
 obtenue retenue dans `private/mobile/adb.json` ; les journaux du
@@ -42,7 +42,11 @@ son écran dans `private/mobile/screenshots/`, et sa WebView, avec la page
 du Play Store qui la met à jour ; enfin les instantanés d'un émulateur
 prêt, enregistrés, chargés ou supprimés, ce dernier après que le nom de
 l'instantané a été retapé, et ce qu'il simule : réseau, mode avion,
-débit et latence, chargeur et batterie, avec l'état avant et après.
+débit et latence, chargeur et batterie, avec l'état avant et après ;
+la vérification des types de l'application ; enfin l'envoi de musique et
+de vidéos de l'ordinateur dans un dossier d'album du téléphone
+(mobile_media_push), chaque fichier reconnu à ses octets, un nom déjà pris
+gardé avec un suffixe, l'espace libre vérifié avant le premier octet.
 
 Chaque commande adb vient de mobile_adb, et chaque ligne de commande ou
 lecture de configuration des tests de mobile_uia ; ni l'un ni l'autre ne
@@ -77,9 +81,11 @@ from script.todo import (
     mobile_call_probe,
     mobile_emulator,
     mobile_gradle,
+    mobile_media_push,
     mobile_uia,
     todo_journal,
 )
+from script.todo.system_menu import affichable
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import get_lang, t
 
@@ -196,6 +202,22 @@ ETATS_BATTERIE = {
     "unknown": "Battery state unknown",
 }
 
+# La raison du refus d'un fichier à envoyer (mobile_media_push.check et
+# collect, puis unique) -> sa clé de traduction.
+RAISONS_ENVOI = {
+    "not_a_file": "not a file",
+    "unreadable": "cannot be read",
+    "not_media": "neither audio nor video by its content",
+    "type_mismatch": "its content does not match its extension",
+    "too_large": "over 4 GiB",
+    "too_many": "over 500 files in one sending",
+    "name_taken": "every suffix up to (999) is taken on the phone",
+    "unprintable_name": "its path holds a control character",
+}
+
+# Les caractères qu'un nom d'album refuse, ceux de FAT, montrés tels quels.
+CARACTERES_REFUSES = '" * / : < > ? \\ |'
+
 # Le transport d'un appareil -> son libellé, le même dans les deux langues ;
 # "emulator" seul se traduit, par _mobile_transport.
 TRANSPORTS = {"usb": "USB", "wifi": "Wi-Fi"}
@@ -300,6 +322,12 @@ class MobileMenuMixin:
             {"prompt_description": t("Simulate network and battery on an emulator")},
             {"section": t("Code checks")},
             {"prompt_description": t("Mobile - Check the types (npm run typecheck)")},
+            {"section": t("Media library")},
+            {
+                "prompt_description": t(
+                    "Mobile - Push music and videos to an album (adb)"
+                )
+            },
         ]
         help_info = self.fill_help_info(choices)
         while True:
@@ -379,6 +407,8 @@ class MobileMenuMixin:
                 self._mobile_emulator_simulate()
             elif status == "36":
                 self._mobile_typecheck()
+            elif status == "37":
+                self._mobile_media_push()
             else:
                 print(t("Command not found !"))
 
@@ -3287,14 +3317,7 @@ class MobileMenuMixin:
         adb = self._mobile_adb()
         if not adb:
             return None
-        appareils = mobile_adb.devices(adb)
-        prets = [a for a in appareils if a.pret]
-        if not prets:
-            print(f"  {t('No device ready.')}")
-            self._mobile_advice(appareils)
-            return None
-        self._mobile_advice([a for a in appareils if not a.pret])
-        appareil = self._mobile_choose(prets)
+        appareil = self._mobile_pick_ready(adb)
         if appareil is None:
             return None
         while True:
@@ -3323,6 +3346,18 @@ class MobileMenuMixin:
                 print(t("Unknown choice: {choice}").format(choice=reponse))
             if reponse == "0":
                 return lecture
+
+    def _mobile_pick_ready(self, adb):
+        """L'appareil prêt choisi, le seul d'office, ou None ; les appareils
+        qui ne sont pas prêts sont nommés avec le geste qui les rend prêts."""
+        appareils = mobile_adb.devices(adb)
+        prets = [a for a in appareils if a.pret]
+        if not prets:
+            print(f"  {t('No device ready.')}")
+            self._mobile_advice(appareils)
+            return None
+        self._mobile_advice([a for a in appareils if not a.pret])
+        return self._mobile_choose(prets)
 
     @staticmethod
     def _mobile_app_top_table(rangs, entete, cellule):
@@ -4203,3 +4238,256 @@ class MobileMenuMixin:
             "processes": f"{releve.processes_s:.1f}",
         }
         print(f"  ⏱ {message.format(**durees)}")
+
+    def _mobile_media_push(self):
+        """Envoie des fichiers audio et vidéo de l'ordinateur dans un dossier
+        d'album d'un appareil prêt : les chemins tapés ou glissés dans le
+        terminal (mobile_media_push.collect, chaque fichier reconnu à ses
+        octets), le dossier des albums (/sdcard/Music sur Entrée), un album
+        existant par son numéro ou un nouveau, l'espace libre, puis une
+        confirmation. Rend le nombre de fichiers envoyés, ou None quand
+        rien ne part.
+
+        Les noms déjà présents se relisent sur le téléphone juste avant
+        l'envoi : `adb push` écrase sans rien dire un fichier du même nom,
+        et seul un suffixe « (2) » garde les deux. Un nouvel album dont le
+        nom, sans casse, est celui d'un dossier existant rejoint ce dossier
+        sous son nom : FAT et FUSE n'en feraient qu'un. Ctrl+C pendant un
+        envoi retire la copie partielle de ce fichier et s'arrête ; un envoi
+        en échec la retire aussi, et le suivant part. Un dossier créé ici et
+        resté vide est retiré.
+
+        Tout nom venu du dehors, chemin local, dossier du téléphone ou nom
+        envoyé, s'affiche par `affichable` : une séquence d'échappement
+        dans un nom de fichier écrirait sinon dans le terminal."""
+        adb = self._mobile_adb()
+        if not adb:
+            return None
+        appareil = self._mobile_pick_ready(adb)
+        if appareil is None:
+            return None
+        serial = appareil.serial
+        reponse = input(
+            t(
+                "Files or folders to send (paths, drag and drop accepted), Enter to cancel: "
+            )
+        ).strip()
+        if not reponse:
+            return None
+        try:
+            chemins = shlex.split(reponse)
+        except ValueError:
+            chemins = [reponse]
+        fichiers, refus = mobile_media_push.collect(chemins)
+        for chemin, raison in refus:
+            message = t("Left out: {name} ({reason})")
+            motif = t(RAISONS_ENVOI[raison])
+            print(f"  ⚠ {message.format(name=affichable(chemin), reason=motif)}")
+        if not fichiers:
+            print(f"  {t('No audio or video file to send.')}")
+            return None
+        total = sum(f.taille for f in fichiers)
+        titre = t("{count} file(s) to send, {size}:")
+        print(
+            f"  {titre.format(count=len(fichiers), size=mobile_emulator.format_size(total))}"
+        )
+        for f in fichiers:
+            taille = mobile_emulator.format_size(f.taille)
+            print(f"    {affichable(f.nom)} ({taille})")
+        base = self._mobile_media_push_base()
+        lecture = mobile_media_push.list_dir(serial, base, adb)
+        if lecture is None:
+            message = t(
+                "Cannot read {folder} on the phone: it does not exist, or adb refused."
+            )
+            print(f"  ⚠ {message.format(folder=affichable(base))}")
+            return None
+        albums, _fichiers = lecture
+        album, existe = self._mobile_media_push_album(base, albums)
+        if album is None:
+            return None
+        dossier = f"{base}/{album}"
+        if not all(c.isprintable() for c in dossier):
+            # adb écrit lui-même le chemin distant dans le terminal pendant
+            # l'envoi : un dossier au nom non imprimable n'est jamais une cible.
+            message = t(
+                "The folder {folder} holds a control character in its name: nothing sent."
+            )
+            print(f"  ⚠ {message.format(folder=affichable(dossier))}")
+            return None
+        libre = mobile_media_push.free_bytes(serial, dossier if existe else base, adb)
+        if libre is None:
+            print(
+                f"  ⚠ {t('Free space unknown: adb stops cleanly if the phone fills up.')}"
+            )
+        else:
+            message = t(
+                "Free on the phone: {free}; needed: {needed} (512 MiB always left free)."
+            )
+            print(
+                "  "
+                + message.format(
+                    free=mobile_emulator.format_size(libre),
+                    needed=mobile_emulator.format_size(total),
+                )
+            )
+            if total + mobile_media_push.RESERVE_BYTES > libre:
+                print(f"  ⚠ {t('Not enough room on the phone: nothing sent.')}")
+                return None
+        invite = t("Send {count} file(s) to {folder}? [y/N] ")
+        invite = invite.format(count=len(fichiers), folder=affichable(dossier))
+        if not self._is_yes(input(invite)):
+            return None
+        if not existe and not mobile_media_push.mkdir(serial, dossier, adb):
+            message = t("Cannot create {folder} on the phone.")
+            print(f"  ⚠ {message.format(folder=affichable(dossier))}")
+            return None
+        lecture = mobile_media_push.list_dir(serial, dossier, adb)
+        if lecture is None:
+            message = t(
+                "Cannot read {folder} on the phone: it does not exist, or adb refused."
+            )
+            print(f"  ⚠ {message.format(folder=affichable(dossier))}")
+            return None
+        sous_dossiers, pris = lecture
+        pris |= {mobile_media_push.fold(d) for d in sous_dossiers}
+        envoyes, annule = self._mobile_media_push_send(
+            serial, adb, dossier, fichiers, pris
+        )
+        if envoyes and not annule:
+            message = t("{count} file(s) sent to {folder}.")
+            message = message.format(count=envoyes, folder=affichable(dossier))
+            print(f"  ✓ {message}")
+        if envoyes:
+            print(
+                f"  {t('In the app: Media › Rescan. The folder must lie in a library folder (or turn on « All phone media »).')}"
+            )
+        elif not existe:
+            mobile_media_push.rmdir(serial, dossier, adb)
+        return envoyes
+
+    def _mobile_media_push_base(self):
+        """Le dossier des albums sur le téléphone, BASE_DEFAULT sur Entrée ;
+        un dossier refusé par valid_base fait reposer la question."""
+        defaut = mobile_media_push.BASE_DEFAULT
+        invite = t("Folder of the albums on the phone, Enter for {base}: ")
+        while True:
+            reponse = input(invite.format(base=defaut)).strip()
+            base = reponse.rstrip("/") if reponse else defaut
+            if mobile_media_push.valid_base(base):
+                return base
+            print(
+                f"  ⚠ {t('Refused folder: start with /sdcard/ or /storage/, no hidden or .. segment.')}"
+            )
+
+    def _mobile_media_push_album(self, base, albums):
+        """(nom de l'album, existe déjà) choisi parmi les dossiers `albums`
+        de `base`, ou (None, False) sur Entrée. « n » demande le nom d'un
+        nouvel album : un nom refusé par valid_folder se redemande, Entrée
+        annule, et un nom égal sans casse à un dossier existant rend ce
+        dossier, le nom exact d'abord."""
+        print(f"  {t('Albums of {base}:').format(base=affichable(base))}")
+        for i, nom in enumerate(albums, 1):
+            print(f"    [{i}] {affichable(nom)}")
+        while True:
+            reponse = input(
+                t("Album number, n for a new album, Enter to cancel: ")
+            ).strip()
+            if not reponse:
+                return None, False
+            if reponse.lower() == "n":
+                break
+            if (
+                reponse.isascii()
+                and reponse.isdigit()
+                and 1 <= int(reponse) <= len(albums)
+            ):
+                return albums[int(reponse) - 1], True
+            print(t("Unknown choice: {choice}").format(choice=reponse))
+        while True:
+            saisi = input(t("Name of the new album: "))
+            if not saisi.strip():
+                return None, False
+            nom = mobile_media_push.valid_folder(saisi)
+            if nom is not None:
+                break
+            message = t(
+                "Refused name: too long (240 bytes), a leading dot, or one of {characters}."
+            )
+            print(f"  ⚠ {message.format(characters=CARACTERES_REFUSES)}")
+        if nom in albums:
+            return nom, True
+        pli = mobile_media_push.fold(nom)
+        for existant in albums:
+            if mobile_media_push.fold(existant) == pli:
+                return existant, True
+        return nom, False
+
+    @staticmethod
+    def _mobile_media_push_partial_left(distant):
+        """Nomme la copie partielle que `rm -f` n'a pas pu retirer."""
+        message = t("Partial copy left on the phone, delete it by hand: {path}")
+        print(f"  ⚠ {message.format(path=affichable(distant))}")
+
+    def _mobile_media_push_send(self, serial, adb, dossier, fichiers, pris):
+        """Envoie `fichiers` dans `dossier`, chacun sous un nom libre dans
+        `pris` (les noms pliés du dossier, complétés à chaque envoi), puis
+        l'annonce au scanner de médias. Rend (fichiers envoyés, annulé par
+        Ctrl+C).
+
+        Une copie interrompue par Ctrl+C ou en échec reste partielle sur le
+        téléphone : elle est retirée par `rm -f`, puis Ctrl+C arrête la
+        boucle là où un échec passe au fichier suivant. Un `rm` qui échoue
+        à son tour (téléphone débranché, adb muet) fait afficher le chemin
+        distant à effacer à la main : le balayage de la bibliothèque
+        indexerait cette copie."""
+        envoyes = 0
+        for index, f in enumerate(fichiers, 1):
+            nom = mobile_media_push.unique(f.nom, pris)
+            if nom is None:
+                message = t("Left out: {name} ({reason})")
+                raison = t(RAISONS_ENVOI["name_taken"])
+                message = message.format(name=affichable(f.nom), reason=raison)
+                print(f"  ⚠ {message}")
+                continue
+            distant = f"{dossier}/{nom}"
+            ligne = t("[{index}/{count}] {name} → {saved}")
+            ligne = ligne.format(
+                index=index,
+                count=len(fichiers),
+                name=affichable(f.nom),
+                saved=affichable(nom),
+            )
+            print(f"  {ligne}")
+            try:
+                code = mobile_media_push.push(serial, f.chemin, distant, adb)
+            except KeyboardInterrupt:
+                retire = mobile_media_push.remove(serial, distant, adb)
+                print()
+                if retire:
+                    message = t(
+                        "Sending cancelled: {name} removed from the phone; {count} file(s) already sent stay."
+                    )
+                else:
+                    message = t("Sending cancelled: {count} file(s) already sent stay.")
+                message = message.format(name=affichable(nom), count=envoyes)
+                print(f"  ⚠ {message}")
+                if not retire:
+                    self._mobile_media_push_partial_left(distant)
+                return envoyes, True
+            if code != 0:
+                retire = mobile_media_push.remove(serial, distant, adb)
+                if retire:
+                    message = t(
+                        "Sending failed: {name} (adb exit {code}); partial copy removed."
+                    )
+                else:
+                    message = t("Sending failed: {name} (adb exit {code}).")
+                print(f"  ⚠ {message.format(name=affichable(nom), code=code)}")
+                if not retire:
+                    self._mobile_media_push_partial_left(distant)
+                continue
+            pris.add(mobile_media_push.fold(nom))
+            mobile_media_push.scan(serial, distant, adb)
+            envoyes += 1
+        return envoyes, False

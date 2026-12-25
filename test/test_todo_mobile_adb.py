@@ -1353,7 +1353,7 @@ class MenuMobile(unittest.TestCase):
     def test_the_menu_dispatches_and_returns_false(self):
         with (
             mock.patch.object(
-                mobile_menu.click, "prompt", side_effect=["1", "36", "0"]
+                mobile_menu.click, "prompt", side_effect=["1", "99", "0"]
             ),
             mock.patch.object(TODO, "_menu_header", return_value=""),
             mock.patch.object(TODO, "_mobile_devices") as appareils,
@@ -1362,6 +1362,16 @@ class MenuMobile(unittest.TestCase):
             self.assertIs(False, self.todo.prompt_execute_mobile())
         appareils.assert_called_once_with()
         self.assertIn("Commande non trouvée", sortie.getvalue())
+
+    def test_entry_37_pushes_media(self):
+        with (
+            mock.patch.object(mobile_menu.click, "prompt", side_effect=["37", "0"]),
+            mock.patch.object(TODO, "_menu_header", return_value=""),
+            mock.patch.object(TODO, "_mobile_media_push") as envoi,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertIs(False, self.todo.prompt_execute_mobile())
+        envoi.assert_called_once_with()
 
 
 class LesTraductions(unittest.TestCase):

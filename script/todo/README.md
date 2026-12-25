@@ -57,6 +57,7 @@ boundary.
 | `mobile_call_probe.py` | the app checkouts that carry the call probe, or that read `CALL_VOICE`, read from `git worktree list --porcelain`, the commands that build the bench APK with the probe or with voice calls on, and the check that a bench launch is ignored |
 | `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
 | `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the export of a reading with its public addresses masked and the comparison of two readings, entry [19] of the Mobile menu |
+| `mobile_media_push.py` | music and videos pushed from the computer into an album folder of a phone: each file recognised by its first bytes (the table of the app's `MediaSniff`), names cleaned and kept unique without case, the free space read by `df`, every `adb shell` line quoted, entry [37] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
@@ -509,4 +510,36 @@ battery level (`power capacity`), plugs or unplugs the charger
 is shown again after each action. Speed, latency and battery last until
 the emulator stops; network and airplane mode are Android settings,
 which stay.
+
+
+## Push music and videos to an album
+
+`TODO › Execute › Mobile › [37] Mobile - Push music and videos to an album
+(adb)` takes the only ready device, or asks for one by number, then asks
+for the files or folders to send: paths typed or dragged into the
+terminal, a folder giving the files of its top level. Each file is
+checked by its first 512 bytes with the table of the app's `MediaSniff`
+(MP3, FLAC, WAV, AMR, Ogg Opus, Vorbis or FLAC, the MP4 family, Matroska
+and WebM, MPEG-TS, AAC): a page or a document renamed `.mp3` is left out,
+so is a file whose bytes contradict its extension, and a file over 4 GiB,
+the largest a FAT32 card holds. A name without a media extension gets the
+one its bytes give. A sending holds at most 500 files. The albums are the
+folders of `/sdcard/Music` (Enter), or of another folder under `/sdcard/`
+or `/storage/`; one is chosen by its number, or `n` makes a new one, whose
+name is refused, never changed, when it is over 240 bytes, starts with a
+dot or holds `" * / : < > ? \ |`. A new album whose name matches an
+existing folder without case joins that folder, as FAT and the phone's
+shared storage compare names without case. The free space `df` reads must
+cover the files plus 512 MiB, else nothing is sent.
+
+After a confirmation, each file goes by `adb push`, its progress shown.
+`adb push` overwrites a file of the same name silently, so the names of
+the folder are read on the phone first: a name already there, compared
+without case, keeps both files, the new one getting « (2) », « (3) »…
+Each file sent is announced to Android's media scanner. Ctrl+C during a
+push removes that partial file from the phone and stops, the files
+already sent staying; a failed push is removed too, and the next file
+goes on. A new album left empty is removed. The entry cannot read the
+app's library folders: Media › Rescan in the app lists the album when its
+folder lies in one of them, or with « All phone media » turned on.
 

@@ -35810,6 +35810,147 @@ TRANSLATIONS = {
         "fr": "La vérification des types a échoué avec le code {code} : chaque erreur ci-dessus nomme son fichier et sa ligne.",
         "en": "Type check failed with code {code}: each error above names its file and line.",
     },
+    # Mobile : envoi de musique et de vidéos dans un album par adb
+    "Media library": {
+        "fr": "Bibliothèque média",
+        "en": "Media library",
+    },
+    "Mobile - Push music and videos to an album (adb)": {
+        "fr": "🎵 Mobile - Envoyer musique et vidéos dans un album (adb)",
+        "en": "🎵 Mobile - Push music and videos to an album (adb)",
+    },
+    "Files or folders to send (paths, drag and drop accepted), Enter to cancel: ": {
+        "fr": "Fichiers ou dossiers à envoyer (chemins, glisser-déposer accepté), Entrée pour annuler : ",
+        "en": "Files or folders to send (paths, drag and drop accepted), Enter to cancel: ",
+    },
+    "Left out: {name} ({reason})": {
+        "fr": "Écarté : {name} ({reason})",
+        "en": "Left out: {name} ({reason})",
+    },
+    "not a file": {
+        "fr": "pas un fichier",
+        "en": "not a file",
+    },
+    "cannot be read": {
+        "fr": "illisible",
+        "en": "cannot be read",
+    },
+    "neither audio nor video by its content": {
+        "fr": "ni audio ni vidéo d'après son contenu",
+        "en": "neither audio nor video by its content",
+    },
+    "its content does not match its extension": {
+        "fr": "son contenu contredit son extension",
+        "en": "its content does not match its extension",
+    },
+    "over 4 GiB": {
+        "fr": "plus de 4 Gio",
+        "en": "over 4 GiB",
+    },
+    "over 500 files in one sending": {
+        "fr": "plus de 500 fichiers en un envoi",
+        "en": "over 500 files in one sending",
+    },
+    "every suffix up to (999) is taken on the phone": {
+        "fr": "tous les suffixes jusqu'à (999) sont pris sur le téléphone",
+        "en": "every suffix up to (999) is taken on the phone",
+    },
+    "The folder {folder} holds a control character in its name: nothing sent.": {
+        "fr": "Le dossier {folder} porte un caractère de contrôle dans son nom : rien n'est envoyé.",
+        "en": "The folder {folder} holds a control character in its name: nothing sent.",
+    },
+    "its path holds a control character": {
+        "fr": "son chemin porte un caractère de contrôle",
+        "en": "its path holds a control character",
+    },
+    "No audio or video file to send.": {
+        "fr": "Aucun fichier audio ou vidéo à envoyer.",
+        "en": "No audio or video file to send.",
+    },
+    "{count} file(s) to send, {size}:": {
+        "fr": "{count} fichier(s) à envoyer, {size} :",
+        "en": "{count} file(s) to send, {size}:",
+    },
+    "Folder of the albums on the phone, Enter for {base}: ": {
+        "fr": "Dossier des albums sur le téléphone, Entrée pour {base} : ",
+        "en": "Folder of the albums on the phone, Enter for {base}: ",
+    },
+    "Refused folder: start with /sdcard/ or /storage/, no hidden or .. segment.": {
+        "fr": "Dossier refusé : commencer par /sdcard/ ou /storage/, sans segment caché ni « .. ».",
+        "en": "Refused folder: start with /sdcard/ or /storage/, no hidden or .. segment.",
+    },
+    "Cannot read {folder} on the phone: it does not exist, or adb refused.": {
+        "fr": "Impossible de lire {folder} sur le téléphone : il n'existe pas, ou adb a refusé.",
+        "en": "Cannot read {folder} on the phone: it does not exist, or adb refused.",
+    },
+    "Cannot create {folder} on the phone.": {
+        "fr": "Impossible de créer {folder} sur le téléphone.",
+        "en": "Cannot create {folder} on the phone.",
+    },
+    "Albums of {base}:": {
+        "fr": "Albums de {base} :",
+        "en": "Albums of {base}:",
+    },
+    "Album number, n for a new album, Enter to cancel: ": {
+        "fr": "Numéro de l'album, n pour un nouvel album, Entrée pour annuler : ",
+        "en": "Album number, n for a new album, Enter to cancel: ",
+    },
+    "Name of the new album: ": {
+        "fr": "Nom du nouvel album : ",
+        "en": "Name of the new album: ",
+    },
+    "Refused name: too long (240 bytes), a leading dot, or one of {characters}.": {
+        "fr": "Nom refusé : trop long (240 octets), un point en tête, ou l'un de {characters}.",
+        "en": "Refused name: too long (240 bytes), a leading dot, or one of {characters}.",
+    },
+    "Free on the phone: {free}; needed: {needed} (512 MiB always left free).": {
+        "fr": "Libre sur le téléphone : {free} ; nécessaire : {needed} (512 Mio toujours laissés libres).",
+        "en": "Free on the phone: {free}; needed: {needed} (512 MiB always left free).",
+    },
+    "Not enough room on the phone: nothing sent.": {
+        "fr": "Pas assez de place sur le téléphone : rien n'est envoyé.",
+        "en": "Not enough room on the phone: nothing sent.",
+    },
+    "Free space unknown: adb stops cleanly if the phone fills up.": {
+        "fr": "Espace libre inconnu : adb s'arrête proprement si le téléphone se remplit.",
+        "en": "Free space unknown: adb stops cleanly if the phone fills up.",
+    },
+    "Send {count} file(s) to {folder}? [y/N] ": {
+        "fr": "Envoyer {count} fichier(s) dans {folder} ? [o/N] ",
+        "en": "Send {count} file(s) to {folder}? [y/N] ",
+    },
+    "[{index}/{count}] {name} → {saved}": {
+        "fr": "[{index}/{count}] {name} → {saved}",
+        "en": "[{index}/{count}] {name} → {saved}",
+    },
+    "Sending cancelled: {name} removed from the phone; {count} file(s) already sent stay.": {
+        "fr": "Envoi annulé : {name} retiré du téléphone ; {count} fichier(s) déjà envoyé(s) restent.",
+        "en": "Sending cancelled: {name} removed from the phone; {count} file(s) already sent stay.",
+    },
+    "Sending failed: {name} (adb exit {code}); partial copy removed.": {
+        "fr": "Envoi en échec : {name} (adb sort en {code}) ; copie partielle retirée.",
+        "en": "Sending failed: {name} (adb exit {code}); partial copy removed.",
+    },
+    "Sending cancelled: {count} file(s) already sent stay.": {
+        "fr": "Envoi annulé : {count} fichier(s) déjà envoyé(s) restent.",
+        "en": "Sending cancelled: {count} file(s) already sent stay.",
+    },
+    "Sending failed: {name} (adb exit {code}).": {
+        "fr": "Envoi en échec : {name} (adb sort en {code}).",
+        "en": "Sending failed: {name} (adb exit {code}).",
+    },
+    "Partial copy left on the phone, delete it by hand: {path}": {
+        "fr": "Copie partielle restée sur le téléphone, à effacer à la main : {path}",
+        "en": "Partial copy left on the phone, delete it by hand: {path}",
+    },
+    "{count} file(s) sent to {folder}.": {
+        "fr": "{count} fichier(s) envoyé(s) dans {folder}.",
+        "en": "{count} file(s) sent to {folder}.",
+    },
+    "In the app: Media › Rescan. The folder must lie in a library folder (or turn on « All phone media »).": {
+        "fr": "Dans l'application : Médias › Rebalayer. Le dossier doit se trouver dans un dossier de la bibliothèque (ou activez « Tous les médias du téléphone »).",
+        "en": "In the app: Media › Rescan. The folder must lie in a library folder (or turn on « All phone media »).",
+    },
     "The snapshots could not be read:": {
         "fr": "Les instantanés n'ont pas pu être lus :",
         "en": "The snapshots could not be read:",
