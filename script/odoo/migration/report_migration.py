@@ -78,6 +78,7 @@ import smoke_internal_ui as internal  # noqa: E402
 import smoke_public_url as smoke  # noqa: E402
 import view_error_log  # noqa: E402
 from obsolete_model_refs import KIND_LABEL, REASON_LABEL  # noqa: E402
+from unique_constraint_duplicates import STRATEGY_LABEL  # noqa: E402
 
 from script import lib_processus  # noqa: E402
 from script.odoo.outbound_guard import netns  # noqa: E402
@@ -3734,10 +3735,13 @@ def unique_duplicate_rows(progression):
     contrainte et par base.
 
     `unique_duplicates` est écrit par le pilote : {base: {version, rows,
-    manual, error}}. Le détail donne les groupes et les lignes en double,
-    jamais les valeurs. Une contrainte qui ne se répare pas rend une ligne
-    `manual`, surlignée ; un relevé tombé une ligne `check_failed`, un
-    relevé sans doublon une ligne `nothing_found`.
+    manual, error, values_file}}. Le détail donne les groupes et les
+    lignes en double, `strategy` la stratégie d'une contrainte réparable.
+    `groups` vient du fichier `values_file`, sous private/ : les groupes
+    de la contrainte, {kept, rows}, chaque ligne avec sa table, son id et
+    ses valeurs d'avant et d'après. Une contrainte qui ne se répare pas
+    rend une ligne `manual`, surlignée ; un relevé tombé une ligne
+    `check_failed`, un relevé sans doublon une ligne `nothing_found`.
     """
     lignes = []
     dct = progression.get("unique_duplicates") or {}
@@ -3747,14 +3751,27 @@ def unique_duplicate_rows(progression):
         if not isinstance(rec, dict):
             continue
         version = rec.get("version") or ""
+        fichier = rec.get("values_file") or ""
+        groupes = {
+            c.get("constraint"): c.get("groups") or []
+            for c in (
+                (read_json(fichier).get("constraints") or []) if fichier else []
+            )
+            if isinstance(c, dict)
+        }
 
-        def ligne(contrainte, action, detail="", base=base, version=version):
+        def ligne(
+            contrainte, action, detail="", r=None, base=base, version=version
+        ):
+            r = r or {}
             return {
                 "database": base,
                 "version": version,
                 "constraint": contrainte,
                 "action": action,
                 "detail": detail,
+                "strategy": r.get("strategy") or ("suffix" if r.get("column") else ""),
+                "groups": groupes.get(r.get("constraint"), []),
             }
 
         def compte(r):
@@ -3770,6 +3787,7 @@ def unique_duplicate_rows(progression):
                     f"{r.get('constraint')} ({', '.join(r.get('columns') or [])})",
                     r.get("action") or "",
                     str(r.get("error") or compte(r)),
+                    r,
                 )
             )
         for r in rec.get("manual") or []:
@@ -3780,6 +3798,7 @@ def unique_duplicate_rows(progression):
                         f" ({', '.join(r.get('columns') or [])})",
                         "manual",
                         compte(r),
+                        dict(r, strategy="", column=""),
                     )
                 )
         if not (rec.get("error") or rec.get("rows") or rec.get("manual")):
@@ -4909,17 +4928,20 @@ UNIQUE_DUPLICATES_INTRO = (
     "A unique constraint the version adds meets the rows that share a"
     " value: copies of a record, repeated entries. Odoo then goes on"
     " without the constraint, or stops when the column also changes type."
-    " Before OpenUpgrade, the first row of each group keeps its value and"
-    " the next ones get a [2], [3] suffix, as Odoo names its own copies."
-    " The count is groups / rows."
+    " Before OpenUpgrade, the row with the smallest id of each group keeps"
+    " its value. On the next ones, a single text column gets a [2], [3]"
+    " suffix as Odoo names its own copies, a short code the tool knows gets"
+    " the next free code, and a link Odoo allows on one record only is"
+    " removed. The count is groups / rows; each group lists its ids and"
+    " values, before and after."
 )
 
 # Ce qu'est devenue une ligne de `unique_duplicates`.
 UNIQUE_DUPLICATES_ACTION = {
-    "renamed": "Renamed",
+    "renamed": "Repaired",
     "declined": "Kept: declined",
     "failed": "Failed, nothing changed",
-    "manual": "Kept: no single text column, or one too short; the constraint stays missing",
+    "manual": "Kept: no repair rule for this shape; the constraint stays missing",
     "check_failed": "Check failed",
     "nothing_found": "Checked: no duplicate",
 }
@@ -5099,18 +5121,58 @@ def orphan_view_row_html(r):
     )
 
 
+def _json_value(valeur):
+    """Une valeur d'une ligne de groupe telle que JSON l'écrit : null
+    pour NULL, les chaînes entre guillemets."""
+    return json.dumps(valeur, ensure_ascii=False)
+
+
+def unique_duplicate_group_html(groupe):
+    """Un groupe de doublons : chaque ligne avec sa table, son id, ses
+    valeurs d'avant, puis celles d'après quand elle a changé ; la ligne
+    qui garde sa valeur est marquée."""
+    items = []
+    for r in groupe.get("rows") or []:
+        avant = ", ".join(
+            f"{k}={_json_value(v)}" for k, v in (r.get("old") or {}).items()
+        )
+        texte = f"{r.get('table')} #{r.get('id')} : {avant}"
+        if r.get("new") is not None:
+            apres = ", ".join(
+                f"{k}={_json_value(v)}" for k, v in r["new"].items()
+            )
+            texte += f" → {apres}"
+        elif r.get("id") == groupe.get("kept"):
+            texte += f" ({t('kept')})"
+        items.append(f"<li><code>{esc(texte)}</code></li>")
+    return f"<ul>{''.join(items)}</ul>"
+
+
 def unique_duplicate_row_html(r):
-    """Une ligne du tableau des contraintes ; ce qui n'est pas renommé
-    est surligné."""
+    """Une ligne du tableau des contraintes ; ce qui n'est pas réparé est
+    surligné. La stratégie suit l'action, et les groupes, avec leurs ids
+    et leurs valeurs, se déplient sous elle."""
     action = t(UNIQUE_DUPLICATES_ACTION.get(r["action"], r["action"]))
     fait = r["action"] in ("renamed", "nothing_found")
     classe = "" if fait else " class='s-modified'"
     detail = f" — {r['detail']}" if r["detail"] else ""
+    strategie = STRATEGY_LABEL.get(r.get("strategy") or "")
+    if strategie:
+        detail += f" — {t(strategie)}"
+    groupes = r.get("groups") or []
+    deplie = (
+        f"<details><summary>{esc(t('Duplicate groups and their values'))}"
+        f" ({len(groupes)})</summary>"
+        + "".join(unique_duplicate_group_html(g) for g in groupes)
+        + "</details>"
+        if groupes
+        else ""
+    )
     return (
         f"<tr{classe}><td><code>{esc(r['database'])}</code></td>"
         f"<td>{esc(r['version'])}</td>"
         f"<td><code>{esc(r['constraint'])}</code></td>"
-        f"<td>{esc(action)}{esc(detail)}</td></tr>"
+        f"<td>{esc(action)}{esc(detail)}{deplie}</td></tr>"
     )
 
 
@@ -5558,7 +5620,7 @@ def decisions_html(report):
     if uniques:
         compte = sum(1 for r in uniques if r["action"] != "nothing_found")
         out.append(
-            f"<h3>{esc(t('Duplicates renamed under a unique constraint'))}"
+            f"<h3>{esc(t('Duplicates repaired under a unique constraint'))}"
             f" ({compte})</h3>"
             f"<p class='sub'>{esc(t(UNIQUE_DUPLICATES_INTRO))}</p>"
             f"<table><tr><th>{esc(t('Database'))}</th>"

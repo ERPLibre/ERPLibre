@@ -29,15 +29,38 @@ unique sur les mêmes colonnes, n'est pas relevée ; une table que les
 scripts de pré-migration d'OpenUpgrade renomment ou mettent de côté
 non plus : ses lignes ne restent pas sous la contrainte.
 
-Le relevé ne lit que le schéma, ir_module_module et des comptes, jamais
-les valeurs ; une erreur de PostgreSQL est réduite à sa première ligne,
-sans le DETAIL qui citerait une clé. Un groupe se répare quand une seule
-colonne de la contrainte est textuelle et assez longue pour un suffixe :
-la ligne d'id le plus petit garde sa valeur, chacune des suivantes reçoit
-« [2] », « [3] »… comme `utm.mixin._get_unique_names`, le premier
-numéro qu'aucune ligne de la table ne porte déjà dans cette colonne. Une
-autre forme est seulement signalée. Le tout tient en une transaction,
-revérifiée à la fin : un doublon restant annule tout.
+Le relevé ne lit que le schéma, ir_module_module, ir_model_fields et
+des comptes, jamais les valeurs ; une erreur de PostgreSQL est réduite à
+sa première ligne, sans le DETAIL qui citerait une clé. Dans chaque
+groupe, la ligne d'id le plus petit garde sa valeur ; les suivantes sont
+réparées selon une stratégie nommée :
+
+- `suffix` : une seule colonne de la contrainte est textuelle et assez
+  longue ; chaque ligne reçoit « [2] », « [3] »… comme
+  `utm.mixin._get_unique_names`, le premier numéro qu'aucune ligne de la
+  table ne porte déjà dans cette colonne.
+- `short_code` : la colonne est un code court que l'utilisateur choisit
+  (RULES) ; chaque ligne reçoit le premier code libre parmi les lignes
+  qui partagent les autres colonnes, son préfixe sans ses chiffres finaux
+  suivi d'un numéro, raccourci pour tenir dans la longueur de la colonne,
+  comme `account.journal.get_next_bank_cash_default_code` : BNK1, BNK2.
+- `unlink` : la colonne est un many2one qu'Odoo ne permet que sur un
+  enregistrement (RULES), un utilisateur lié à deux employés d'une même
+  société ; elle passe à NULL sur les lignes suivantes, que la contrainte
+  UNIQUE ignore, et la colonne liée qu'elle reflète aussi (le user_id de
+  la ressource de l'employé). Seule une colonne qui accepte NULL et
+  qu'ir_model_fields déclare many2one est touchée.
+
+Les codes courts ne se renomment que dans les tables de RULES : ailleurs,
+une colonne textuelle courte porte souvent un code normalisé (pays,
+devise, langue) qu'une valeur inventée fausserait sans bruit, alors
+qu'une contrainte absente est signalée. Un groupe sans stratégie est
+seulement signalé. Le tout tient en une transaction, revérifiée à la
+fin : un doublon restant annule tout. La réparation rend, pour chaque
+groupe, les ids et les valeurs d'avant et d'après ; `members` lit les
+mêmes pour un groupe qui n'est pas réparé. Ces valeurs ne vont qu'au
+fichier de `values_path`, sous private/, que lit le rapport : la console
+ne montre que des comptes.
 
 Codes de sortie de la ligne de commande : 0 rien à dédoublonner, 1 il en
 reste, 2 l'outil a échoué.
@@ -77,10 +100,45 @@ _KEY_RE = re.compile(r"(?i)\bkey\s*\(.*")
 
 # Une contrainte dont la forme ne se répare pas : signalée, jamais touchée.
 MSG_MANUAL = (
-    "has duplicates the tool does not rename (no single text column, or one"
-    " too short for a suffix): the constraint will be missing after the"
-    " update"
+    "has duplicates that no repair rule of the tool covers: the constraint"
+    " will be missing after the update"
 )
+
+# Les réparations qui ne passent pas par le suffixe, par table et par
+# ensemble de colonnes de la contrainte : l'ordre des colonnes ne compte
+# pas, Odoo 16 écrit (company_id, code) ce que 15 écrit (code, company_id).
+# Une table n'y entre que si changer la colonne en SQL suffit : le code
+# d'un entrepôt, qu'Odoo recopie dans ses emplacements et ses séquences
+# quand il change, n'y est pas.
+# `column` est la colonne que la stratégie change. Pour « unlink »,
+# `model` est le modèle qu'ir_model_fields doit déclarer, et `related`
+# la colonne qu'elle reflète, atteinte par le many2one `through` : Odoo
+# écrit l'une quand on écrit l'autre.
+RULES = {
+    ("account_journal", frozenset(("code", "company_id"))): {
+        "strategy": "short_code",
+        "column": "code",
+    },
+    ("hr_employee", frozenset(("user_id", "company_id"))): {
+        "strategy": "unlink",
+        "column": "user_id",
+        "model": "hr.employee",
+        "related": {
+            "through": "resource_id",
+            "table": "resource_resource",
+            "column": "user_id",
+            "model": "resource.resource",
+        },
+    },
+}
+
+# Ce que fait chaque stratégie aux lignes après la première d'un groupe :
+# la console et le rapport le disent.
+STRATEGY_LABEL = {
+    "suffix": "[2], [3] suffix on the later rows",
+    "short_code": "next free short code on the later rows",
+    "unlink": "link removed from the later rows",
+}
 
 
 def major(version):
@@ -479,14 +537,16 @@ def _clean_error(texte):
 def _psql(database, sql, read_only=True):
     """(sortie, erreur) d'une requête psql ; la lecture seule est tenue
     par le serveur. Plusieurs instructions d'un même -c forment une seule
-    transaction : une erreur annule tout. L'erreur rendue est nettoyée
-    par _clean_error."""
+    transaction : une erreur annule tout. -q tait les étiquettes des
+    commandes (CREATE TABLE, DO…) que psql écrit pour chaque instruction :
+    la sortie ne porte que le résultat des SELECT. L'erreur rendue est
+    nettoyée par _clean_error."""
     env = os.environ.copy()
     if read_only:
         env["PGOPTIONS"] = "-c default_transaction_read_only=on"
     env["PSQLRC"] = ""
     resultat = subprocess.run(
-        ["psql", "-X", "-w", "-d", database, "-tA", "-c", sql],
+        ["psql", "-X", "-q", "-w", "-d", database, "-tA", "-c", sql],
         capture_output=True,
         text=True,
         env=env,
@@ -506,9 +566,10 @@ def _ident(nom):
 
 def schema_sql(contraintes):
     """La requête qui rend, en json et par contrainte candidate (indice
-    `i`), l'état de la base : colonnes trouvées avec leur type et leur
-    longueur, `id` entier, et `covered` quand un index unique porte déjà
-    exactement ces colonnes. Ne lit que le schéma."""
+    `i`), l'état de la base : colonnes trouvées avec leur type, leur
+    longueur et si elles acceptent NULL, `id` entier, et `covered` quand
+    un index unique porte déjà exactement ces colonnes. Ne lit que le
+    schéma."""
     valeurs = ", ".join(
         f"({i}, {_litteral(c['table'])},"
         f" ARRAY[{', '.join(_litteral(x) for x in c['columns'])}]::text[])"
@@ -526,7 +587,8 @@ SELECT coalesce(json_agg(json_build_object(
     'columns', (
         SELECT coalesce(json_agg(json_build_object(
             'name', k.column_name, 'type', k.data_type,
-            'length', k.character_maximum_length)), '[]')
+            'length', k.character_maximum_length,
+            'nullable', k.is_nullable = 'YES')), '[]')
         FROM information_schema.columns k
         WHERE k.table_schema = current_schema()
           AND k.table_name = c.tbl AND k.column_name = ANY (c.cols)),
@@ -584,13 +646,123 @@ def _json(sortie):
     return json.loads((sortie or "").strip() or "[]")
 
 
+def choose(table, colonnes, trouvees, has_id):
+    """La stratégie d'une contrainte d'après le schéma de sa table :
+    {strategy, column, length}, plus `model` et `related` pour « unlink »,
+    ou None quand aucune ne s'applique. Le suffixe passe d'abord ; sinon
+    la règle de RULES pour (table, colonnes). trouvees donne, par colonne,
+    son type, sa longueur et si elle accepte NULL. Le many2one d'« unlink »
+    reste à confirmer dans ir_model_fields (many2one_sql)."""
+    if not has_id or any(c not in trouvees for c in colonnes):
+        return None
+    textes = [c for c in colonnes if trouvees[c]["type"] in TEXT_TYPES]
+    if len(textes) == 1:
+        longueur = trouvees[textes[0]]["length"]
+        if longueur is None or longueur >= MIN_LENGTH:
+            return {
+                "strategy": "suffix",
+                "column": textes[0],
+                "length": longueur,
+            }
+    regle = RULES.get((table, frozenset(colonnes)))
+    if not regle or regle["column"] not in colonnes:
+        return None
+    col = trouvees[regle["column"]]
+    if regle["strategy"] == "short_code":
+        if col["type"] in TEXT_TYPES and col["length"]:
+            return {
+                "strategy": "short_code",
+                "column": regle["column"],
+                "length": col["length"],
+            }
+        return None
+    if regle["strategy"] == "unlink" and col.get("nullable"):
+        return {
+            "strategy": "unlink",
+            "column": regle["column"],
+            "length": None,
+            "model": regle["model"],
+            "related": regle.get("related"),
+        }
+    return None
+
+
+def many2one_sql(champs):
+    """Pour chaque champ (i, modèle, table, colonne, nul_requis), `ok`
+    quand ir_model_fields le déclare many2one sur le modèle et que la
+    colonne existe dans la table — et accepte NULL si nul_requis. Ne lit
+    que le schéma et ir_model_fields."""
+    valeurs = ", ".join(
+        f"({i}, {_litteral(modele)}, {_litteral(tbl)}, {_litteral(col)},"
+        f" {'true' if nul else 'false'})"
+        for i, modele, tbl, col, nul in champs
+    )
+    return f"""
+WITH c(i, model, tbl, col, nul) AS (VALUES {valeurs})
+SELECT coalesce(json_agg(json_build_object('i', c.i, 'ok',
+    EXISTS (
+        SELECT 1 FROM ir_model_fields f
+        WHERE f.model = c.model AND f.name = c.col
+          AND f.ttype = 'many2one')
+    AND EXISTS (
+        SELECT 1 FROM information_schema.columns k
+        WHERE k.table_schema = current_schema()
+          AND k.table_name = c.tbl AND k.column_name = c.col
+          AND (NOT c.nul OR k.is_nullable = 'YES'))
+    ) ORDER BY c.i), '[]')
+FROM c
+"""
+
+
+def _confirm_unlink(database, fiches):
+    """Confirme dans ir_model_fields les many2one des fiches « unlink » :
+    une colonne qui n'en est pas un renvoie sa fiche au signalement
+    (column vidée) ; une colonne liée non confirmée retire `related`.
+    Rend l'erreur de psql, vide sinon."""
+    champs, renvois = [], []
+    for f in fiches:
+        if f.get("strategy") != "unlink":
+            continue
+        champs.append((len(champs), f["model"], f["table"], f["column"], True))
+        renvois.append((f, "column"))
+        rel = f.get("related")
+        if rel:
+            champs.append(
+                (len(champs), f["model"], f["table"], rel["through"], False)
+            )
+            renvois.append((f, "through"))
+            champs.append(
+                (len(champs), rel["model"], rel["table"], rel["column"], True)
+            )
+            renvois.append((f, "related"))
+    if not champs:
+        return ""
+    sortie, erreur = _psql(database, many2one_sql(champs))
+    if erreur:
+        return erreur
+    try:
+        oks = {k["i"]: k["ok"] for k in _json(sortie)}
+    except ValueError as exc:
+        return str(exc)
+    for i, (f, quoi) in enumerate(renvois):
+        if oks.get(i):
+            continue
+        if quoi == "column":
+            f.update(column="", strategy="", related=None)
+        else:
+            f["related"] = None
+    return ""
+
+
 def scan(database, version, racine="."):
     """{rows, manual, ambiguous, error} : rows, les contraintes dont les
-    doublons se renomment avant le palier vers version ; manual, celles
+    doublons se réparent avant le palier vers version ; manual, celles
     dont les doublons ne se réparent pas, seulement signalées ;
     ambiguous, les clés dont la définition retenue ne se décide pas.
     Chaque ligne porte table, constraint (le nom PostgreSQL), columns,
-    column (la colonne textuelle renommée), length, groups et rows."""
+    strategy et column (la colonne que la stratégie change, vides pour
+    manual), length, groups et rows ; une ligne « unlink » porte aussi
+    model et related."""
     vide = {"rows": [], "manual": [], "ambiguous": [], "error": ""}
     entrees = declared(version, racine)
     if not entrees:
@@ -625,21 +797,13 @@ def scan(database, version, racine="."):
             continue
         if any(col not in trouvees for col in c["columns"]):
             continue
-        textes = [
-            col for col in c["columns"] if trouvees[col]["type"] in TEXT_TYPES
-        ]
-        longueur = trouvees[textes[0]]["length"] if len(textes) == 1 else None
-        reparable = (
-            len(textes) == 1
-            and e.get("has_id")
-            and (longueur is None or longueur >= MIN_LENGTH)
-        )
+        choix = choose(c["table"], c["columns"], trouvees, e.get("has_id"))
         fiches[e["i"]] = dict(
             c,
             constraint=f"{c['table']}_{c['constraint']}",
             types=[trouvees[col]["type"] for col in c["columns"]],
-            column=textes[0] if reparable else "",
-            length=longueur,
+            has_id=bool(e.get("has_id")),
+            **(choix or {"strategy": "", "column": "", "length": None}),
         )
         candidats.append((e["i"], c["table"], c["columns"]))
     if not candidats:
@@ -651,7 +815,7 @@ def scan(database, version, racine="."):
         comptes = _json(sortie)
     except ValueError as exc:
         return dict(vide, error=str(exc))
-    rows, manual, vus = [], [], set()
+    trouves, vus = [], set()
     for k in comptes:
         if not k["groups"]:
             continue
@@ -660,44 +824,114 @@ def scan(database, version, racine="."):
         if cle in vus:
             continue
         vus.add(cle)
-        (rows if fiche["column"] else manual).append(fiche)
+        trouves.append(fiche)
+    erreur = _confirm_unlink(database, trouves)
+    if erreur:
+        return dict(vide, error=erreur)
+    rows = [f for f in trouves if f["column"]]
+    manual = [f for f in trouves if not f["column"]]
     return dict(vide, rows=rows, manual=manual)
 
 
-def apply_sql(lignes):
-    """Un bloc par contrainte, dans une seule transaction.
+def members_select(r):
+    """La requête des lignes des groupes en double d'une contrainte : id,
+    grp (l'id le plus petit du groupe, la ligne qui garde sa valeur), rang
+    dans le groupe, et old, les valeurs des colonnes de la contrainte en
+    jsonb. Une ligne dont une colonne est NULL n'entre dans aucun groupe."""
+    cols = r["columns"]
+    partition = f"PARTITION BY {_group_by(cols, 'x.')}"
+    old = ", ".join(f"{_litteral(c)}, x.{_ident(c)}" for c in cols)
+    return (
+        f"SELECT id, grp, rang, old FROM ("
+        f"SELECT x.id, min(x.id) OVER ({partition}) AS grp,"
+        f" count(*) OVER ({partition}) AS taille,"
+        f" row_number() OVER ({partition} ORDER BY x.id) AS rang,"
+        f" jsonb_build_object({old}) AS old"
+        f" FROM {_ident(r['table'])} x WHERE {_not_null(cols, 'x.')}) m"
+        f" WHERE taille > 1"
+    )
 
-    Chaque ligne d'un groupe en double, après celle d'id le plus petit,
-    reçoit « valeur [n] » : n part de son rang dans le groupe et avance
-    jusqu'au premier numéro dont la valeur n'existe nulle part dans la
-    colonne — ni une valeur d'origine, ni une déjà donnée, ni une que
-    tient une autre contrainte de la table. La valeur est tronquée pour
-    que le tout tienne dans une colonne bornée. Le bloc recompte à la
-    fin et lève une exception s'il reste un doublon : la transaction
-    entière est alors annulée."""
-    blocs = []
-    for r in lignes:
-        tbl, cols, col = _ident(r["table"]), r["columns"], _ident(r["column"])
-        if r.get("length"):
-            valeur = (
-                f"left(ligne.orig, {int(r['length'])}"
-                " - length(' [' || n || ']')) || ' [' || n || ']'"
-            )
-        else:
-            valeur = "ligne.orig || ' [' || n || ']'"
-        message = _litteral(f"duplicates remain in {r['constraint']}")
-        blocs.append(
-            f"""DO $$
-DECLARE ligne record; n int; candidate text; reste int;
-BEGIN
-  FOR ligne IN
-    SELECT id, orig, rang FROM (
-      SELECT x.id, x.{col}::text AS orig, row_number() OVER (
-        PARTITION BY {_group_by(cols, "x.")} ORDER BY x.id) AS rang
-      FROM {tbl} x WHERE {_not_null(cols, "x.")}) d
-    WHERE rang > 1 ORDER BY id
-  LOOP
-    n := ligne.rang;
+
+def short_code_value(orig, n, length):
+    """Le code court numéro n tiré de orig, tel que le calcule le SQL de
+    « short_code » : orig sans ses chiffres finaux (orig entier s'il n'est
+    fait que de chiffres), raccourci pour que le numéro tienne dans length
+    caractères, puis le numéro. None quand le numéro seul dépasse length."""
+    if len(str(n)) > length:
+        return None
+    base = re.sub(r"[0-9]+$", "", orig) or orig
+    return base[: length - len(str(n))] + str(n)
+
+
+def short_code_sql(orig, n, length):
+    """L'expression SQL de short_code_value, sur les expressions orig et n
+    et la longueur entière length."""
+    base = f"coalesce(nullif(regexp_replace({orig}, '[0-9]+$', ''), ''), {orig})"
+    return f"left({base}, {int(length)} - length({n}::text)) || {n}"
+
+
+def _strategy_body(r):
+    """Le corps de boucle d'une stratégie, pour chaque `ligne` (id, grp,
+    rang, old) d'un groupe après la première : la nouvelle valeur, la
+    mise à jour, et son inscription dans ucd_change. Une ligne sans
+    `strategy`, gardée par un passage antérieur, est un « suffix »."""
+    tbl, col = _ident(r["table"]), _ident(r["column"])
+    nom, cle = _litteral(r["constraint"]), _litteral(r["column"])
+    orig = f"(ligne.old->>{cle})"
+    noter = (
+        f"    UPDATE ucd_change SET new = jsonb_build_object({cle}, {{v}})\n"
+        f"      WHERE constraint_name = {nom}"
+        f" AND table_name = {_litteral(r['table'])} AND row_id = ligne.id;"
+    )
+    if r.get("strategy") == "unlink":
+        corps = ""
+        rel = r.get("related")
+        if rel:
+            rtbl, rcol = _ident(rel["table"]), _ident(rel["column"])
+            through = _ident(rel["through"])
+            corps = f"""    INSERT INTO ucd_change
+      (constraint_name, table_name, grp, row_id, old, new)
+      SELECT {nom}, {_litteral(rel['table'])}, ligne.grp, y.id,
+        jsonb_build_object({_litteral(rel['column'])}, y.{rcol}),
+        jsonb_build_object({_litteral(rel['column'])}, NULL)
+      FROM {tbl} e JOIN {rtbl} y ON y.id = e.{through}
+      WHERE e.id = ligne.id AND y.{rcol} = e.{col};
+    UPDATE {rtbl} y SET {rcol} = NULL FROM {tbl} e
+      WHERE e.id = ligne.id AND y.id = e.{through} AND y.{rcol} = e.{col};
+"""
+        return (
+            corps
+            + f"    UPDATE {tbl} SET {col} = NULL WHERE id = ligne.id;\n"
+            + noter.format(v="NULL")
+        )
+    if r.get("strategy") == "short_code":
+        longueur = int(r["length"])
+        autres = "".join(
+            f" AND to_jsonb(y.{_ident(c)}) = ligne.old->{_litteral(c)}"
+            for c in r["columns"]
+            if c != r["column"]
+        )
+        message = _litteral(f"no free short code in {r['constraint']}")
+        return f"""    n := 1;
+    LOOP
+      IF length(n::text) > {longueur} THEN
+        RAISE EXCEPTION {message};
+      END IF;
+      candidate := {short_code_sql(orig, "n", longueur)};
+      EXIT WHEN NOT EXISTS (
+        SELECT 1 FROM {tbl} y WHERE y.{col}::text = candidate{autres});
+      n := n + 1;
+    END LOOP;
+    UPDATE {tbl} SET {col} = candidate WHERE id = ligne.id;
+{noter.format(v="candidate")}"""
+    if r.get("length"):
+        valeur = (
+            f"left({orig}, {int(r['length'])}"
+            " - length(' [' || n || ']')) || ' [' || n || ']'"
+        )
+    else:
+        valeur = f"{orig} || ' [' || n || ']'"
+    return f"""    n := ligne.rang;
     LOOP
       candidate := {valeur};
       EXIT WHEN NOT EXISTS (
@@ -705,6 +939,57 @@ BEGIN
       n := n + 1;
     END LOOP;
     UPDATE {tbl} SET {col} = candidate WHERE id = ligne.id;
+{noter.format(v="candidate")}"""
+
+
+CHANGES_SQL = (
+    "SELECT coalesce(json_agg(json_build_object("
+    "'constraint', constraint_name, 'table', table_name, 'group', grp,"
+    " 'id', row_id, 'old', old, 'new', new) ORDER BY seq), '[]')"
+    " FROM ucd_change"
+)
+
+
+def apply_sql(lignes):
+    """Un bloc par contrainte, dans une seule transaction, qui finit par
+    rendre en json chaque ligne des groupes : contrainte, table, groupe,
+    id, valeurs d'avant (old) et d'après (new, null pour une ligne gardée).
+
+    Chaque ligne d'un groupe en double, après celle d'id le plus petit,
+    est réparée selon sa stratégie. « suffix » : « valeur [n] », n part de
+    son rang dans le groupe et avance jusqu'au premier numéro dont la
+    valeur n'existe nulle part dans la colonne — ni une valeur d'origine,
+    ni une déjà donnée, ni une que tient une autre contrainte de la
+    table ; la valeur est tronquée pour tenir dans une colonne bornée.
+    « short_code » : short_code_value pour n = 1, 2…, le premier qu'aucune
+    ligne ne porte avec les mêmes autres colonnes ; une exception quand le
+    numéro ne tient plus dans la colonne. « unlink » : la colonne passe à
+    NULL, et la colonne liée de `related` aussi quand elle porte la même
+    valeur. Le bloc recompte à la fin et lève une exception s'il reste un
+    doublon ; un dernier bloc recompte toutes les contraintes, qu'un bloc
+    suivant aurait pu rompre en changeant une colonne qu'elles partagent.
+    Une exception annule la transaction entière."""
+    blocs = [
+        "CREATE TEMP TABLE ucd_change (seq serial, constraint_name text,"
+        " table_name text, grp bigint, row_id bigint, old jsonb, new jsonb)"
+        " ON COMMIT DROP;"
+    ]
+    for r in lignes:
+        tbl, cols = _ident(r["table"]), r["columns"]
+        membres = members_select(r)
+        message = _litteral(f"duplicates remain in {r['constraint']}")
+        blocs.append(
+            f"""INSERT INTO ucd_change (constraint_name, table_name, grp, row_id, old)
+  SELECT {_litteral(r['constraint'])}, {_litteral(r['table'])}, grp, id, old
+  FROM ({membres}) d ORDER BY grp, id;
+DO $$
+DECLARE ligne record; n int; candidate text; reste int;
+BEGIN
+  FOR ligne IN
+    SELECT id, grp, rang, old FROM ({membres}) d
+    WHERE rang > 1 ORDER BY id
+  LOOP
+{_strategy_body(r)}
   END LOOP;
   SELECT count(*) INTO reste FROM (SELECT 1 FROM {tbl}
     WHERE {_not_null(cols)} GROUP BY {_group_by(cols)}
@@ -714,17 +999,162 @@ BEGIN
   END IF;
 END $$;"""
         )
+    verifs = "".join(
+        f"""  IF EXISTS (SELECT 1 FROM {_ident(r['table'])}
+    WHERE {_not_null(r['columns'])} GROUP BY {_group_by(r['columns'])}
+    HAVING count(*) > 1) THEN
+    RAISE EXCEPTION {_litteral("duplicates remain in " + r['constraint'])};
+  END IF;
+"""
+        for r in lignes
+    )
+    blocs.append(f"DO $$\nBEGIN\n{verifs}END $$;")
+    blocs.append(CHANGES_SQL + ";")
     return "\n".join(blocs)
 
 
 def apply(database, lignes):
-    """{renamed: [contrainte], error} ; tout ou rien."""
+    """{renamed: [contrainte], members: [ligne de groupe], error} ; tout
+    ou rien. members vient de apply_sql et porte les valeurs : il ne va
+    qu'au fichier de save_values."""
     if not lignes:
-        return {"renamed": [], "error": ""}
-    _sortie, erreur = _psql(database, apply_sql(lignes), read_only=False)
+        return {"renamed": [], "members": [], "error": ""}
+    sortie, erreur = _psql(database, apply_sql(lignes), read_only=False)
     if erreur:
-        return {"renamed": [], "error": erreur}
-    return {"renamed": [r["constraint"] for r in lignes], "error": ""}
+        return {"renamed": [], "members": [], "error": erreur}
+    try:
+        membres = _json(sortie)
+    except ValueError:
+        membres = []
+    return {
+        "renamed": [r["constraint"] for r in lignes],
+        "members": membres,
+        "error": "",
+    }
+
+
+def members_sql(lignes):
+    """La lecture des lignes des groupes en double de chaque contrainte,
+    sans rien changer : le même json que apply_sql, new toujours null."""
+    morceaux = [
+        f"SELECT {i} AS o, {_litteral(r['constraint'])} AS c,"
+        f" {_litteral(r['table'])} AS t, grp, id, old FROM ("
+        f"{members_select(r)}) m{i}"
+        for i, r in enumerate(lignes)
+    ]
+    return (
+        "SELECT coalesce(json_agg(json_build_object('constraint', c,"
+        " 'table', t, 'group', grp, 'id', id, 'old', old, 'new', NULL)"
+        " ORDER BY o, grp, id), '[]') FROM ("
+        + " UNION ALL ".join(morceaux)
+        + ") u"
+    )
+
+
+def members(database, lignes):
+    """{members, error} : les lignes des groupes en double des contraintes
+    que l'outil ne répare pas ou dont la réparation n'est pas faite, lues
+    sans rien changer. Elles portent les valeurs : elles ne vont qu'au
+    fichier de save_values. Une table sans `id` entier (has_id faux) n'a
+    pas de groupes à lire : elle est passée."""
+    lignes = [r for r in lignes if r.get("has_id", True)]
+    if not lignes:
+        return {"members": [], "error": ""}
+    sortie, erreur = _psql(database, members_sql(lignes))
+    if erreur:
+        return {"members": [], "error": erreur}
+    try:
+        return {"members": _json(sortie), "error": ""}
+    except ValueError as exc:
+        return {"members": [], "error": str(exc)}
+
+
+def values_path(database, version, racine="."):
+    """Le fichier des valeurs d'un palier, sous private/ : le seul endroit
+    où l'outil écrit les valeurs des groupes."""
+    return os.path.join(
+        racine,
+        "private",
+        "odoo",
+        "migration",
+        database,
+        "unique_duplicates",
+        f"odoo{major(version)}.0.json",
+    )
+
+
+def group_members(membres):
+    """{contrainte: [{kept, rows}]} : les lignes de members regroupées par
+    contrainte et par groupe ; kept est l'id qui garde sa valeur, rows
+    les lignes {table, id, old, new} dans l'ordre reçu."""
+    groupes = {}
+    for m in membres or []:
+        if not isinstance(m, dict):
+            continue
+        par_groupe = groupes.setdefault(m.get("constraint"), {})
+        groupe = par_groupe.setdefault(
+            m.get("group"), {"kept": m.get("group"), "rows": []}
+        )
+        groupe["rows"].append(
+            {
+                "table": m.get("table"),
+                "id": m.get("id"),
+                "old": m.get("old"),
+                "new": m.get("new"),
+            }
+        )
+    return {c: list(g.values()) for c, g in groupes.items()}
+
+
+def save_values(chemin, version, fiches, membres):
+    """Écrit dans chemin, pour chaque contrainte de fiches, sa table, ses
+    colonnes, sa stratégie, son action et ses groupes avec leurs valeurs.
+    Une contrainte qu'un passage précédent du même palier a inscrite et
+    que celui-ci ne relève plus garde son entrée. Rend chemin."""
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            avant = json.load(f).get("constraints") or []
+    except (OSError, ValueError, AttributeError):
+        avant = []
+    groupes = group_members(membres)
+    nouvelles = [
+        {
+            "constraint": r.get("constraint"),
+            "table": r.get("table"),
+            "columns": r.get("columns") or [],
+            "strategy": r.get("strategy") or "",
+            "action": r.get("action") or "manual",
+            "groups": groupes.get(r.get("constraint"), []),
+        }
+        for r in fiches
+    ]
+    noms = {c["constraint"] for c in nouvelles}
+    gardees = [
+        c for c in avant if isinstance(c, dict) and c.get("constraint") not in noms
+    ]
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    with open(chemin, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "version": f"{major(version)}.0",
+                "constraints": gardees + nouvelles,
+            },
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
+    return chemin
+
+
+def console_line(r):
+    """La ligne de console d'une contrainte à réparer : son nom, ses
+    colonnes, groupes / lignes, la colonne changée et la stratégie ;
+    jamais une valeur."""
+    return (
+        f"{r['constraint']} ({', '.join(r['columns'])}):"
+        f" {r['groups']} / {r['rows']} → {r['column']}:"
+        f" {t(STRATEGY_LABEL[r.get('strategy') or 'suffix'])}"
+    )
 
 
 def main(argv=None):
@@ -738,10 +1168,7 @@ def main(argv=None):
         print(f"❌ {rapport['error']}")
         return 2
     for r in rapport["rows"]:
-        print(
-            f"🔁 {r['constraint']} ({', '.join(r['columns'])}):"
-            f" {r['groups']} / {r['rows']} → {r['column']} [n]"
-        )
+        print(f"🔁 {console_line(r)}")
     for r in rapport["manual"]:
         print(
             f"⚠️ {r['constraint']} ({', '.join(r['columns'])}):"

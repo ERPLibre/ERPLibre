@@ -36729,9 +36729,9 @@ TRANSLATIONS = {
         "fr": "colonne(s) laissée(s) par un champ devenu dépendant de la société ne se convertissent pas en jsonb. Les écarter avant OpenUpgrade ? (O/n)",
         "en": "column(s) left by a field that became company-dependent cannot be converted to jsonb. Set them aside before OpenUpgrade? (Y/n)",
     },
-    "constraint(s) of the version would meet duplicate values and can stop the update. Rename the duplicates with a [2], [3] suffix? (Y/n)": {
-        "fr": "contrainte(s) de la version rencontreraient des valeurs en double et peuvent arrêter la mise à jour. Renommer les doublons avec un suffixe [2], [3] ? (O/n)",
-        "en": "constraint(s) of the version would meet duplicate values and can stop the update. Rename the duplicates with a [2], [3] suffix? (Y/n)",
+    "constraint(s) of the version would meet duplicate values and can stop the update. Repair the later rows of each group as shown above? (Y/n)": {
+        "fr": "contrainte(s) de la version rencontreraient des valeurs en double et peuvent arrêter la mise à jour. Réparer les lignes suivantes de chaque groupe comme indiqué ci-dessus ? (O/n)",
+        "en": "constraint(s) of the version would meet duplicate values and can stop the update. Repair the later rows of each group as shown above? (Y/n)",
     },
     "Cannot check the unique constraints of": {
         "fr": "Impossible de relever les contraintes d'unicité de",
@@ -36741,25 +36741,53 @@ TRANSLATIONS = {
         "fr": "Aucun doublon sous une contrainte d'unicité",
         "en": "No duplicate under a unique constraint",
     },
-    "Renaming the duplicates failed, nothing changed": {
-        "fr": "Le renommage des doublons a échoué, rien n'a changé",
-        "en": "Renaming the duplicates failed, nothing changed",
+    "Repairing the duplicates failed, nothing changed": {
+        "fr": "La réparation des doublons a échoué, rien n'a changé",
+        "en": "Repairing the duplicates failed, nothing changed",
     },
-    "has duplicates the tool does not rename (no single text column, or one too short for a suffix): the constraint will be missing after the update": {
-        "fr": "a des doublons que l'outil ne renomme pas (pas une seule colonne textuelle, ou une trop courte pour un suffixe) : la contrainte manquera après la mise à jour",
-        "en": "has duplicates the tool does not rename (no single text column, or one too short for a suffix): the constraint will be missing after the update",
+    "has duplicates that no repair rule of the tool covers: the constraint will be missing after the update": {
+        "fr": "a des doublons qu'aucune règle de réparation de l'outil ne couvre : la contrainte manquera après la mise à jour",
+        "en": "has duplicates that no repair rule of the tool covers: the constraint will be missing after the update",
     },
-    "Duplicates renamed under a unique constraint": {
-        "fr": "Doublons renommés sous une contrainte d'unicité",
-        "en": "Duplicates renamed under a unique constraint",
+    "Duplicates repaired under a unique constraint": {
+        "fr": "Doublons réparés sous une contrainte d'unicité",
+        "en": "Duplicates repaired under a unique constraint",
     },
-    "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the first row of each group keeps its value and the next ones get a [2], [3] suffix, as Odoo names its own copies. The count is groups / rows.": {
-        "fr": "Une contrainte d'unicité qu'ajoute la version rencontre les lignes qui partagent une valeur : copies d'un enregistrement, saisies répétées. Odoo continue alors sans la contrainte, ou s'arrête quand la colonne change aussi de type. Avant OpenUpgrade, la première ligne de chaque groupe garde sa valeur et les suivantes reçoivent un suffixe [2], [3], comme Odoo nomme ses propres copies. Le compte est groupes / lignes.",
-        "en": "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the first row of each group keeps its value and the next ones get a [2], [3] suffix, as Odoo names its own copies. The count is groups / rows.",
+    "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the row with the smallest id of each group keeps its value. On the next ones, a single text column gets a [2], [3] suffix as Odoo names its own copies, a short code the tool knows gets the next free code, and a link Odoo allows on one record only is removed. The count is groups / rows; each group lists its ids and values, before and after.": {
+        "fr": "Une contrainte d'unicité qu'ajoute la version rencontre les lignes qui partagent une valeur : copies d'un enregistrement, saisies répétées. Odoo continue alors sans la contrainte, ou s'arrête quand la colonne change aussi de type. Avant OpenUpgrade, la ligne d'id le plus petit de chaque groupe garde sa valeur. Sur les suivantes, une seule colonne textuelle reçoit un suffixe [2], [3] comme Odoo nomme ses propres copies, un code court que l'outil connaît reçoit le prochain code libre, et un lien qu'Odoo ne permet que sur un enregistrement est retiré. Le compte est groupes / lignes ; chaque groupe donne ses ids et ses valeurs, avant et après.",
+        "en": "A unique constraint the version adds meets the rows that share a value: copies of a record, repeated entries. Odoo then goes on without the constraint, or stops when the column also changes type. Before OpenUpgrade, the row with the smallest id of each group keeps its value. On the next ones, a single text column gets a [2], [3] suffix as Odoo names its own copies, a short code the tool knows gets the next free code, and a link Odoo allows on one record only is removed. The count is groups / rows; each group lists its ids and values, before and after.",
     },
-    "Kept: no single text column, or one too short; the constraint stays missing": {
-        "fr": "Gardée : pas une seule colonne textuelle, ou une trop courte ; la contrainte reste absente",
-        "en": "Kept: no single text column, or one too short; the constraint stays missing",
+    "Kept: no repair rule for this shape; the constraint stays missing": {
+        "fr": "Gardée : aucune règle de réparation pour cette forme ; la contrainte reste absente",
+        "en": "Kept: no repair rule for this shape; the constraint stays missing",
+    },
+    "Repaired": {
+        "fr": "Réparée",
+        "en": "Repaired",
+    },
+    "[2], [3] suffix on the later rows": {
+        "fr": "suffixe [2], [3] sur les lignes suivantes",
+        "en": "[2], [3] suffix on the later rows",
+    },
+    "next free short code on the later rows": {
+        "fr": "prochain code court libre sur les lignes suivantes",
+        "en": "next free short code on the later rows",
+    },
+    "link removed from the later rows": {
+        "fr": "lien retiré des lignes suivantes",
+        "en": "link removed from the later rows",
+    },
+    "Duplicate groups and their values": {
+        "fr": "Groupes en double et leurs valeurs",
+        "en": "Duplicate groups and their values",
+    },
+    "Cannot read the duplicate groups": {
+        "fr": "Impossible de lire les groupes en double",
+        "en": "Cannot read the duplicate groups",
+    },
+    "Cannot write the duplicate groups": {
+        "fr": "Impossible d'écrire les groupes en double",
+        "en": "Cannot write the duplicate groups",
     },
     "Checked: no duplicate": {
         "fr": "Relevé : aucun doublon",

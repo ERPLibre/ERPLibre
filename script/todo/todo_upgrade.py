@@ -1222,7 +1222,7 @@ MSG_COMPANY_DEPENDENT_ASK = (
 # La question de dedupe_unique_constraints, entière pour la traduction.
 MSG_UNIQUE_DUPLICATES_ASK = (
     "constraint(s) of the version would meet duplicate values and can stop"
-    " the update. Rename the duplicates with a [2], [3] suffix? (Y/n)"
+    " the update. Repair the later rows of each group as shown above? (Y/n)"
 )
 # Le journal du verrou des envois (arm_outbound_guard), dans le checkout.
 OUTBOUND_JOURNAL = os.path.join(
@@ -6312,19 +6312,54 @@ class TodoUpgrade:
 
     def dedupe_unique_constraints(self, database_name, version):
         """Les doublons que rencontre une contrainte UNIQUE de la version,
-        renommés avant le palier (unique_constraint_duplicates.py).
+        réparés avant le palier selon la stratégie de chacune
+        (unique_constraint_duplicates.py).
 
         La question vaut oui par défaut : refuser laisse la contrainte
         absente, ou le palier tomber quand la colonne change de type.
         Chaque contrainte est gardée dans `unique_duplicates[base]` pour
-        le rapport, avec son action : renamed, declined, failed ; une
-        contrainte qui ne se répare pas va dans `manual`. Un relevé vide
-        ne remplace pas un passage qui a déjà renommé. Rend la liste,
-        None quand rien n'est à faire, False quand le relevé a échoué.
+        le rapport, avec son action : renamed (réparée), declined,
+        failed ; une contrainte qu'aucune stratégie ne couvre va dans
+        `manual`. La progression ne porte que des comptes ; les ids et
+        les valeurs de chaque groupe, réparé ou non, vont au fichier de
+        `ucd.values_path`, sous private/, nommé par `values_file`. Un
+        relevé vide ne remplace pas un passage qui a déjà réparé. Rend la
+        liste, None quand rien n'est à faire, False quand le relevé a
+        échoué.
         """
         from script.odoo.migration import unique_constraint_duplicates as ucd
 
-        def noter(lignes, erreur="", manuelles=()):
+        def garder_valeurs(lignes, manuelles, membres=()):
+            """Écrit les groupes de toutes les contraintes relevées : ceux
+            que la réparation a rendus (membres), et ceux, lus sans rien
+            changer, des contraintes qu'elle n'a pas touchées. La console
+            ne montre que le chemin. Rend le chemin absolu, vide quand
+            l'écriture a échoué."""
+            autres = [r for r in lignes if r.get("action") != "renamed"]
+            lues = ucd.members(database_name, autres + list(manuelles))
+            if lues.get("error"):
+                print(
+                    f"⚠️ {t('Cannot read the duplicate groups')} :"
+                    f" {lues['error'][-300:]}"
+                )
+            fiches = list(lignes) + [
+                dict(r, action="manual") for r in manuelles
+            ]
+            try:
+                chemin = ucd.save_values(
+                    ucd.values_path(database_name, version),
+                    version,
+                    fiches,
+                    list(membres) + list(lues.get("members") or []),
+                )
+            except OSError as exc:
+                print(f"⚠️ {t('Cannot write the duplicate groups')} : {exc}")
+                return ""
+            chemin = os.path.abspath(chemin)
+            print(f"📄 {t('Duplicate groups and their values')} : {chemin}")
+            return chemin
+
+        def noter(lignes, erreur="", manuelles=(), fichier=""):
             dct = dict(self.dct_progression.get("unique_duplicates") or {})
             avant = dct.get(database_name) or {}
             if not lignes and not erreur and isinstance(avant, dict):
@@ -6333,11 +6368,14 @@ class TodoUpgrade:
                     for r in avant.get("rows") or []
                     if isinstance(r, dict) and r.get("action") == "renamed"
                 ]
+                if lignes and not fichier:
+                    fichier = avant.get("values_file") or ""
             dct[database_name] = {
                 "version": f"{ucd.major(version)}.0",
                 "rows": lignes,
                 "manual": list(manuelles),
                 "error": erreur,
+                "values_file": fichier,
             }
             self.dct_progression["unique_duplicates"] = dct
             faites = sum(1 for r in lignes if r.get("action") == "renamed")
@@ -6372,13 +6410,16 @@ class TodoUpgrade:
                     f"✅ {t('No duplicate under a unique constraint')}"
                     f" (Odoo {ucd.major(version)}.0) — '{database_name}'"
                 )
-            noter([], manuelles=manuelles)
+                noter([])
+                return None
+            noter(
+                [],
+                manuelles=manuelles,
+                fichier=garder_valeurs([], manuelles),
+            )
             return None
         for r in lignes:
-            print(
-                f"🔁 {r['constraint']} ({', '.join(r['columns'])}):"
-                f" {r['groups']} / {r['rows']} → {r['column']} [n]"
-            )
+            print(f"🔁 {ucd.console_line(r)}")
         reponse = (
             self.ask(
                 f"💬 {len(lignes)} {t(MSG_UNIQUE_DUPLICATES_ASK)} : ",
@@ -6390,19 +6431,29 @@ class TodoUpgrade:
         if reponse in ("n", "no", "non"):
             for r in lignes:
                 r["action"] = "declined"
-            noter(lignes, manuelles=manuelles)
+            noter(
+                lignes,
+                manuelles=manuelles,
+                fichier=garder_valeurs(lignes, manuelles),
+            )
             return lignes
         fait = ucd.apply(database_name, lignes)
         if fait.get("error"):
             print(
-                f"❌ {t('Renaming the duplicates failed, nothing changed')} :"
+                f"❌ {t('Repairing the duplicates failed, nothing changed')} :"
                 f" {fait['error'][-500:]}"
             )
         for r in lignes:
             r["action"] = "failed" if fait.get("error") else "renamed"
             if fait.get("error"):
                 r["error"] = fait["error"][-300:]
-        noter(lignes, manuelles=manuelles)
+        noter(
+            lignes,
+            manuelles=manuelles,
+            fichier=garder_valeurs(
+                lignes, manuelles, fait.get("members") or ()
+            ),
+        )
         return lignes
 
     def deactivate_orphan_views(self, database_name, version, modules=None):

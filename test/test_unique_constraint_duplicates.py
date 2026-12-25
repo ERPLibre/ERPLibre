@@ -3,17 +3,21 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 """Les doublons qu'une contrainte UNIQUE de la version cible rencontre,
-renommés avant le palier.
+réparés avant le palier.
 
 Les contraintes se lisent dans le code de la cible ; seule une contrainte
 d'un module installé, que la base ne tient pas encore, est comptée. Les
-lignes après la première de chaque groupe reçoivent « [2] », « [3] »…
-Le pilote pose sa question oui par défaut, juste avant OpenUpgrade, et
-garde ce qu'il a fait pour le rapport. Quand PostgreSQL répond, le
-renommage s'exerce sur une petite base inventée. Les modèles x.tag,
-x.link et leurs valeurs sont inventés.
+lignes après la première de chaque groupe reçoivent « [2] », « [3] »…,
+le prochain code court libre, ou perdent un lien qu'Odoo ne permet que
+sur un enregistrement. Le pilote pose sa question oui par défaut, juste
+avant OpenUpgrade, garde des comptes pour le rapport et les valeurs dans
+un fichier à part. Quand PostgreSQL répond, la réparation s'exerce sur
+une petite base inventée, où account_journal et hr_employee ne reprennent
+que la forme des tables d'Odoo. Les modèles x.tag, x.link et toutes les
+valeurs sont inventés.
 """
 
+import json
 import os
 import subprocess
 import tempfile
@@ -225,7 +229,9 @@ class TestSql(unittest.TestCase):
         sql = ucd.apply_sql([ligne(length=64)])
         self.assertIn('PARTITION BY x."name" ORDER BY x.id', sql)
         self.assertIn("WHERE rang > 1", sql)
-        self.assertIn("left(ligne.orig, 64 - length(' [' || n || ']'))", sql)
+        self.assertIn(
+            "left((ligne.old->>'name'), 64 - length(' [' || n || ']'))", sql
+        )
         self.assertIn('NOT EXISTS (\n        SELECT 1 FROM "x_tag"', sql)
         self.assertIn("RAISE EXCEPTION 'duplicates remain in x_tag_unique_name'", sql)
         self.assertNotIn("DELETE", sql.upper())
@@ -234,6 +240,160 @@ class TestSql(unittest.TestCase):
         sql = ucd.count_sql([(0, "x_tag", ["code", "company_id"])])
         self.assertIn('"code" IS NOT NULL AND "company_id" IS NOT NULL', sql)
         self.assertIn("HAVING count(*) > 1", sql)
+
+    def test_every_change_is_recorded_and_returned(self):
+        sql = ucd.apply_sql([ligne(length=64)])
+        self.assertTrue(sql.startswith("CREATE TEMP TABLE ucd_change"))
+        self.assertIn("ON COMMIT DROP", sql)
+        self.assertIn("INSERT INTO ucd_change", sql)
+        self.assertIn("UPDATE ucd_change SET new", sql)
+        self.assertTrue(sql.rstrip().endswith("FROM ucd_change;"))
+        # Un dernier bloc recompte chaque contrainte après toutes les
+        # réparations.
+        fin = ucd.apply_sql([ligne(length=64), ligne_code()]).rsplit("DO $$", 1)[1]
+        self.assertIn("duplicates remain in x_tag_unique_name", fin)
+        self.assertIn("duplicates remain in x_journal_code_uniq", fin)
+
+    def test_short_code_stays_within_its_company(self):
+        sql = ucd.apply_sql([ligne_code()])
+        self.assertIn(
+            "left(coalesce(nullif(regexp_replace((ligne.old->>'code'),"
+            " '[0-9]+$', ''), ''), (ligne.old->>'code')), 5 - length(n::text)) || n",
+            sql,
+        )
+        self.assertIn(
+            "to_jsonb(y.\"company_id\") = ligne.old->'company_id'", sql
+        )
+        self.assertNotIn("to_jsonb(y.\"code\")", sql)
+        self.assertIn("IF length(n::text) > 5 THEN", sql)
+        self.assertIn(
+            "RAISE EXCEPTION 'no free short code in x_journal_code_uniq'", sql
+        )
+        self.assertNotIn("DELETE", sql.upper())
+
+    def test_unlink_clears_the_link_and_its_related_column(self):
+        sql = ucd.apply_sql([ligne_lien()])
+        self.assertIn('UPDATE "x_employee" SET "user_id" = NULL WHERE id = ligne.id', sql)
+        self.assertIn(
+            'UPDATE "x_resource" y SET "user_id" = NULL FROM "x_employee" e', sql
+        )
+        self.assertIn('y."user_id" = e."user_id"', sql)
+        self.assertNotIn("DELETE", sql.upper())
+        seul = ucd.apply_sql([ligne_lien(related=None)])
+        self.assertIn('UPDATE "x_employee" SET "user_id" = NULL', seul)
+        self.assertNotIn("x_resource", seul)
+
+    def test_members_only_reads(self):
+        sql = ucd.members_sql([ligne(), ligne_code()])
+        self.assertNotIn("UPDATE", sql.upper())
+        self.assertIn("'new', NULL", sql)
+        self.assertIn("UNION ALL", sql)
+
+
+def ligne_code(**extra):
+    """Une contrainte (code, company_id) à code court, inventée."""
+    return ligne(
+        table="x_journal",
+        constraint="x_journal_code_uniq",
+        columns=["company_id", "code"],
+        types=["integer", "character varying"],
+        strategy="short_code",
+        column="code",
+        length=5,
+        **extra,
+    )
+
+
+def ligne_lien(**extra):
+    """Une contrainte (user_id, company_id) qu'« unlink » répare, inventée."""
+    r = ligne(
+        table="x_employee",
+        constraint="x_employee_user_uniq",
+        columns=["user_id", "company_id"],
+        types=["integer", "integer"],
+        strategy="unlink",
+        column="user_id",
+        length=None,
+        model="x.employee",
+        related={
+            "through": "resource_id",
+            "table": "x_resource",
+            "column": "user_id",
+            "model": "x.resource",
+        },
+    )
+    r.update(extra)
+    return r
+
+
+def colonne(type_="integer", length=None, nullable=True):
+    return {"type": type_, "length": length, "nullable": nullable}
+
+
+class TestStrategies(unittest.TestCase):
+    """Le choix d'une stratégie et le calcul d'un code court, sans base."""
+
+    def test_short_code_value(self):
+        self.assertEqual(ucd.short_code_value("BNK1", 2, 5), "BNK2")
+        self.assertEqual(ucd.short_code_value("ABCDE", 1, 5), "ABCD1")
+        self.assertEqual(ucd.short_code_value("ABCDE", 12, 5), "ABC12")
+        self.assertEqual(ucd.short_code_value("12", 3, 5), "123")
+        self.assertEqual(ucd.short_code_value("", 1, 5), "1")
+        self.assertEqual(ucd.short_code_value("QZ", 1234, 5), "Q1234")
+        self.assertIsNone(ucd.short_code_value("QZ", 10, 1))
+
+    def test_a_long_single_text_column_takes_the_suffix(self):
+        choix = ucd.choose(
+            "x_tag", ["name"], {"name": colonne("character varying", 64)}, True
+        )
+        self.assertEqual(choix["strategy"], "suffix")
+        self.assertEqual(choix["column"], "name")
+
+    def test_a_short_code_needs_a_rule(self):
+        trouvees = {
+            "code": colonne("character varying", 5),
+            "company_id": colonne(),
+        }
+        choix = ucd.choose("account_journal", ["company_id", "code"], trouvees, True)
+        self.assertEqual(
+            (choix["strategy"], choix["column"], choix["length"]),
+            ("short_code", "code", 5),
+        )
+        self.assertIsNone(ucd.choose("x_country", ["code", "company_id"], trouvees, True))
+        self.assertIsNone(ucd.choose("account_journal", ["code", "company_id"], trouvees, False))
+
+    def test_unlink_needs_a_nullable_column_and_a_rule(self):
+        trouvees = {"user_id": colonne(), "company_id": colonne()}
+        choix = ucd.choose("hr_employee", ["user_id", "company_id"], trouvees, True)
+        self.assertEqual(choix["strategy"], "unlink")
+        self.assertEqual(choix["model"], "hr.employee")
+        self.assertEqual(choix["related"]["table"], "resource_resource")
+        requis = dict(trouvees, user_id=colonne(nullable=False))
+        self.assertIsNone(ucd.choose("hr_employee", ["user_id", "company_id"], requis, True))
+        self.assertIsNone(ucd.choose("x_link", ["user_id", "company_id"], trouvees, True))
+
+    def test_values_are_grouped_and_merged_by_constraint(self):
+        membres = [
+            {"constraint": "c1", "table": "t", "group": 1, "id": 1, "old": {"a": "v"}, "new": None},
+            {"constraint": "c1", "table": "t", "group": 1, "id": 4, "old": {"a": "v"}, "new": {"a": "w"}},
+            {"constraint": "c1", "table": "u", "group": 1, "id": 9, "old": {"b": 2}, "new": {"b": None}},
+        ]
+        groupes = ucd.group_members(membres)
+        self.assertEqual(list(groupes), ["c1"])
+        self.assertEqual(groupes["c1"][0]["kept"], 1)
+        self.assertEqual([r["id"] for r in groupes["c1"][0]["rows"]], [1, 4, 9])
+        with tempfile.TemporaryDirectory() as racine:
+            chemin = ucd.values_path("x_base", "16.0", racine)
+            self.assertTrue(chemin.startswith(os.path.join(racine, "private")))
+            ucd.save_values(
+                chemin, "16.0", [dict(ligne(constraint="c0"), action="renamed")], []
+            )
+            ucd.save_values(
+                chemin, "16.0", [dict(ligne(constraint="c1"), action="renamed")], membres
+            )
+            data = json.loads(Path(chemin).read_text(encoding="utf-8"))
+        self.assertEqual([c["constraint"] for c in data["constraints"]], ["c0", "c1"])
+        self.assertEqual(data["constraints"][1]["groups"][0]["rows"][1]["new"], {"a": "w"})
 
 
 class FauxPilote:
@@ -251,15 +411,73 @@ class FauxPilote:
         pass
 
 
+MEMBRES = [
+    {"constraint": "x_tag_unique_name", "table": "x_tag", "group": 3, "id": 3,
+     "old": {"name": "valeur inventee"}, "new": None},
+    {"constraint": "x_tag_unique_name", "table": "x_tag", "group": 3, "id": 8,
+     "old": {"name": "valeur inventee"}, "new": {"name": "valeur inventee [2]"}},
+]
+
+
 class TestPilot(unittest.TestCase):
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.fichier = os.path.join(dossier.name, "private", "valeurs.json")
+        self.lu = {"members": [], "error": ""}
+        self.affiche = []
+
     def lancer(self, obj, scan, fait=None):
         with (
             mock.patch.object(ucd, "scan", return_value=scan),
             mock.patch.object(ucd, "apply", return_value=fait) as apply,
-            mock.patch("builtins.print"),
+            mock.patch.object(ucd, "members", return_value=self.lu) as members,
+            mock.patch.object(ucd, "values_path", return_value=self.fichier),
+            mock.patch(
+                "builtins.print",
+                side_effect=lambda *a, **k: self.affiche.append(" ".join(map(str, a))),
+            ),
         ):
             rendu = TodoUpgrade.dedupe_unique_constraints(obj, "x_base_16", 16)
+        self.members = members
         return rendu, apply
+
+    def test_values_go_to_the_file_never_to_the_console(self):
+        obj = FauxPilote()
+        self.lancer(
+            obj,
+            {"rows": [ligne()], "manual": [], "error": ""},
+            {"renamed": ["x_tag_unique_name"], "members": MEMBRES, "error": ""},
+        )
+        self.assertNotIn("inventee", "\n".join(self.affiche))
+        self.assertNotIn("inventee", json.dumps(obj.dct_progression))
+        self.assertEqual(self.rec(obj)["values_file"], os.path.abspath(self.fichier))
+        data = json.loads(Path(self.fichier).read_text(encoding="utf-8"))
+        self.assertEqual(data["constraints"][0]["action"], "renamed")
+        self.assertEqual(
+            data["constraints"][0]["groups"][0]["rows"][1]["new"],
+            {"name": "valeur inventee [2]"},
+        )
+        # La contrainte réparée a rendu ses valeurs : rien à relire.
+        self.assertEqual(self.members.call_args[0][1], [])
+        lignes = rm.unique_duplicate_rows(obj.dct_progression)
+        html = rm.unique_duplicate_row_html(lignes[0])
+        self.assertIn("x_tag #8", html)
+        self.assertIn("valeur inventee [2]", html)
+        self.assertIn("<details>", html)
+
+    def test_a_declined_or_manual_constraint_is_read_without_change(self):
+        obj = FauxPilote(reponse="n")
+        manuelle = ligne(columns=["a_id", "b_id"], column="", constraint="x_link_pair")
+        self.lu = {"members": MEMBRES[:1], "error": ""}
+        self.lancer(obj, {"rows": [ligne()], "manual": [manuelle], "error": ""})
+        lues = self.members.call_args[0][1]
+        self.assertEqual([r["constraint"] for r in lues], ["x_tag_unique_name", "x_link_pair"])
+        data = json.loads(Path(self.fichier).read_text(encoding="utf-8"))
+        self.assertEqual(
+            [(c["constraint"], c["action"]) for c in data["constraints"]],
+            [("x_tag_unique_name", "declined"), ("x_link_pair", "manual")],
+        )
 
     def rec(self, obj):
         return obj.dct_progression["unique_duplicates"]["x_base_16"]
@@ -341,12 +559,15 @@ class TestWiring(unittest.TestCase):
             tu.MSG_UNIQUE_DUPLICATES_ASK,
             ucd.MSG_MANUAL,
             rm.UNIQUE_DUPLICATES_INTRO,
-            "Duplicates renamed under a unique constraint",
+            "Duplicates repaired under a unique constraint",
             "Cannot check the unique constraints of",
             "No duplicate under a unique constraint",
-            "Renaming the duplicates failed, nothing changed",
+            "Repairing the duplicates failed, nothing changed",
+            "Cannot read the duplicate groups",
+            "Duplicate groups and their values",
             "Constraint",
-        ] + list(rm.UNIQUE_DUPLICATES_ACTION.values())
+            "kept",
+        ] + list(rm.UNIQUE_DUPLICATES_ACTION.values()) + list(ucd.STRATEGY_LABEL.values())
         for cle in cles:
             self.assertIn(cle, TRANSLATIONS)
 
@@ -367,7 +588,44 @@ class TestReport(unittest.TestCase):
         self.assertEqual([r["action"] for r in lignes], ["renamed", "nothing_found"])
         self.assertEqual(lignes[0]["constraint"], "x_tag_unique_name (name)")
         self.assertEqual(lignes[0]["detail"], "2 / 5")
-        self.assertNotIn("s-modified", rm.unique_duplicate_row_html(lignes[0]))
+        self.assertEqual(lignes[0]["strategy"], "suffix")
+        self.assertEqual(lignes[0]["groups"], [])
+        html = rm.unique_duplicate_row_html(lignes[0])
+        self.assertNotIn("s-modified", html)
+        self.assertNotIn("<details>", html)
+
+    def test_groups_come_from_the_values_file(self):
+        with tempfile.TemporaryDirectory() as racine:
+            chemin = os.path.join(racine, "valeurs.json")
+            lien = dict(ligne_lien(), action="renamed")
+            ucd.save_values(
+                chemin,
+                "15.0",
+                [lien],
+                [
+                    {"constraint": "x_employee_user_uniq", "table": "x_employee",
+                     "group": 2, "id": 2, "old": {"user_id": 7, "company_id": 1}, "new": None},
+                    {"constraint": "x_employee_user_uniq", "table": "x_employee",
+                     "group": 2, "id": 5, "old": {"user_id": 7, "company_id": 1},
+                     "new": {"user_id": None}},
+                ],
+            )
+            progression = {
+                "unique_duplicates": {
+                    "x_base_15": {
+                        "version": "15.0",
+                        "rows": [lien],
+                        "error": "",
+                        "values_file": chemin,
+                    }
+                }
+            }
+            lignes = rm.unique_duplicate_rows(progression)
+        self.assertEqual(lignes[0]["strategy"], "unlink")
+        self.assertEqual(len(lignes[0]["groups"]), 1)
+        html = rm.unique_duplicate_row_html(lignes[0])
+        self.assertIn("x_employee #5 : user_id=7, company_id=1 → user_id=null", html)
+        self.assertIn("x_employee #2 : user_id=7, company_id=1 (", html)
 
 
 def _psql_disponible():
@@ -404,6 +662,24 @@ INSERT INTO x_country VALUES (1, 'Pays', 'AA'), (2, 'Pays', 'AB'),
 CREATE TABLE x_chain (id int PRIMARY KEY, name varchar);
 INSERT INTO x_chain SELECT g, 'X [' || g || ']' FROM generate_series(2, 11) g;
 INSERT INTO x_chain VALUES (20, 'X'), (21, 'X');
+CREATE TABLE ir_model_fields (id serial PRIMARY KEY, model varchar,
+    name varchar, ttype varchar);
+INSERT INTO ir_model_fields (model, name, ttype) VALUES
+    ('hr.employee', 'user_id', 'many2one'),
+    ('hr.employee', 'resource_id', 'many2one'),
+    ('resource.resource', 'user_id', 'many2one');
+CREATE TABLE account_journal (id int PRIMARY KEY, code varchar(5) NOT NULL,
+    company_id int);
+INSERT INTO account_journal VALUES
+    (1, 'QRT1', 1), (2, 'QRT1', 1), (3, 'QRT1', 2), (4, 'QRT2', 1),
+    (5, 'QRT1', 1), (6, 'ZYXWV', 1), (7, 'ZYXWV', 1);
+CREATE TABLE resource_resource (id int PRIMARY KEY, user_id int);
+INSERT INTO resource_resource VALUES (11, 7), (12, 7), (13, 7), (14, 8),
+    (15, 9);
+CREATE TABLE hr_employee (id int PRIMARY KEY, resource_id int NOT NULL,
+    user_id int, company_id int);
+INSERT INTO hr_employee VALUES (1, 11, 7, 1), (2, 12, 7, 1), (3, 13, 7, 2),
+    (4, 14, 8, 1), (5, 15, 7, 1);
 """
 
 CONTRAINTES = [
@@ -421,6 +697,18 @@ CONTRAINTES = [
     {"module": "y_mod", "table": "x_tag", "constraint": "other", "columns": ["code"]},
     {"module": "x_mod", "table": "x_done", "constraint": "done", "columns": ["name"]},
     {"module": "x_mod", "table": "x_absent", "constraint": "gone", "columns": ["name"]},
+    {
+        "module": "x_mod",
+        "table": "account_journal",
+        "constraint": "code_company_uniq",
+        "columns": ["company_id", "code"],
+    },
+    {
+        "module": "x_mod",
+        "table": "hr_employee",
+        "constraint": "user_uniq",
+        "columns": ["user_id", "company_id"],
+    },
 ]
 
 
@@ -462,6 +750,8 @@ class TestOnARealDatabase(unittest.TestCase):
         self.assertEqual(
             sorted((r["constraint"], r["groups"], r["rows"]) for r in rapport["rows"]),
             [
+                ("account_journal_code_company_uniq", 2, 5),
+                ("hr_employee_user_uniq", 1, 3),
                 ("x_chain_name_uniq", 1, 2),
                 ("x_country_name_uniq", 1, 2),
                 ("x_tag_code_company_uniq", 1, 2),
@@ -469,8 +759,167 @@ class TestOnARealDatabase(unittest.TestCase):
             ],
         )
         self.assertEqual(
+            {r["constraint"]: r["strategy"] for r in rapport["rows"]}[
+                "account_journal_code_company_uniq"
+            ],
+            "short_code",
+        )
+        self.assertEqual(
             sorted(r["constraint"] for r in rapport["manual"]),
             ["x_country_code_uniq", "x_link_pair_uniq"],
+        )
+
+    def ligne_de(self, nom):
+        return [r for r in self.scan()["rows"] if r["constraint"] == nom]
+
+    def test_short_codes_take_the_next_free_code_of_the_company(self):
+        lignes = self.ligne_de("account_journal_code_company_uniq")
+        fait = ucd.apply(self.base, lignes)
+        self.assertEqual(fait["error"], "")
+        self.assertEqual(
+            self.sql("SELECT string_agg(code, ',' ORDER BY id) FROM account_journal"),
+            "QRT1,QRT3,QRT1,QRT2,QRT4,ZYXWV,ZYXW1",
+        )
+        self.sql(
+            "ALTER TABLE account_journal ADD CONSTRAINT account_journal_code_company_uniq"
+            " UNIQUE (company_id, code)"
+        )
+        changes = {(m["table"], m["id"]): m for m in fait["members"]}
+        self.assertEqual(len(changes), 5)
+        self.assertEqual(changes[("account_journal", 1)]["new"], None)
+        self.assertEqual(changes[("account_journal", 2)]["old"], {"code": "QRT1", "company_id": 1})
+        self.assertEqual(changes[("account_journal", 2)]["new"], {"code": "QRT3"})
+        self.assertEqual(changes[("account_journal", 5)]["group"], 1)
+
+    def test_the_sql_short_code_matches_the_python_one(self):
+        for orig, n, longueur in (
+            ("QRT1", 2, 5), ("ZYXWV", 1, 5), ("ZYXWV", 12, 5), ("12", 3, 5), ("", 1, 5),
+        ):
+            expression = ucd.short_code_sql(f"'{orig}'::text", str(n), longueur)
+            self.assertEqual(
+                self.sql(f"SELECT {expression}"),
+                ucd.short_code_value(orig, n, longueur),
+            )
+
+    def test_unlink_keeps_the_first_employee_and_its_resource(self):
+        lignes = self.ligne_de("hr_employee_user_uniq")
+        self.assertEqual(lignes[0]["related"]["table"], "resource_resource")
+        fait = ucd.apply(self.base, lignes)
+        self.assertEqual(fait["error"], "")
+        self.assertEqual(
+            self.sql(
+                "SELECT string_agg(id || ':' || coalesce(user_id::text, '-'), ','"
+                " ORDER BY id) FROM hr_employee"
+            ),
+            "1:7,2:-,3:7,4:8,5:-",
+        )
+        # La ressource suit l'employé quand elle porte le même utilisateur.
+        self.assertEqual(
+            self.sql(
+                "SELECT string_agg(id || ':' || coalesce(user_id::text, '-'), ','"
+                " ORDER BY id) FROM resource_resource"
+            ),
+            "11:7,12:-,13:7,14:8,15:9",
+        )
+        self.sql(
+            "ALTER TABLE hr_employee ADD CONSTRAINT hr_employee_user_uniq"
+            " UNIQUE (user_id, company_id)"
+        )
+        tables = sorted((m["table"], m["id"]) for m in fait["members"] if m["new"])
+        self.assertEqual(
+            tables, [("hr_employee", 2), ("hr_employee", 5), ("resource_resource", 12)]
+        )
+
+    def test_unlink_needs_a_many2one(self):
+        self.sql("DELETE FROM ir_model_fields WHERE model = 'hr.employee' AND name = 'user_id'")
+        rapport = self.scan()
+        self.assertIn("hr_employee_user_uniq", [r["constraint"] for r in rapport["manual"]])
+        self.assertNotIn("hr_employee_user_uniq", [r["constraint"] for r in rapport["rows"]])
+
+    def test_an_unconfirmed_related_column_is_left_alone(self):
+        self.sql("DELETE FROM ir_model_fields WHERE model = 'resource.resource'")
+        lignes = self.ligne_de("hr_employee_user_uniq")
+        self.assertIsNone(lignes[0]["related"])
+        self.assertEqual(ucd.apply(self.base, lignes)["error"], "")
+        self.assertEqual(self.sql("SELECT count(*) FROM resource_resource WHERE user_id IS NULL"), "0")
+        self.assertEqual(self.sql("SELECT count(*) FROM hr_employee WHERE user_id IS NULL"), "2")
+
+    def test_members_read_an_unrepaired_shape_without_change(self):
+        manuelle = [r for r in self.scan()["manual"] if r["constraint"] == "x_link_pair_uniq"]
+        lu = ucd.members(self.base, manuelle)
+        self.assertEqual(lu["error"], "")
+        self.assertEqual(
+            [(m["id"], m["group"], m["old"], m["new"]) for m in lu["members"]],
+            [(1, 1, {"a_id": 1, "b_id": 1}, None), (2, 1, {"a_id": 1, "b_id": 1}, None)],
+        )
+        self.assertEqual(self.sql("SELECT count(*) FROM x_link"), "2")
+
+    def test_no_free_short_code_rolls_everything_back(self):
+        self.sql(
+            "CREATE TABLE x_short (id int PRIMARY KEY, code varchar(1), company_id int);"
+            " INSERT INTO x_short SELECT g, 'Q', 1 FROM generate_series(1, 11) g;"
+        )
+        courte = ligne(
+            table="x_short",
+            constraint="x_short_code_uniq",
+            columns=["code", "company_id"],
+            strategy="short_code",
+            column="code",
+            length=1,
+        )
+        nom = [r for r in self.scan()["rows"] if r["constraint"] == "x_tag_unique_name"]
+        fait = ucd.apply(self.base, nom + [courte])
+        self.assertIn("no free short code in x_short_code_uniq", fait["error"])
+        self.assertEqual(self.sql("SELECT count(DISTINCT code) FROM x_short"), "1")
+        self.assertEqual(self.sql("SELECT count(*) FROM x_tag WHERE name LIKE '%[%'"), "1")
+
+    def test_a_later_block_cannot_break_an_earlier_constraint(self):
+        # Le code que reçoit la ligne 2 sous (code, company_id) est libre
+        # dans sa société mais double la ligne 3 sous (code, flag).
+        self.sql(
+            "CREATE TABLE x_two (id int PRIMARY KEY, code varchar(5),"
+            " company_id int, flag int);"
+            " INSERT INTO x_two VALUES (1, 'QK1', 1, 1), (2, 'QK1', 1, 2),"
+            " (3, 'QK2', 2, 2);"
+        )
+        commun = {"table": "x_two", "strategy": "short_code", "column": "code"}
+        fait = ucd.apply(
+            self.base,
+            [
+                ligne(constraint="x_two_flag_uniq", columns=["code", "flag"],
+                      length=5, **commun),
+                ligne(constraint="x_two_company_uniq",
+                      columns=["code", "company_id"], length=5, **commun),
+            ],
+        )
+        self.assertIn("duplicates remain in x_two_flag_uniq", fait["error"])
+        self.assertEqual(
+            self.sql("SELECT string_agg(code, ',' ORDER BY id) FROM x_two"),
+            "QK1,QK1,QK2",
+        )
+
+    def test_members_pass_a_table_without_id(self):
+        self.sql(
+            "CREATE TABLE x_noid (a_id int, b_id int);"
+            " INSERT INTO x_noid VALUES (1, 1), (1, 1);"
+        )
+        sans_id = {
+            "module": "x_mod",
+            "table": "x_noid",
+            "constraint": "pair_uniq",
+            "columns": ["a_id", "b_id"],
+        }
+        with (
+            mock.patch.object(ucd, "declared", return_value=CONTRAINTES + [sans_id]),
+            mock.patch.object(ucd, "dependencies", return_value={}),
+            mock.patch.object(ucd, "moved", return_value={"x_done"}),
+        ):
+            manuelles = ucd.scan(self.base, "16.0")["manual"]
+        self.assertIn("x_noid_pair_uniq", [r["constraint"] for r in manuelles])
+        lu = ucd.members(self.base, manuelles)
+        self.assertEqual(lu["error"], "")
+        self.assertEqual(
+            sorted({m["table"] for m in lu["members"]}), ["x_country", "x_link"]
         )
 
     def test_apply_suffixes_truncates_and_leaves_nothing(self):
