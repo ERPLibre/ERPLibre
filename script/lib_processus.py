@@ -33,6 +33,11 @@ SIGTERM d'abord, de quoi écrire des données de couverture ou supprimer une
 base de test, puis SIGKILL à ce qui reste. Elle n'aide que l'enfant qui
 sait traiter SIGTERM ; 0 tue aussitôt.
 
+Un groupe lancé ici ne reçoit ni le Ctrl+C ni la fermeture du terminal de
+son propriétaire : seul un bloc `finally` de celui-ci l'arrête. Or SIGTERM
+et SIGHUP tuent Python sans dérouler ses `finally`. Un outil qui lance un
+groupe appelle donc `sortir_sur_signal()` depuis son bloc `__main__`.
+
 Ce que le module ne couvre pas : un descendant qui ouvre lui-même une
 nouvelle session (setsid, démon) quitte le groupe et survit à l'arrêt.
 Linux et les systèmes POSIX seulement : ni session ni killpg ailleurs.
@@ -385,6 +390,62 @@ class Lot:
     def __exit__(self, *exc):
         self.arreter()
         return False
+
+
+# ----------------------------------------------------------------------
+# Signaux d'arrêt du propriétaire
+# ----------------------------------------------------------------------
+
+SIGNAUX_SORTIE = (signal.SIGTERM, signal.SIGHUP)
+
+
+class SortieSignal(SystemExit):
+    """La sortie que lève `sortir_sur_signal`, code 128 + numéro du signal.
+
+    Un `except SystemExit` qui sert de repli (un module qui appelle
+    sys.exit() sur une dépendance absente) la laisse passer par un
+    `except SortieSignal: raise` placé avant lui : avalée, elle laisserait
+    l'outil poursuivre son travail, sourd aux signaux suivants."""
+
+
+def sortir_sur_signal(signaux=SIGNAUX_SORTIE):
+    """Fait de chacun des `signaux` une sortie ordinaire du programme :
+    SortieSignal(128 + numéro), une SystemExit que les blocs `finally`
+    déroulent. Les
+    groupes qu'ils arrêtent (`Groupe.tuer`, `Lot.arreter`) ne survivent
+    donc pas au programme. Le code de sortie reste celui d'un processus tué
+    par ce signal, au sens du shell (143 pour SIGTERM).
+
+    Seul le PREMIER signal lève : les suivants sont absorbés, car une
+    exception levée au milieu du nettoyage en sauterait la suite — un
+    `finally` qui ferme un navigateur avant d'arrêter le serveur laisserait
+    le serveur. Le nettoyage reste borné par la grâce de chaque groupe ;
+    SIGKILL, lui, ne s'intercepte pas.
+
+    Un signal déjà ignoré (SIGHUP sous nohup) le reste. Le gestionnaire
+    est une fonction Python, que exec() remet au défaut : les commandes
+    lancées ensuite reçoivent ces signaux normalement.
+
+    À appeler depuis le bloc `__main__` d'un script, jamais à l'import ni
+    dans un `main()` que d'autres appellent : un module utilisé comme
+    bibliothèque ne décide pas des signaux de son hôte. Ne
+    fonctionne que dans le fil principal (ValueError ailleurs). Rend la
+    liste des signaux installés."""
+    recus = []
+
+    def _sortir(signum, _frame):
+        if recus:
+            return
+        recus.append(signum)
+        raise SortieSignal(128 + signum)
+
+    installes = []
+    for sig in signaux:
+        if signal.getsignal(sig) == signal.SIG_IGN:
+            continue
+        signal.signal(sig, _sortir)
+        installes.append(sig)
+    return installes
 
 
 # ----------------------------------------------------------------------

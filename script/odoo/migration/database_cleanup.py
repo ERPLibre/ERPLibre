@@ -937,4 +937,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Ici et non dans main() : main() sert aussi de bibliothèque. Un
+    # SIGTERM ou un SIGHUP déroule ainsi le finally qui arrête odoo-bin.
+    lib_processus.sortir_sur_signal()
     sys.exit(main())

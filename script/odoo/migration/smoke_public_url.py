@@ -582,6 +582,8 @@ def edited_copies(database, lst_key):
 
         stale.require_lxml()
         views = stale.fetch_views(database)
+    except lib_processus.SortieSignal:
+        raise
     except (ImportError, RuntimeError, ValueError, SystemExit):
         return {}
     dct = {}
@@ -1218,4 +1220,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Ici et non dans main() : main() sert aussi de bibliothèque. Un
+    # SIGTERM ou un SIGHUP déroule ainsi le finally qui arrête Odoo.
+    lib_processus.sortir_sur_signal()
     sys.exit(main())

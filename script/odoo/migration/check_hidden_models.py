@@ -47,6 +47,7 @@ sys.path.append(
     os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 )
 
+from script import lib_processus  # noqa: E402
 from script.odoo.migration import database_cleanup  # noqa: E402
 
 try:
@@ -261,4 +262,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Ici et non dans main() : main() sert aussi de bibliothèque. Un
+    # SIGTERM ou un SIGHUP déroule ainsi le finally qui arrête odoo-bin.
+    lib_processus.sortir_sur_signal()
     sys.exit(main())

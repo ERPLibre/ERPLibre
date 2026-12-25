@@ -19,6 +19,8 @@ repli par waitid) :
   est soit refusé, soit tué ;
 - Ctrl+C pendant la grâce tue aussitôt ; SIGINT et SIGTERM venus de
   l'extérieur ne laissent aucun processus.
+- `sortir_sur_signal` : SIGTERM ou SIGHUP reçu par le propriétaire
+  déroule ses `finally`, un second signal n'interrompt pas le nettoyage.
 """
 
 import os
@@ -398,6 +400,142 @@ except KeyboardInterrupt:
                 self.assertEqual(p.wait(ATTENTE), 130)
                 self.assertEqual(tous_morts([int(x) for x in lire(pids).split()]), [])
                 p.stdout.close()
+
+
+class TestSortirSurSignal(Base):
+    """`sortir_sur_signal` : un outil tué par SIGTERM ou SIGHUP déroule ses
+    `finally`, qui arrêtent le groupe qu'il a lancé — comme un outil de
+    migration qui arrête son serveur Odoo."""
+
+    # Le gabarit d'un outil : un groupe lancé, puis try/finally qui l'arrête.
+    # `%(nettoyage)s` précède l'arrêt, comme la fermeture d'un navigateur.
+    OUTIL = r"""
+import sys, time
+sys.path.insert(0, %(racine)r)
+from script import lib_processus as lp
+lp.sortir_sur_signal()
+g = lp.lancer(["sleep", "300"], grace=5)
+with open(%(pid)r + ".t", "w") as fh: fh.write(str(g.pid))
+import os; os.replace(%(pid)r + ".t", %(pid)r)
+try:
+    print("pret", flush=True)
+    time.sleep(300)
+finally:
+    print("nettoyage", flush=True)
+    %(nettoyage)s
+    g.tuer()
+"""
+
+    def lancer_outil(self, nom, nettoyage="pass"):
+        """Lance l'outil ; rend (processus, pid du groupe enfant)."""
+        pid = os.path.join(self.d, nom)
+        code = self.OUTIL % {"racine": RACINE, "pid": pid, "nettoyage": nettoyage}
+        p = subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdout=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(lambda: p.poll() is None and os.killpg(p.pid, 9))
+        self.assertEqual(p.stdout.readline().strip(), "pret")
+        enfant = self.lire_pid(pid)
+        # Filet : un enfant laissé par un échec ne survit pas au test.
+        self.addCleanup(lambda: vivant(enfant) and os.killpg(enfant, signal.SIGKILL))
+        return p, enfant
+
+    def test_sigterm_et_sighup_arretent_le_groupe(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                p, enfant = self.lancer_outil(f"pid{sig}")
+                os.kill(p.pid, sig)
+                code = p.wait(ATTENTE)
+                self.assertEqual(tous_morts([enfant]), [])
+                self.assertEqual(code, 128 + sig)
+
+    def test_un_second_signal_n_interrompt_pas_le_nettoyage(self):
+        """Le second SIGTERM arrive pendant un nettoyage qui précède
+        l'arrêt du groupe : levé là, il sauterait `g.tuer()`."""
+        p, enfant = self.lancer_outil("pid2", nettoyage="time.sleep(1)")
+        os.kill(p.pid, signal.SIGTERM)
+        self.assertEqual(p.stdout.readline().strip(), "nettoyage")
+        os.kill(p.pid, signal.SIGTERM)
+        self.assertEqual(p.wait(ATTENTE), 128 + signal.SIGTERM)
+        self.assertEqual(tous_morts([enfant]), [])
+
+    def test_un_signal_ignore_le_reste(self):
+        avant = signal.getsignal(signal.SIGHUP)
+        self.addCleanup(signal.signal, signal.SIGHUP, avant)
+        terme = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, terme)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        self.assertEqual(lp.sortir_sur_signal(), [signal.SIGTERM])
+        self.assertIs(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+
+    def test_le_code_de_sortie_se_distingue_d_un_sys_exit(self):
+        """`SortieSignal` est une SystemExit : sans repli, le programme sort
+        avec son code. Un `except SortieSignal` la sépare d'un sys.exit()."""
+        terme = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, terme)
+        lp.sortir_sur_signal((signal.SIGTERM,))
+        with self.assertRaises(lp.SortieSignal) as ctx:
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(ATTENTE)
+        self.assertIsInstance(ctx.exception, SystemExit)
+        self.assertEqual(ctx.exception.code, 128 + signal.SIGTERM)
+
+    # Un outil lance un serveur ou un « odoo-bin shell » s'il appelle l'une
+    # de ces fonctions, qui rendent toutes un groupe de lib_processus.
+    LANCEURS = {"run_shell", "start_server", "start_odoo", "lancer"}
+    DOSSIERS_OUTILS = ("script/odoo/migration", "script/database")
+
+    def test_les_outils_l_installent_hors_de_main(self):
+        """Chaque script qui lance un serveur ou un shell Odoo l'installe
+        dans son bloc `__main__`, et nulle part ailleurs : appelé comme
+        bibliothèque (todo_upgrade, les tests), il ne touche pas aux
+        signaux de l'hôte. Les scripts se découvrent, un nouvel outil
+        n'échappe donc pas au test."""
+        import ast
+
+        def appels(noeud, noms):
+            return [
+                n
+                for n in ast.walk(noeud)
+                if isinstance(n, ast.Call)
+                and (getattr(n.func, "attr", None) or getattr(n.func, "id", None))
+                in noms
+            ]
+
+        lst_outil = []
+        for dossier in self.DOSSIERS_OUTILS:
+            for nom in sorted(os.listdir(os.path.join(RACINE, dossier))):
+                if not nom.endswith(".py"):
+                    continue
+                chemin = os.path.join(RACINE, dossier, nom)
+                with open(chemin, encoding="utf-8") as fh:
+                    arbre = ast.parse(fh.read())
+                principal = [
+                    n
+                    for n in arbre.body
+                    if isinstance(n, ast.If) and "__main__" in ast.unparse(n.test)
+                ]
+                if not principal or not appels(arbre, self.LANCEURS):
+                    continue
+                lst_outil.append(nom)
+                with self.subTest(outil=os.path.join(dossier, nom)):
+                    tous = appels(arbre, {"sortir_sur_signal"})
+                    self.assertEqual(len(principal), 1)
+                    self.assertEqual(len(tous), 1)
+                    self.assertEqual(appels(principal[0], {"sortir_sur_signal"}), tous)
+        # Garde de la découverte elle-même : les outils connus en font partie.
+        for nom in (
+            "report_migration.py",
+            "smoke_public_url.py",
+            "smoke_internal_ui.py",
+            "database_cleanup.py",
+            "db_archive_outbound.py",
+        ):
+            self.assertIn(nom, lst_outil)
 
 
 class TestDetache(Base):

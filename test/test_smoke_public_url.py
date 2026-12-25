@@ -870,5 +870,39 @@ class TestTheWarmupIsLeftToWaitReady(unittest.TestCase):
             self.assertIn("--erplibre-disable-warmup-http)", handle.read())
 
 
+class TestASignalIsNotTakenForAMissingDependency(unittest.TestCase):
+    """`edited_copies` prend un sys.exit() de reset_stale_cow_views pour
+    « base illisible » et rend {}. Un SIGTERM reçu pendant sa lecture n'est
+    pas cela : avalé, l'outil poursuivrait jusqu'à écrire en base, sourd
+    aux signaux suivants."""
+
+    def faux_module(self, erreur):
+        import types
+
+        module = types.ModuleType("reset_stale_cow_views")
+        module.require_lxml = lambda: None
+
+        def fetch_views(_database):
+            raise erreur
+
+        module.fetch_views = fetch_views
+        return module
+
+    def edited(self, erreur):
+        from unittest import mock
+
+        with mock.patch.dict(
+            sys.modules, {"reset_stale_cow_views": self.faux_module(erreur)}
+        ):
+            return smoke.edited_copies("x_base", ["website.x"])
+
+    def test_a_sys_exit_is_still_a_fallback(self):
+        self.assertEqual(self.edited(SystemExit(2)), {})
+
+    def test_a_signal_goes_through(self):
+        with self.assertRaises(smoke.lib_processus.SortieSignal):
+            self.edited(smoke.lib_processus.SortieSignal(143))
+
+
 if __name__ == "__main__":
     unittest.main()
