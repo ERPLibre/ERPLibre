@@ -215,6 +215,7 @@ from script.todo.todo_i18n import get_lang, lang_is_configured, set_lang, t
 from script.todo.transform_menu import TransformMenuMixin
 from script.todo.version_manager import get_odoo_version
 from script.todo.vpn_menu import VpnMenuMixin
+from script.version.install_lock import InstallLockError, install_lock
 
 ERROR_LOG_PATH = ".erplibre.error.txt"
 # Le générateur des images de image_db/, lancé avec le Python des outils.
@@ -8034,14 +8035,23 @@ class TODO(
 
         # « -f » résout sans le verrou actuel, puis rend à « ./poetry.lock »
         # son lien vers requirement/ : rien à effacer ni à recopier ici.
-        status = self.execute.exec_command_live(
-            f"pip install -r requirement/erplibre_require-ments-poetry.txt && "
-            f"./script/poetry/poetry_update.py -f",
-            source_erplibre=False,
-            single_source_erplibre=False,
-            single_source_odoo=True,
-            source_odoo=odoo_long_version,
-        )
+        # pip écrit dans le venv d'Odoo et poetry_update.py réécrit les
+        # verrous Poetry : l'étape tourne sous le verrou d'installation du
+        # checkout. Il est relâché avant la question qui suit, qu'il ne
+        # tient pas ouverte ; install_locally.sh le reprend lui-même.
+        try:
+            with install_lock():
+                status = self.execute.exec_command_live(
+                    f"pip install -r requirement/erplibre_require-ments-poetry.txt && "
+                    f"./script/poetry/poetry_update.py -f",
+                    source_erplibre=False,
+                    single_source_erplibre=False,
+                    single_source_odoo=True,
+                    source_odoo=odoo_long_version,
+                )
+        except InstallLockError as e:
+            print(f"❌ {t('Install lock not obtained:')} {e}")
+            return
         if status != 0:
             print(t("The Poetry update failed: the venv is left unchanged."))
             return
