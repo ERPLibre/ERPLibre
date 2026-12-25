@@ -326,6 +326,10 @@ TRANSLATIONS = {
         "fr": "La mise à jour Poetry a échoué : le venv reste tel quel.",
         "en": "The Poetry update failed: the venv is left unchanged.",
     },
+    "Install lock not obtained:": {
+        "fr": "Verrou d'installation non obtenu :",
+        "en": "Install lock not obtained:",
+    },
     "Install the new dependencies in the Odoo venv now? [y/N] ": {
         "fr": "Installer maintenant les nouvelles dépendances dans le venv d'Odoo ? [o/N] ",
         "en": "Install the new dependencies in the Odoo venv now? [y/N] ",

@@ -55,6 +55,7 @@ try:
     from script.version.install_lock import (
         INSTALL_LOCK_FD_ENV,
         INSTALL_LOCK_FILE,
+        InstallLockError,
         release_install_lock,
         take_install_lock,
         venv_imports_odoo,
@@ -63,6 +64,7 @@ except ImportError:
     from install_lock import (
         INSTALL_LOCK_FD_ENV,
         INSTALL_LOCK_FILE,
+        InstallLockError,
         release_install_lock,
         take_install_lock,
         venv_imports_odoo,
@@ -929,7 +931,12 @@ def main():
         or update.config.force_install
         or update.config.with_extra
     ):
-        verrou = take_install_lock()
+        # Délai invalide ou écoulé : le message suffit, sans trace d'appel.
+        try:
+            verrou = take_install_lock()
+        except InstallLockError as e:
+            _logger.error(str(e))
+            return 1
     _logger.info(f"Work on directory {os.getcwd()}")
     _logger.info("Get data version")
     update.check_version_data()

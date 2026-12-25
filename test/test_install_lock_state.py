@@ -453,14 +453,39 @@ class TestRepoPullPoetry(_DansUnDossier):
         self.assertTrue(_verrou_libre())
 
     def test_a_budget_spent_waiting_does_not_start_poetry(self):
-        self.detenteur(1.5)
+        """Le budget plus court que le délai du verrou borne l'attente :
+        la passe n'attend pas la fin du détenteur pour sauter poetry."""
+        proc = self.detenteur(3)
+        debut = time.monotonic()
         with self.assertLogs(install_lock._logger, "WARNING"):
             charge, code = self.installer(echeance=time.monotonic() + 0.5)
+        self.assertLess(time.monotonic() - debut, 2)
         self.assertEqual(code, self.repo_pull.EXIT_OK)
         self.assertEqual(self.vu, {})
         self.assertTrue(charge["saute_delai"])
         self.assertEqual(charge["error"], self.repo_pull.MOTIF_DELAI)
+        proc.kill()
+        proc.wait(timeout=10)
         self.assertTrue(_verrou_libre())
+
+    def test_a_lock_timeout_shorter_than_the_budget_fails_the_step(self):
+        """EL_INSTALL_LOCK_TIMEOUT écoulé avant le budget : l'étape échoue
+        avec le message du verrou, ce n'est pas un budget épuisé."""
+        proc = self.detenteur(3)
+        os.environ[install_lock.INSTALL_LOCK_TIMEOUT_ENV] = "0.3"
+        with self.assertLogs(install_lock._logger, "WARNING"):
+            charge, code = self.installer(echeance=time.monotonic() + 60)
+        self.assertEqual(code, self.repo_pull.EXIT_DEPS)
+        self.assertEqual(self.vu, {})
+        self.assertNotIn("saute_delai", charge)
+        self.assertIn(f"pid {proc.pid}", charge["error"])
+
+    def test_an_invalid_lock_timeout_fails_the_step(self):
+        os.environ[install_lock.INSTALL_LOCK_TIMEOUT_ENV] = "soon"
+        charge, code = self.installer()
+        self.assertEqual(code, self.repo_pull.EXIT_DEPS)
+        self.assertEqual(self.vu, {})
+        self.assertIn(install_lock.INSTALL_LOCK_TIMEOUT_ENV, charge["error"])
 
     def test_a_budget_left_after_the_wait_starts_poetry(self):
         self.detenteur(0.5)
@@ -566,6 +591,21 @@ class TestMainTakesTheLock(_DansUnDossier):
 
     def test_reading_versions_does_not(self):
         self.lancer([]).assert_not_called()
+
+    def test_a_lock_not_obtained_exits_with_its_message(self):
+        """Délai écoulé : main() rend 1 et journalise le message, sans
+        trace d'appel ni lecture des versions."""
+        refus = install_lock.InstallLockTimeout("lock held by pid 4242")
+        with (
+            patch("sys.argv", ["prog", "--install_dev"]),
+            patch.object(uev, "take_install_lock", side_effect=refus),
+            patch.object(Update, "check_version_data") as lecture,
+            self.assertLogs(uev._logger, "ERROR") as journal,
+        ):
+            self.assertEqual(uev.main(), 1)
+        lecture.assert_not_called()
+        self.assertIn("pid 4242", journal.output[-1])
+        self.assertNotIn("Traceback", "\n".join(journal.output))
 
     def test_with_extra_takes_the_lock(self):
         for nom in ("apply_extra_modules", "add_extra_to_config_conf"):

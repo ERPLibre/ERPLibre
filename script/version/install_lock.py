@@ -11,6 +11,10 @@ Poetry du menu TODO, écrit dans le venv sans le prendre. Seule la
 bibliothèque standard sert : update_env_version.py tourne avec le Python
 du système.
 
+L'attente est bornée par EL_INSTALL_LOCK_TIMEOUT, en secondes (voir
+lock_timeout) ; passé ce délai, take_install_lock lève InstallLockTimeout
+plutôt que d'attendre un détenteur figé.
+
 Un processus lancé sous le verrou le reçoit par héritage : le numéro du
 descripteur est dans EL_INSTALL_LOCK_FD, et take_install_lock le reprend
 au lieu d'ouvrir le fichier une seconde fois. flock porte sur la
@@ -21,8 +25,10 @@ lui-même cet enfant.
 
 import contextlib
 import logging
+import math
 import os
 import subprocess
+import time
 
 _logger = logging.getLogger(__name__)
 
@@ -32,6 +38,121 @@ INSTALL_LOCK_FILE = ".erplibre-install.lock"
 # Variable d'environnement qui porte, pour les commandes lancées, le numéro
 # du descripteur hérité qui tient le verrou.
 INSTALL_LOCK_FD_ENV = "EL_INSTALL_LOCK_FD"
+# Délai d'attente du verrou, en secondes ; 0 : sans limite.
+INSTALL_LOCK_TIMEOUT_ENV = "EL_INSTALL_LOCK_TIMEOUT"
+# Quatre heures : une installation complète dépasse l'heure sur les
+# architectures lentes, et celle qui attend ne doit pas renoncer avant elle.
+DEFAULT_TIMEOUT = 14400
+# Pas de la scrutation du verrou, et intervalle des messages d'attente.
+POLL_INTERVAL = 1.0
+PROGRESS_INTERVAL = 120
+
+
+class InstallLockError(Exception):
+    """Le verrou ne peut être pris : délai d'attente invalide ou écoulé.
+    Le message s'adresse à l'utilisateur, sans trace d'appel."""
+
+
+class InstallLockTimeout(InstallLockError):
+    """Le verrou est resté pris au-delà du délai d'attente."""
+
+
+def lock_timeout(timeout=None):
+    """Le délai d'attente du verrou en secondes, math.inf pour aucune
+    limite. `timeout` None lit EL_INSTALL_LOCK_TIMEOUT : absente ou vide,
+    DEFAULT_TIMEOUT ; « 0 », sans limite. Un `timeout` donné est rendu tel
+    quel, 0 compris, qui ne fait qu'essayer une fois. Lève InstallLockError
+    sur une valeur qui n'est pas un nombre positif ou nul."""
+    if timeout is not None:
+        return timeout
+    valeur = os.environ.get(INSTALL_LOCK_TIMEOUT_ENV, "").strip()
+    if not valeur:
+        return DEFAULT_TIMEOUT
+    try:
+        secondes = float(valeur)
+    except ValueError:
+        secondes = -1
+    if not secondes >= 0:
+        raise InstallLockError(
+            f"Invalid {INSTALL_LOCK_TIMEOUT_ENV}={valeur!r}: expected a number"
+            f" of seconds, 0 for no limit."
+        )
+    return math.inf if secondes == 0 else secondes
+
+
+def _ligne_de_commande(pid):
+    """La ligne de commande du processus `pid` : /proc sous Linux, sinon
+    « ps » (macOS, BSD), sinon "" ."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            brut = f.read()
+        return brut.replace(b"\0", b" ").decode(errors="replace").strip()
+    except OSError:
+        pass
+    try:
+        fini = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return fini.stdout.decode(errors="replace").strip()
+
+
+def _detenteur(fh):
+    """Décrit le détenteur du verrou ouvert en `fh` d'après le PID qu'il y
+    a inscrit. Un PID qui ne vit plus alors que le verrou est pris désigne
+    un détenteur mort dont une commande lancée a hérité du descripteur :
+    c'est elle qui tient le verrou, et la description le dit."""
+    fh.seek(0)
+    lu = fh.read().strip()
+    if not lu.isdigit():
+        return "an unknown process"
+    pid = int(lu)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return f"a command launched by pid {pid}, which has ended"
+    except OSError:
+        pass
+    commande = _ligne_de_commande(pid)
+    return f"pid {pid}" + (f" ({commande})" if commande else "")
+
+
+def _attendre(fh, path, timeout):
+    """Attend le verrou exclusif sur `fh` en scrutant flock sans blocage,
+    au plus `timeout` secondes (math.inf : sans limite) ; une attente qui
+    dépasse PROGRESS_INTERVAL est rappelée à ce rythme. Lève
+    InstallLockTimeout, qui nomme le détenteur, à l'échéance ; une OSError
+    de flock remonte. La scrutation, plutôt qu'un signal, laisse libres
+    les gestionnaires de signaux de l'appelant."""
+    import fcntl
+
+    debut = time.monotonic()
+    rappel = debut + PROGRESS_INTERVAL
+    while True:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            pass
+        maintenant = time.monotonic()
+        ecoule = maintenant - debut
+        if ecoule >= timeout:
+            raise InstallLockTimeout(
+                f"Install lock {path} still held by {_detenteur(fh)} after"
+                f" {int(ecoule)}s of waiting. Set {INSTALL_LOCK_TIMEOUT_ENV}"
+                f" to wait longer, in seconds (0: no limit)."
+            )
+        if maintenant >= rappel:
+            rappel = maintenant + PROGRESS_INTERVAL
+            _logger.warning(
+                f"Still waiting for the install lock {path}, held by"
+                f" {_detenteur(fh)} ({int(ecoule)}s)."
+            )
+        time.sleep(max(0.0, min(POLL_INTERVAL, timeout - ecoule)))
 
 
 def inherited_lock_fd(path=INSTALL_LOCK_FILE):
@@ -57,11 +178,16 @@ def inherited_lock_fd(path=INSTALL_LOCK_FILE):
     return fd
 
 
-def take_install_lock(path=INSTALL_LOCK_FILE):
+def take_install_lock(path=INSTALL_LOCK_FILE, timeout=None):
     """Prend le verrou d'installation du checkout et rend le fichier ouvert
     qui le tient ; le verrou dure tant que ce fichier reste ouvert. Rend
     None, sans verrou, quand fcntl manque ou que le système de fichiers
     refuse flock.
+
+    L'attente dure au plus `timeout` secondes, par défaut celui de
+    EL_INSTALL_LOCK_TIMEOUT (lock_timeout) ; au-delà, InstallLockTimeout
+    nomme le détenteur. Un délai invalide lève InstallLockError avant toute
+    attente.
 
     Deux installations dans un même checkout écrivent dans le même venv et
     le même état : sans verrou, l'une inscrit « installé » par-dessus
@@ -82,33 +208,47 @@ def take_install_lock(path=INSTALL_LOCK_FILE):
     le fichier rendu en est un duplicata, que release_install_lock ferme
     sans libérer le détenteur. Le PID inscrit reste celui du détenteur, et
     la variable garde le numéro hérité pour les commandes suivantes."""
+    delai = lock_timeout(timeout)
     try:
         import fcntl
     except ImportError:
         return None
     herite = inherited_lock_fd(path)
-    if herite is not None:
-        fh = os.fdopen(os.dup(herite), "a+")
-    else:
-        # « a+ » : ouvrir ne vide pas le fichier, le PID du détenteur reste
-        # lisible pour qui attend.
-        fh = open(path, "a+")
+    try:
+        if herite is not None:
+            fh = os.fdopen(os.dup(herite), "a+")
+        else:
+            # « a+ » : ouvrir ne vide pas le fichier, le PID du détenteur
+            # reste lisible pour qui attend.
+            fh = open(path, "a+")
+    except OSError as e:
+        # Fichier d'un autre compte, en lecture seule, racine non inscriptible
+        # : comme un flock refusé, l'installation continue sans verrou.
+        _logger.warning(f"Lock {path} unavailable ({e}): no install lock.")
+        return None
     try:
         try:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            libre = True
         except BlockingIOError:
-            fh.seek(0)
-            detenteur = fh.read().strip() or "?"
+            libre = False
+        # Hors du « except » : une interruption de l'attente ne traîne pas
+        # le BlockingIOError en contexte de sa trace.
+        if not libre:
+            limite = "no limit" if delai == math.inf else f"at most {int(delai)}s"
             _logger.warning(
                 f"Another installation is running in this checkout"
-                f" (pid {detenteur} or a command it launched, lock {path}):"
-                f" waiting for it to end."
+                f" ({_detenteur(fh)}, or a command it launched, lock {path}):"
+                f" waiting for it to end ({limite})."
             )
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            _attendre(fh, path, delai)
     except OSError as e:
         _logger.warning(f"Lock {path} unavailable ({e}): no install lock.")
         fh.close()
         return None
+    except BaseException:
+        fh.close()
+        raise
     if herite is not None:
         return fh
     fh.seek(0)
@@ -133,10 +273,11 @@ def release_install_lock(fh):
 
 
 @contextlib.contextmanager
-def install_lock(path=INSTALL_LOCK_FILE):
+def install_lock(path=INSTALL_LOCK_FILE, timeout=None):
     """take_install_lock pour la durée du bloc, relâché à sa sortie, même
-    sur une exception. Rend le fichier qui tient le verrou, ou None."""
-    fh = take_install_lock(path)
+    sur une exception. Rend le fichier qui tient le verrou, ou None ; lève
+    InstallLockError, avant le bloc, quand le verrou n'est pas obtenu."""
+    fh = take_install_lock(path, timeout)
     try:
         yield fh
     finally:

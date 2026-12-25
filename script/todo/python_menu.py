@@ -32,7 +32,11 @@ from script.todo.version_manager import (
     diagnostiquer_version,
     get_odoo_version,
 )
-from script.version.install_lock import install_lock, venv_imports_odoo
+from script.version.install_lock import (
+    InstallLockError,
+    install_lock,
+    venv_imports_odoo,
+)
 
 
 def _odoo_de(version_erplibre):
@@ -244,31 +248,50 @@ class PythonMenuMixin:
         set_version_switched relit puis réécrit .erplibre-state.json, et
         sans le verrou effacerait l'inscription d'une installation
         intercalée entre les deux.
+
+        Un verrou qui n'est pas obtenu (délai écoulé ou invalide) arrête
+        tout : son message est affiché, la cible est en échec, et rien
+        n'est lancé ni inscrit, pas même le retour à l'Odoo de départ.
         """
         bilan = []
+        bloque = False
         for entree in cibles:
-            with install_lock():
-                reussi = True
-                for commande in self._python_versions_commandes(entree):
-                    status = self.execute.exec_command_live(
-                        commande, source_erplibre=False
-                    )
-                    if status:
-                        print(f"❌ {t('Step failed, the next ones are skipped:')}")
-                        print(f"   {commande}")
-                        reussi = False
-                        break
-                if reussi:
-                    reussi = self._python_versions_enregistrer(entree)
+            try:
+                with install_lock():
+                    reussi = True
+                    for commande in self._python_versions_commandes(entree):
+                        status = self.execute.exec_command_live(
+                            commande, source_erplibre=False
+                        )
+                        if status:
+                            print(f"❌ {t('Step failed, the next ones are skipped:')}")
+                            print(f"   {commande}")
+                            reussi = False
+                            break
+                    if reussi:
+                        reussi = self._python_versions_enregistrer(entree)
+            except InstallLockError as e:
+                print(f"❌ {t('Install lock not obtained:')} {e}")
+                bilan.append((entree["cible"], False))
+                bloque = True
+                break
             bilan.append((entree["cible"], reussi))
-        with install_lock():
-            retour = self._python_versions_retour(active, cibles)
-            if retour:
-                self.execute.exec_command_live(
-                    self._python_versions_switch(retour), source_erplibre=False
-                )
+        if bloque:
             finale = self._poetry_drift_version()
-            self._python_versions_marquer_courante(finale)
+        else:
+            try:
+                with install_lock():
+                    retour = self._python_versions_retour(active, cibles)
+                    if retour:
+                        self.execute.exec_command_live(
+                            self._python_versions_switch(retour),
+                            source_erplibre=False,
+                        )
+                    finale = self._poetry_drift_version()
+                    self._python_versions_marquer_courante(finale)
+            except InstallLockError as e:
+                print(f"❌ {t('Install lock not obtained:')} {e}")
+                finale = self._poetry_drift_version()
         print()
         for cible, reussi in bilan:
             etat = "✅" if reussi else "❌"

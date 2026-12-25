@@ -2012,11 +2012,14 @@ def _installer(racine, horodatage=None, en_direct=False, echeance=None):
     qui exclut deux passes sans attendre et que update_env_version.py ne
     prend jamais : l'ordre des deux est toujours le même.
 
-    L'attente du verrou n'est pas bornée : `echeance` passée une fois le
-    verrou obtenu, poetry n'est pas lancé — avec la seconde qui resterait,
-    il serait tué en pleine écriture. La charge porte alors
-    « saute_delai » et l'erreur MOTIF_DELAI, avec le code EXIT_OK d'un
-    budget épuisé avant l'étape.
+    L'attente du verrou est bornée par le délai d'install_lock
+    (EL_INSTALL_LOCK_TIMEOUT) et par `echeance`, le plus court des deux.
+    `echeance` atteinte pendant l'attente, ou passée une fois le verrou
+    obtenu, poetry n'est pas lancé — avec la seconde qui resterait, il
+    serait tué en pleine écriture. La charge porte alors « saute_delai » et
+    l'erreur MOTIF_DELAI, avec le code EXIT_OK d'un budget épuisé avant
+    l'étape. Le délai d'install_lock écoulé, ou invalide, est un échec
+    EXIT_DEPS dont l'erreur est le message du verrou.
     """
     couple = repo_state.lire_fichier(racine, ".erplibre-version") or ""
     venv = os.path.join(racine, f".venv.{couple}")
@@ -2052,7 +2055,19 @@ def _installer(racine, horodatage=None, en_direct=False, echeance=None):
     artifacts_avant = os.path.exists(artifacts)
     argv = [poetry, "install", "--no-root", "--no-interaction"]
     chemin_verrou = os.path.join(racine, install_lock.INSTALL_LOCK_FILE)
-    with install_lock.install_lock(chemin_verrou):
+    try:
+        delai = install_lock.lock_timeout()
+        if echeance is not None:
+            delai = min(delai, max(0.0, echeance - time.monotonic()))
+        tenu = install_lock.take_install_lock(chemin_verrou, delai)
+    except install_lock.InstallLockError as e:
+        if echue(echeance):
+            charge["error"] = MOTIF_DELAI
+            charge["saute_delai"] = True
+            return charge, EXIT_OK
+        charge["error"] = str(e)
+        return charge, EXIT_DEPS
+    try:
         if echue(echeance):
             charge["error"] = MOTIF_DELAI
             charge["saute_delai"] = True
@@ -2073,6 +2088,8 @@ def _installer(racine, horodatage=None, en_direct=False, echeance=None):
         finally:
             if not artifacts_avant and os.path.isdir(artifacts):
                 shutil.rmtree(artifacts, True)
+    finally:
+        install_lock.release_install_lock(tenu)
     charge["sortie"] = queue(sortie)
     os.makedirs(dossier, exist_ok=True)
     with open(os.path.join(dossier, "deps.log"), "w") as fh:

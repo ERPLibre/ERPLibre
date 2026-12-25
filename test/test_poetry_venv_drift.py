@@ -10,6 +10,7 @@ tests remplacent Poetry et l'interpréteur du venv par des faux, dans un
 dépôt jetable. Rien n'est installé, aucun réseau.
 """
 
+import fcntl
 import io
 import json
 import os
@@ -1049,6 +1050,30 @@ class TestVersionsPython(BancMenu):
         ):
             self.todo.execute_python_versions()
         self.assertGreaterEqual(quand[0] - debut, 1.0)
+
+    def test_un_verrou_non_obtenu_n_inscrit_rien(self):
+        # Le verrou reste pris au-delà de EL_INSTALL_LOCK_TIMEOUT : le
+        # message nomme le détenteur, aucune commande ne part, rien n'est
+        # inscrit, pas même la version courante.
+        self.preparer([NON_SUPPORTEE])
+        tenant = open(install_lock.INSTALL_LOCK_FILE, "a+")
+        self.addCleanup(tenant.close)
+        fcntl.flock(tenant.fileno(), fcntl.LOCK_EX)
+        tenant.write(f"{os.getpid()}\n")
+        tenant.flush()
+        with (
+            patch.dict(os.environ, {install_lock.INSTALL_LOCK_TIMEOUT_ENV: "0.3"}),
+            patch.object(self.todo, "_python_versions_enregistrer") as inscrire,
+            patch.object(self.todo, "_python_versions_marquer_courante") as marquer,
+            self.assertLogs(install_lock._logger, "WARNING"),
+        ):
+            texte, _ = self.jouer(["1", "o"])
+        self.assertEqual([], self.installe())
+        inscrire.assert_not_called()
+        marquer.assert_not_called()
+        self.assertIn(f"pid {os.getpid()}", texte)
+        self.assertIn(todo_i18n.t("Install lock not obtained:"), texte)
+        self.assertIn(f"❌ {VERSION}", texte)
 
     def test_une_cible_ratee_n_est_pas_inscrite(self):
         self.preparer([NON_SUPPORTEE])
