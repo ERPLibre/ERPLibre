@@ -326,6 +326,10 @@ TRANSLATIONS = {
         "fr": "La mise à jour Poetry a échoué : le venv reste tel quel.",
         "en": "The Poetry update failed: the venv is left unchanged.",
     },
+    "Install lock not obtained:": {
+        "fr": "Verrou d'installation non obtenu :",
+        "en": "Install lock not obtained:",
+    },
     "Install the new dependencies in the Odoo venv now? [y/N] ": {
         "fr": "Installer maintenant les nouvelles dépendances dans le venv d'Odoo ? [o/N] ",
         "en": "Install the new dependencies in the Odoo venv now? [y/N] ",
@@ -22594,6 +22598,10 @@ TRANSLATIONS = {
     "Step failed, the next ones are skipped:": {
         "fr": "Étape en échec, les suivantes sont sautées :",
         "en": "Step failed, the next ones are skipped:",
+    },
+    "The venv cannot import odoo: not recorded as installed:": {
+        "fr": "Le venv n'importe pas odoo : non inscrit comme installé :",
+        "en": "The venv cannot import odoo: not recorded as installed:",
     },
     "By file name, from image_db": {
         "fr": "Par nom de fichier, depuis image_db",

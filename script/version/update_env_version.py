@@ -23,6 +23,7 @@ try:
         get_version_extra,
         get_version_installed,
         print_state,
+        set_version_extra,
         set_version_installed,
         set_version_switched,
     )
@@ -34,6 +35,7 @@ except ImportError:
             get_version_extra,
             get_version_installed,
             print_state,
+            set_version_extra,
             set_version_installed,
             set_version_switched,
         )
@@ -46,6 +48,27 @@ try:
     from script.version import erplibre_home_versions
 except ImportError:
     import erplibre_home_versions
+
+# Le verrou d'installation et la preuve d'un venv utilisable vivent dans
+# install_lock.py, que repo_pull.py et le menu TODO importent aussi.
+try:
+    from script.version.install_lock import (
+        INSTALL_LOCK_FD_ENV,
+        INSTALL_LOCK_FILE,
+        InstallLockError,
+        release_install_lock,
+        take_install_lock,
+        venv_imports_odoo,
+    )
+except ImportError:
+    from install_lock import (
+        INSTALL_LOCK_FD_ENV,
+        INSTALL_LOCK_FILE,
+        InstallLockError,
+        release_install_lock,
+        take_install_lock,
+        venv_imports_odoo,
+    )
 
 logging.basicConfig(level=os.environ.get("LOGLEVEL", "INFO"))
 
@@ -514,6 +537,19 @@ class Update:
                     + ": the repo sync is required."
                 )
                 status = False
+        # Un venv marqué installé doit aussi être UTILISABLE : l'état ne dit
+        # que ce qu'un processus a écrit, pas ce que le venv contient. Testé
+        # en dernier, sur un environnement par ailleurs valide : l'import
+        # coûte quelques secondes.
+        if (
+            self.config.install_dev
+            and status
+            and not venv_imports_odoo(self.expected_venv_name)
+        ):
+            _logger.info(
+                f"'{self.expected_venv_name}' is incomplete: installation required."
+            )
+            status = False
         return status
 
     def update_environment(self):
@@ -547,6 +583,16 @@ class Update:
             if self.config.install_dev:
                 _logger.info("Installation.")
                 status = self.install_erplibre()
+                # L'état ne s'écrit que sur un venv qui importe odoo : un
+                # code de retour nul ne prouve pas à lui seul que poetry a
+                # tout posé, et un état « installé » sur un venv incomplet
+                # fait sauter l'installation suivante.
+                if not status and not venv_imports_odoo(self.expected_venv_name):
+                    _logger.error(
+                        f"Installation ended, but '{self.expected_venv_name}'"
+                        " cannot import odoo: not recorded as installed."
+                    )
+                    status = 1
                 if _STATE_AVAILABLE and not status:
                     set_version_installed(
                         self.new_version_odoo,
@@ -639,13 +685,24 @@ class Update:
         env is valid, so get_version_extra() stayed False and CybroOdoo was
         never cloned nor added to config.conf. Returns the os.system status."""
         _logger.info("Applying extra modules (CybroOdoo) to the manifest...")
+        # Le choix des extras s'inscrit toujours ; le témoin « installé »
+        # seulement sur un venv qui importe odoo, comme après une
+        # installation : sinon l'installation suivante répondrait « Nothing
+        # to do » sur un venv incomplet.
         if _STATE_AVAILABLE:
-            set_version_installed(
-                self.new_version_odoo,
-                extra=True,
-                python=self.new_version_python,
-                poetry=self.new_version_poetry,
-            )
+            if venv_imports_odoo(self.expected_venv_name):
+                set_version_installed(
+                    self.new_version_odoo,
+                    extra=True,
+                    python=self.new_version_python,
+                    poetry=self.new_version_poetry,
+                )
+            else:
+                _logger.warning(
+                    f"'{self.expected_venv_name}' cannot import odoo: extra"
+                    " modules recorded, version not recorded as installed."
+                )
+                set_version_extra(self.new_version_odoo, True)
         self.execute_log.append("Extra modules (CybroOdoo)")
         return os.system("./script/manifest/update_manifest_local_dev.sh")
 
@@ -860,6 +917,26 @@ def remove_dot_path(path):
 
 def main():
     update = Update()
+    # Tenu jusqu'à la sortie de main(), AVANT toute lecture : les fichiers de
+    # version qu'une installation concurrente réécrit, puis l'état et le venv
+    # qu'elle modifie. Une installation qui a attendu décide donc de la
+    # version visée et de « Nothing to do » d'après ce que l'autre a laissé.
+    # La simple lecture des versions n'attend personne.
+    verrou = None
+    if (
+        update.config.install
+        or update.config.install_dev
+        or update.config.partial_install
+        or update.config.is_in_switch
+        or update.config.force_install
+        or update.config.with_extra
+    ):
+        # Délai invalide ou écoulé : le message suffit, sans trace d'appel.
+        try:
+            verrou = take_install_lock()
+        except InstallLockError as e:
+            _logger.error(str(e))
+            return 1
     _logger.info(f"Work on directory {os.getcwd()}")
     _logger.info("Get data version")
     update.check_version_data()
@@ -936,6 +1013,7 @@ def main():
     if update.config.with_extra and exit_code == 0:
         update.add_extra_to_config_conf()
 
+    release_install_lock(verrou)
     return exit_code
     # TODO ignore this if installation fail
 

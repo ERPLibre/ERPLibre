@@ -535,7 +535,9 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, scheme string) {
 			// La base est publiée telle qu'avant ; sa copie sous la variante
 			// garde cette représentation quand l'autre la remplacera.
 			if cleVariante != "" && varieSurAccept(resp.Header) {
-				if verr := p.Store.Copier(key, cleVariante); verr != nil {
+				if verr := p.Store.CopierVariante(
+					key, cleVariante, r.Header.Get("Accept"),
+				); verr != nil {
 					log.Printf(T("cache : variante de %s non gardée : %v"), u, verr)
 				}
 			}

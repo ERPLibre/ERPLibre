@@ -44,6 +44,8 @@ pyproject.toml
 .erplibre-semver-version
 # State of what this checkout has installed.
 .erplibre-state.json
+# Install lock of this checkout (script/version/update_env_version.py).
+.erplibre-install.lock
 .erplibre-mise-refus
 .erplibre-version
 .odoo-version
