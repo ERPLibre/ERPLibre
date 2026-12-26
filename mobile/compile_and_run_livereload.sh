@@ -83,6 +83,13 @@ fi
 # `cap run` construit l'APK, compilation native comprise : même garde des
 # outils hôtes que compile_and_run.sh (script/mobile/lib_host_tools.sh).
 . ./script/install/lib_non_interactive.sh
+# Le JDK et le SDK Android, que l'installateur de l'application désigne et
+# que Gradle comme le déployeur de `cap run` lisent dans l'environnement
+# (script/mobile/lib_android_sdk.sh). Avant les outils hôtes : sans SDK
+# la compilation ne peut pas aboutir, et l'installateur construit aussi
+# ces outils.
+. ./script/mobile/lib_android_sdk.sh
+el_android_ready "${APP_DIR}" || exit 1
 . ./script/mobile/lib_host_tools.sh
 el_host_tools_ready "${APP_DIR}" || exit 1
 

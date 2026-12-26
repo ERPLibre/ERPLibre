@@ -121,6 +121,17 @@ npx cap open android     # Ouvrir Android Studio
   l'écoute, exposés d'abord, et connexions établies, chacun avec son uid et
   son paquet ; `ss`, sinon `netstat`, sinon `/proc/net`, lus par
   `script/todo/mobile_app_ports.py`
+- **SDK Android et JDK** : `mobile/erplibre_home_mobile/install-android.sh`
+  les installe, sur apt, dnf, pacman ou zypper : le JDK de
+  `android/app/capacitor.build.gradle`, la plateforme et les build-tools de
+  `compileSdkVersion`, le NDK, sous `~/Android/Sdk` à défaut
+  d'`ANDROID_HOME`, avec un bloc balisé dans `~/.bashrc`. Il n'installe que
+  ce qui manque, donc se relance. `--print-sdk-root`, `--print-java-home` et
+  `--check` répondent sans rien installer. `./mobile/install_mobile_dev.sh`
+  le lance ; `./mobile/compile_and_run.sh` l'interroge en premier
+  (`script/mobile/lib_android_sdk.sh`), exporte `ANDROID_HOME` et
+  `JAVA_HOME`, et pose une seule question pour ce qui manque. Un
+  installateur antérieur à ces options n'est jamais lancé
 - **Compilation native, protoc et flatc hôtes** : le manifeste fige
   sentencepiece `v0.2.3` et whisper.cpp `v1.9.6`. sentencepiece `v0.2.3`
   récupère protobuf et flatbuffers et exige un `protoc` et un `flatc`
@@ -129,8 +140,9 @@ npx cap open android     # Ouvrir Android Studio
   `~/.cache/erplibre/<outil>-<version>/`, partagé par tous les worktrees ;
   `--print-path protoc|flatc` en donne le chemin (vide : non requis), que
   Gradle lit. Depuis la racine d'ERPLibre, `./mobile/compile_and_run.sh` les
-  vérifie avant tout (`script/mobile/lib_host_tools.sh`) et pose une seule
-  question pour ce qui manque ; sans terminal, il s'arrête avec la commande.
+  vérifie avant le bundle web, juste après le SDK
+  (`script/mobile/lib_host_tools.sh`), et pose une seule question pour ce
+  qui manque ; sans terminal, il s'arrête avec la commande.
   Jamais le `protobuf-compiler` ni le `flatbuffers-compiler` du système,
   d'autres versions.
   `BUNDLE_SKIP_WHISPER=1` saute toute la compilation native

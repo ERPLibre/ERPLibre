@@ -1856,9 +1856,7 @@ class Depot:
         signale.
         """
         if self.mode == "direct":
-            self.runner.run(
-                ["install", "-D", "-m", "0644", str(src), str(dest)]
-            )
+            self.runner.run(["install", "-D", "-m", "0644", str(src), str(dest)])
             return
         if self.mode == "volume":
             # vol-create refuse un nom déjà pris ; install, lui, remplace.
@@ -1876,9 +1874,7 @@ class Depot:
                     prefixe="erplibre-vol-",
                 ) as xml:
                     self.virsh("vol-create", self.pool, xml)
-                self.virsh(
-                    "vol-upload", "--pool", self.pool, dest.name, str(src)
-                )
+                self.virsh("vol-upload", "--pool", self.pool, dest.name, str(src))
             else:
                 self.runner.run(
                     ["install", "-D", "-m", "0644", str(src), str(dest)],
@@ -3096,9 +3092,7 @@ def download_image(
     # fini : un vol-upload coupé laisse un volume de la bonne taille, rempli
     # de zéros ou d'un en-tête qcow2 vide, que rien d'autre ne distingue.
     interrompue = (
-        depot is not None
-        and dest.exists()
-        and depot.publication_interrompue(dest)
+        depot is not None and dest.exists() and depot.publication_interrompue(dest)
     )
     if interrompue:
         print(
@@ -4726,12 +4720,12 @@ TOOL_GUIDE: dict[str, tuple[str, tuple[tuple[str, str, str], ...]]] = {
         "Émulateur Android",
         (
             (
-                "~/android/emulator/emulator -avd erplibre",
+                "$ANDROID_HOME/emulator/emulator -avd erplibre",
                 "ouvrir l'AVD (par ssh -XC)",
                 "open the AVD (over ssh -XC)",
             ),
             (
-                "~/android/platform-tools/adb devices",
+                "$ANDROID_HOME/platform-tools/adb devices",
                 "voir l'émulateur en marche",
                 "see the running emulator",
             ),

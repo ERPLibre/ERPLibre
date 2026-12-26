@@ -400,13 +400,21 @@ class TestToolDiscoverability(unittest.TestCase):
     def test_the_sdk_is_shared_with_the_desktop_session(self):
         """install-android.sh écrit ses exports dans ~/.bashrc, que GNOME ne
         lit pas : sans environment.d, Android Studio lancé depuis le menu
-        proposerait de télécharger un SECOND SDK."""
-        cmd = self.todo._qemu_android_studio_remote_cmd()
+        proposerait de télécharger un SECOND SDK. Le SDK que l'installateur
+        désigne y est écrit, et non un chemin figé."""
+        cmd = self.todo._qemu_mobile_remote_cmd()
         self.assertIn(".config/environment.d", cmd)
-        self.assertIn("ANDROID_HOME=", cmd)
-        # Le même emplacement que celui où la compilation mobile l'installe.
-        self.assertIn("/android", cmd)
-        self.assertIn("ANDROID_HOME", self.todo._qemu_mobile_remote_cmd())
+        self.assertIn("ANDROID_HOME=%s", cmd)
+        self.assertIn("install-android.sh --print-sdk-root", cmd)
+        self.assertNotIn("$HOME/android", cmd)
+        # Écrit après l'affectation d'ANDROID_HOME, dans la même chaîne de
+        # « && » : un --print-java-home en échec n'écrit rien.
+        affecte = cmd.index('ANDROID_HOME="$(bash ')
+        ecrit = cmd.index("10-erplibre-android.conf")
+        self.assertLess(affecte, ecrit)
+        self.assertNotIn(";", cmd[affecte:ecrit])
+        studio = self.todo._qemu_android_studio_remote_cmd()
+        self.assertNotIn("$HOME/android", studio)
 
     def test_the_log_says_where_it_landed(self):
         pycharm = self.todo._qemu_pycharm_remote_cmd()
@@ -444,24 +452,22 @@ class TestMobileBuild(unittest.TestCase):
         # service ne demande pas d'écran. Apertus non plus — il répond sur
         # une API HTTP, et c'est par elle qu'on s'en sert.
 
-    def test_it_is_bounded_to_apt(self):
-        """install-android.sh du dépôt mobile commence par « sudo apt install
-        openjdk-17-jdk » : ailleurs il s'arrête là."""
-        for distro in ("fedora", "rocky", "opensuse", "arch"):
-            self.assertNotIn(
-                "mobile",
-                self.todo._qemu_tools_for(self.all, "amd64", "gnome", distro),
-                distro,
-            )
-        self.assertIn(
-            "mobile",
-            self.todo._qemu_tools_for(self.all, "amd64", "gnome", "ubuntu"),
-        )
+    def test_it_follows_the_families_of_the_installer(self):
+        """install-android.sh du dépôt mobile porte les paquets d'apt, dnf,
+        pacman et zypper : la compilation et l'émulateur s'offrent aux
+        quatre familles."""
+        for distro in ("ubuntu", "fedora", "rocky", "opensuse", "arch"):
+            for key in ("mobile", "avd"):
+                self.assertIn(
+                    key,
+                    self.todo._qemu_tools_for(self.all, "amd64", "gnome", distro),
+                    distro,
+                )
 
     def test_debian_is_excluded_inside_the_apt_family(self):
-        """Les noms de JDK sont ceux d'Ubuntu : Debian 12 n'a pas
-        openjdk-21-jdk, Debian 13 n'a plus openjdk-17-jdk. L'émulateur
-        partage le même SDK, donc le même sort."""
+        """Debian 12 n'a pas openjdk-21-jdk, et les modules de Capacitor 8
+        compilent en Java 21. L'émulateur partage le même SDK, donc le même
+        sort."""
         for key in ("mobile", "avd"):
             self.assertNotIn(
                 key,
@@ -483,7 +489,7 @@ class TestMobileBuild(unittest.TestCase):
 
     def test_it_coexists_with_android_studio(self):
         """Combinaison croisée : la VM graphique reçoit les deux, et un seul
-        SDK — celui de $HOME/android, que ANDROID_HOME désigne."""
+        SDK — celui que l'installateur désigne, par ANDROID_HOME."""
         got = self.todo._qemu_tools_for(self.all, "amd64", "gnome", "ubuntu")
         self.assertIn("android", got)
         self.assertIn("mobile", got)
@@ -643,13 +649,18 @@ class TestMobileBuild(unittest.TestCase):
         ):
             self.assertIn(step, cmd, step)
 
-    def test_the_platform_comes_from_the_project(self):
-        """L'installateur amont pose android-34, variables.gradle demande
-        compileSdk 36 : on lit le chiffre plutôt que de le figer."""
+    def test_the_sdk_and_jdk_come_from_the_installer(self):
+        """La plateforme, le JDK et la racine du SDK sont ceux de
+        install-android.sh : la commande ne les fige ni ne les recalcule.
+        Un installateur qui ignore --print-sdk-root arrête l'étape en le
+        nommant, au lieu d'installer en aveugle."""
         cmd = self.todo._qemu_mobile_remote_cmd()
-        self.assertIn("android/variables.gradle", cmd)
-        self.assertIn("platforms;android-$v", cmd)
-        self.assertNotIn("platforms;android-36", cmd)
+        self.assertIn("install-android.sh --print-sdk-root", cmd)
+        self.assertIn("install-android.sh --print-java-home", cmd)
+        self.assertIn("answers no --print-sdk-root", cmd)
+        self.assertNotIn("platforms;android-", cmd)
+        self.assertNotIn("openjdk-21-jdk", cmd)
+        self.assertNotIn("/usr/lib/jvm", cmd)
 
     def test_the_apk_is_the_proof(self):
         """Une tâche Gradle peut rendre 0 sans rien produire."""
@@ -771,9 +782,9 @@ class TestAndroidEmulator(unittest.TestCase):
     def test_the_printed_commands_use_absolute_paths(self):
         """« ssh hôte 'commande' » ne lit ni ~/.profile ni ~/.bashrc — Ubuntu y
         met même un « return » pour les shells non interactifs. Une commande
-        affichée qui compte sur le PATH répond « command not found ». Vécu."""
-        self.assertIn("$HOME/android/emulator/emulator", self.cmd)
-        self.assertIn("$HOME/android/platform-tools/adb", self.cmd)
+        affichée qui compte sur le PATH répond « command not found »."""
+        self.assertIn("$ANDROID_HOME/emulator/emulator", self.cmd)
+        self.assertIn("$ANDROID_HOME/platform-tools/adb", self.cmd)
         self.assertNotIn('"emulator -avd', self.cmd)
         self.assertNotIn('"adb install', self.cmd)
 

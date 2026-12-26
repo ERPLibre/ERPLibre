@@ -959,8 +959,7 @@ TRANSLATIONS = {
     "Restart the deck program after a game? {value} (invalid) (y/n): ": {
         "fr": "Relancer le programme du deck après un jeu ? {value} (invalide)"
         " (o/n) : ",
-        "en": "Restart the deck program after a game? {value} (invalid)"
-        " (y/n): ",
+        "en": "Restart the deck program after a game? {value} (invalid) (y/n): ",
     },
     "Restart the deck service now? (Y/n): ": {
         "fr": "Relancer le service du deck maintenant ? (O/n) : ",
@@ -1196,8 +1195,7 @@ TRANSLATIONS = {
         "fr": "ce shell",
         "en": "this shell",
     },
-    "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
-    " then log out and back in": {
+    "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf, then log out and back in": {
         "fr": "poser XDG_CONFIG_HOME dans ~/.config/environment.d/*.conf,"
         " puis fermer et rouvrir la session",
         "en": "set XDG_CONFIG_HOME in ~/.config/environment.d/*.conf,"
@@ -7634,7 +7632,7 @@ TRANSLATIONS = {
     },
     "call_infra_unsupported_os": {
         "fr": "Système « {os} » non pris en charge : {supported} seulement.",
-        "en": "Unsupported system \"{os}\": {supported} only.",
+        "en": 'Unsupported system "{os}": {supported} only.',
     },
     "call_infra_no_systemd": {
         "fr": "systemd absent sur l'hôte : l'installation par paquets et services systemd l'exige.",
@@ -7766,7 +7764,7 @@ TRANSLATIONS = {
     },
     "call_infra_migration_notice": {
         "fr": "Passage de la méthode « {old} » à « {new} » pour {services} : chaque service s'arrête sous l'ancienne méthode et repart sous la nouvelle, avec sa configuration, ses secrets, la base de coturn et les comptes de ntfy. Ces bases sont d'abord copiées dans {backup}/<horodatage>/ ; le cache de ntfy peut être perdu. Si la nouvelle méthode ne démarre pas, l'ancienne revient. Les serveurs Odoo branchés ne sont pas touchés et gardent leurs identifiants.",
-        "en": "Moving from the \"{old}\" method to \"{new}\" for {services}: each service stops under the old method and starts again under the new one, with its configuration, its secrets, coturn's database and ntfy's accounts. Those databases are first copied into {backup}/<timestamp>/; ntfy's cache may be lost. If the new method does not start, the old one comes back. Plugged Odoo servers are not touched and keep their credentials.",
+        "en": 'Moving from the "{old}" method to "{new}" for {services}: each service stops under the old method and starts again under the new one, with its configuration, its secrets, coturn\'s database and ntfy\'s accounts. Those databases are first copied into {backup}/<timestamp>/; ntfy\'s cache may be lost. If the new method does not start, the old one comes back. Plugged Odoo servers are not touched and keep their credentials.',
     },
     "call_infra_ask_migrate": {
         "fr": "Migrer maintenant ?",
@@ -7854,7 +7852,7 @@ TRANSLATIONS = {
     },
     "call_infra_port_busy": {
         "fr": "Le port {port}/{proto} est déjà pris sur l'hôte par « {process} » : libérez-le ou choisissez un autre port.",
-        "en": "Port {port}/{proto} is already taken on the host by \"{process}\": free it or choose another port.",
+        "en": 'Port {port}/{proto} is already taken on the host by "{process}": free it or choose another port.',
     },
     "call_infra_cert_unreadable": {
         "fr": "Certificat illisible : {reason}",
@@ -7870,7 +7868,7 @@ TRANSLATIONS = {
     },
     "call_infra_cert_name_missing": {
         "fr": "Le certificat ne couvre pas le nom « {name} » (il couvre : {names}).",
-        "en": "The certificate does not cover the name \"{name}\" (it covers: {names}).",
+        "en": 'The certificate does not cover the name "{name}" (it covers: {names}).',
     },
     "call_infra_prod_needs_tls": {
         "fr": "La production exige un certificat : Let's Encrypt ou un certificat fourni.",
@@ -7882,19 +7880,19 @@ TRANSLATIONS = {
     },
     "call_infra_acme_method": {
         "fr": "Le défi Let's Encrypt « {method} » ne convient pas ici : certbot seul exige le port 80 libre de nginx, le webroot exige nginx.",
-        "en": "The Let's Encrypt challenge \"{method}\" does not fit here: standalone certbot needs port 80 free of nginx, webroot needs nginx.",
+        "en": 'The Let\'s Encrypt challenge "{method}" does not fit here: standalone certbot needs port 80 free of nginx, webroot needs nginx.',
     },
     "call_infra_dns_plugin": {
         "fr": "Défi DNS : greffon « {plugin} » inconnu ou fichier d'identifiants vide.",
-        "en": "DNS challenge: unknown plugin \"{plugin}\" or empty credentials file.",
+        "en": 'DNS challenge: unknown plugin "{plugin}" or empty credentials file.',
     },
     "call_infra_nginx_name_taken": {
         "fr": "nginx sert déjà « {name} » dans {file}, un site que l'outil n'a pas écrit : rien n'est touché. Retirez ce nom de ce site ou choisissez-en un autre.",
-        "en": "nginx already serves \"{name}\" in {file}, a site the tool did not write: nothing is touched. Remove that name from the site or choose another one.",
+        "en": 'nginx already serves "{name}" in {file}, a site the tool did not write: nothing is touched. Remove that name from the site or choose another one.',
     },
     "call_infra_turns_443": {
         "fr": "Le port 443 est pris par « {holder} » : coturn garde TLS sur le port {port}.",
-        "en": "Port 443 is taken by \"{holder}\": coturn keeps TLS on port {port}.",
+        "en": 'Port 443 is taken by "{holder}": coturn keeps TLS on port {port}.',
     },
     "call_infra_probe_incomplete": {
         "fr": "La lecture de l'hôte est incomplète (connexion coupée, sudo refusé ?) : rien n'est touché.",
@@ -7959,8 +7957,7 @@ TRANSLATIONS = {
     "call_infra_check_cert_staging": {
         "fr": "certificat de TEST de Let's Encrypt ({issuer}) : aucun client"
         " ne le reconnaît",
-        "en": "Let's Encrypt TEST certificate ({issuer}): no client"
-        " trusts it",
+        "en": "Let's Encrypt TEST certificate ({issuer}): no client trusts it",
     },
     "call_infra_check_renewal_ok": {
         "fr": "crochet en place, minuteur {timer} actif",
@@ -8143,7 +8140,7 @@ TRANSLATIONS = {
     },
     "call_infra_ask_email": {
         "fr": "Courriel pour Let's Encrypt (« - » : aucun)",
-        "en": "Email for Let's Encrypt (\"-\": none)",
+        "en": 'Email for Let\'s Encrypt ("-": none)',
     },
     "call_infra_email_none": {
         "fr": "Sans courriel, Let's Encrypt ne pourra prévenir de rien : ni d'un renouvellement qui échoue, ni d'un problème de compte.",
@@ -8304,7 +8301,7 @@ TRANSLATIONS = {
     },
     "call_infra_odoo_database": {
         "fr": "Nom de base invalide : lettres, chiffres, « _ », « . » ou « - », deux caractères au moins, le premier une lettre ou un chiffre.",
-        "en": "Invalid database name: letters, digits, \"_\", \".\" or \"-\", at least two characters, the first a letter or a digit.",
+        "en": 'Invalid database name: letters, digits, "_", "." or "-", at least two characters, the first a letter or a digit.',
     },
     "call_infra_odoo_version": {
         "fr": "Cette base Odoo est en version {version} : seul Odoo 18 est pris en charge. Rien n'est touché.",
@@ -8336,7 +8333,7 @@ TRANSLATIONS = {
     },
     "call_infra_odoo_install_failed": {
         "fr": "Le module erplibre_turn n'est pas installé (état : {state}). « absent » : il n'est pas sur le chemin des addons de cette base, ou la liste des applications n'a pas été mise à jour.",
-        "en": "The erplibre_turn module is not installed (state: {state}). \"absent\": it is not on this database's addons path, or the apps list was not updated.",
+        "en": 'The erplibre_turn module is not installed (state: {state}). "absent": it is not on this database\'s addons path, or the apps list was not updated.',
     },
     "call_infra_odoo_dir": {
         "fr": "Dossier ERPLibre invalide : {directory}. Il faut un chemin absolu, celui qui porte odoo_bin.sh.",
@@ -9534,8 +9531,7 @@ TRANSLATIONS = {
     "Download cache on one or every system: two VMs per system, measure": {
         "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : deux VM"
         " par système, et la mesure",
-        "en": "📦 Download cache on one or every system: two VMs per system,"
-        " measure",
+        "en": "📦 Download cache on one or every system: two VMs per system, measure",
     },
     "Download cache on one or every system: measure, then cut the upstream": {
         "fr": "📦 Cache de téléchargement sur un ou tous les systèmes : mesurer,"
@@ -12510,8 +12506,7 @@ TRANSLATIONS = {
     "The selection screen needs Textual and a terminal: answer by number.": {
         "fr": "L'écran de sélection demande Textual et un terminal : répondre"
         " par numéro.",
-        "en": "The selection screen needs Textual and a terminal: answer by"
-        " number.",
+        "en": "The selection screen needs Textual and a terminal: answer by number.",
     },
     "Space checks or unchecks, F2 checks all, F3 unchecks all, F5 runs, Escape goes back.": {
         "fr": "Espace coche ou décoche, F2 coche tout, F3 décoche tout, F5"
@@ -22251,17 +22246,9 @@ TRANSLATIONS = {
         "fr": "dépôt mobile (manifeste additif)",
         "en": "mobile repository (additive manifest)",
     },
-    "prerequisites of the upstream installer": {
-        "fr": "prérequis de l'installateur amont",
-        "en": "prerequisites of the upstream installer",
-    },
     "Android SDK, licences, NDK": {
         "fr": "SDK Android, licences, NDK",
         "en": "Android SDK, licences, NDK",
-    },
-    "SDK platform required by the project": {
-        "fr": "plateforme SDK réclamée par le projet",
-        "en": "SDK platform required by the project",
     },
     "npm dependencies": {
         "fr": "dépendances npm",
@@ -22311,9 +22298,9 @@ TRANSLATIONS = {
         "fr": "Gradle tourne sur un JDK trop ancien",
         "en": "Gradle running on too old a JDK",
     },
-    "SDK already there (upstream installer replays)": {
-        "fr": "SDK déjà là (l'installateur amont se rejoue)",
-        "en": "SDK already there (upstream installer replays)",
+    "mobile repository older than this ERPLibre (install-android.sh)": {
+        "fr": "dépôt mobile plus ancien que cet ERPLibre (install-android.sh)",
+        "en": "mobile repository older than this ERPLibre (install-android.sh)",
     },
     "protoc or flatc built for the target run on the host (host tools missing)": {
         "fr": "protoc ou flatc construit pour la cible, exécuté sur l'hôte (outils hôtes absents)",
@@ -24743,8 +24730,7 @@ TRANSLATIONS = {
         "en": "Protect it with a generated API key, kept in the vault?",
     },
     "No vault to keep the key in; %s listens on 127.0.0.1 instead.": {
-        "fr": "Aucun coffre où garder la clé ; %s écoute plutôt sur"
-        " 127.0.0.1.",
+        "fr": "Aucun coffre où garder la clé ; %s écoute plutôt sur 127.0.0.1.",
         "en": "No vault to keep the key in; %s listens on 127.0.0.1 instead.",
     },
     "The vault cannot be opened; nothing was run.": {
@@ -24840,8 +24826,7 @@ TRANSLATIONS = {
         "fr": "Aucun Apertus ne se joint sur le port %s de cette cible.",
         "en": "No Apertus can be reached on port %s of this target.",
     },
-    "The API key is missing on the target; Start over sets it again from the"
-    " vault.": {
+    "The API key is missing on the target; Start over sets it again from the vault.": {
         "fr": "La clé d'API manque sur la cible ; Tout recommencer la repose"
         " depuis le coffre.",
         "en": "The API key is missing on the target; Start over sets it again"
@@ -34062,7 +34047,7 @@ TRANSLATIONS = {
             " 0 pour revenir : "
         ),
         "en": (
-            "Repository paths, separated by commas, default {paths}," " 0 to go back: "
+            "Repository paths, separated by commas, default {paths}, 0 to go back: "
         ),
     },
     "No repository given.": {
