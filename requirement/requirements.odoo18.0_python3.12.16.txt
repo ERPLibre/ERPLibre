@@ -110,7 +110,7 @@ virtualenv==21.14.13
 # WebOb 1.8.9 : CVE-2026-44889, CVE-2026-54770, corrigées en 1.8.11.
 webob==1.8.11
 # zeep 4.2.1 : CVE-2026-58501, corrigées en 4.3.3.
-zeep==4.3.3
+zeep==5.0.0
 # oauthlib 3.3.1 : CVE-2026-49264, CVE-2026-49265, CVE-2026-118669,
 # corrigées en 4.0.0 ; CVE-2026-49272 (jeton Bearer du flux « device »
 # obtenu avec un simple client ID) touche aussi 4.0.0, corrigée en 4.0.1.
