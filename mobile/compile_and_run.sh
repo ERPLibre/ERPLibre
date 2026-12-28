@@ -123,6 +123,22 @@
 #       BUNDLE_SKIP_ERPLIBRE=1 CAP_TARGET=<serial> \
 #       ./mobile/compile_and_run.sh --bench --call-probe
 #
+# ── 10. Voice calls (bench) ──────────────────────────────────────────────
+# CALL_VOICE=1, read from the environment, turns the app's voice calls on
+# in the web build (vite.config.ts reads it): the bench APK that m5 of
+# long_test/mobile_bench_calls_spike.py measures with --app call, never a
+# release. It requires --bench: without it, the script stops before any
+# build. Only the web build receives it, like CALL_SPIKE, and that build
+# runs in development mode (`npm run build:dev`): a production build drops
+# the console, and with it the page's [call] lines that m5 reads. Any other
+# value, or none, builds the app as it ships. It combines with
+# --call-probe; an app checkout that does not read it builds without voice
+# calls.
+#
+#   CALL_VOICE=1 MOBILE_APP_DIR=<app checkout> BUNDLE_SKIP_REPOS=1 \
+#       BUNDLE_SKIP_ERPLIBRE=1 CAP_TARGET=<serial> \
+#       ./mobile/compile_and_run.sh --bench
+#
 # ── Progress markers ─────────────────────────────────────────────────────
 # Before each step the script prints one line "==> [n/4] <step>", n from 1
 # to 4: the web bundle (npm, vite and the bundle verifier), the Capacitor
@@ -201,6 +217,18 @@ for argument in "$@"; do
       ;;
   esac
 done
+# CALL_VOICE=1 from the environment turns voice calls on (section 10 of the
+# header); it leaves the environment here, so the web build alone gets it.
+CALL_VOICE_ON=""
+if [[ "${CALL_VOICE:-}" == "1" ]]; then
+  if [[ -z "${TRUST_USER_CA}" ]]; then
+    echo "CALL_VOICE=1 ne vaut que pour une compilation du banc (--bench) :"
+    echo "  CALL_VOICE=1 ./mobile/compile_and_run.sh --bench"
+    exit 1
+  fi
+  CALL_VOICE_ON="oui"
+fi
+unset CALL_VOICE
 
 WORKSPACE="$(pwd)"
 
@@ -223,12 +251,23 @@ echo "Application : $(pwd) ($(git rev-parse --abbrev-ref HEAD 2>/dev/null || ech
 
 echo "==> [1/4] web bundle (npm install, npm run build)"
 npm install
-# CALL_SPIKE ne vaut que pour la compilation web, qui seule le lit.
+# CALL_SPIKE and CALL_VOICE reach the web build only, the one step that
+# reads them. Under CALL_VOICE=1 that build runs in development mode, which
+# keeps the console and the page's [call] lines (section 10 of the header).
+BUILD_ENV=()
+BUILD_SCRIPT=build
 if [[ -n "${CALL_PROBE}" ]]; then
-  CALL_SPIKE=1 npm run build || exit 1
-else
-  npm run build || exit 1
+  BUILD_ENV+=(CALL_SPIKE=1)
 fi
+if [[ -n "${CALL_VOICE_ON}" ]]; then
+  echo "  Appels vocaux allumés (CALL_VOICE=1) : APK du banc pour m5 --app call,"
+  echo "  jamais une version publiée."
+  echo "  Compilation web en mode développement (npm run build:dev) : elle"
+  echo "  garde les lignes [call] que lit m5."
+  BUILD_ENV+=(CALL_VOICE=1)
+  BUILD_SCRIPT=build:dev
+fi
+env "${BUILD_ENV[@]}" npm run "${BUILD_SCRIPT}" || exit 1
 
 # Le transfert des dépôts du manifeste DANS l'application est ce qui fait
 # l'intérêt de son navigateur de code hors ligne, et il peut être vide sans que

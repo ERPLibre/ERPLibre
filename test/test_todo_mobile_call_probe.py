@@ -34,7 +34,12 @@ Ce que ces tests gardent :
   lignes par l'heure du téléphone, et sans elle rien ne se lance ;
 - l'action après l'appareil : Entrée compile, [2] vérifie sans compiler,
   0 annule, le canal 4 par défaut, et un appareil refusé ne pose pas la
-  question.
+  question ;
+- the bench question first: Enter takes the probe, 0 cancels, another
+  answer asks again; [2] offers only the checkouts whose vite.config.ts
+  reads CALL_VOICE, builds `CALL_VOICE=1 compile_and_run.sh --bench` on
+  the chosen device, asks no action, and gives the m5 command after a
+  build that succeeds only.
 """
 
 import contextlib
@@ -155,6 +160,22 @@ class LesCandidats(unittest.TestCase):
             [(r.path, r.branch) for r in rendus],
         )
 
+    def test_a_checkout_reads_call_voice_from_its_vite_config(self):
+        fichiers = {
+            f"{WT_PROBE}/vite.config.ts": 'const v = process.env["CALL_VOICE"];',
+            f"{WT_PLAIN}/vite.config.ts": "export default {};",
+        }
+        self.assertTrue(probe.carries_voice(WT_PROBE, fichiers.get))
+        self.assertFalse(probe.carries_voice(WT_PLAIN, fichiers.get))
+        self.assertFalse(probe.carries_voice(WT_HALF, fichiers.get))
+        rendus = probe.candidates(
+            PORCELAIN,
+            ROOT,
+            _disque(),
+            carries=lambda chemin: probe.carries_voice(chemin, fichiers.get),
+        )
+        self.assertEqual([WT_PROBE], [r.path for r in rendus])
+
     def test_a_bare_block_is_never_a_candidate(self):
         texte = (
             f"worktree {GITDIR}\nbare\n\n"
@@ -173,6 +194,16 @@ class LaCommande(unittest.TestCase):
             f" VITE_DEBUG_DEV=false CAP_TARGET={SERIE}"
             " ./mobile/compile_and_run.sh --bench --call-probe",
             probe.build_command(probe.APP_MOBILE, SERIE),
+        )
+
+    def test_the_voice_command_runs_the_bench_under_call_voice(self):
+        self.assertEqual(
+            "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+            " MOBILE_APP_DIR=mobile/erplibre_home_mobile"
+            " BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
+            f" VITE_DEBUG_DEV=false CAP_TARGET={SERIE}"
+            " CALL_VOICE=1 ./mobile/compile_and_run.sh --bench",
+            probe.build_command(probe.APP_MOBILE, SERIE, voice=True),
         )
 
     def test_values_are_quoted_and_no_target_unsets_it(self):
@@ -492,9 +523,12 @@ class LEntree(unittest.TestCase):
             f"worktree {self.worktree}\nHEAD {'2' * 40}\ndetached\n"
         )
 
-    def jouer(self, reponses, code=0, cible=(SERIE, True), epreuve=None):
+    def jouer(self, reponses, code=0, cible=(SERIE, True), epreuve=None, banc=""):
         """(code rendu, exécuteur, choix de l'appareil, sortie).
-        `epreuve` est le rendu de check_launch, doublé dans self.epreuve."""
+        `epreuve` est le rendu de check_launch, doublé dans self.epreuve.
+        `banc`, the answer to the bench question that comes first, goes
+        before `reponses`, and its prompt stays out of self.invites; None
+        leaves that question to `reponses` and its prompt in."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
         todo.execute.exec_command_live.return_value = code
@@ -513,11 +547,16 @@ class LEntree(unittest.TestCase):
                 "check_launch",
                 return_value=epreuve or (True, DEMARRE, probe.Verdict(probe.UNSEEN)),
             ) as self.epreuve,
-            mock.patch("builtins.input", side_effect=reponses) as entree,
+            mock.patch(
+                "builtins.input",
+                side_effect=reponses if banc is None else [banc, *reponses],
+            ) as entree,
             contextlib.redirect_stdout(sortie),
         ):
             rendu = todo._mobile_call_probe_build()
         self.invites = [appel[0][0] for appel in entree.call_args_list]
+        if banc is not None:
+            self.invites = self.invites[1:]
         return rendu, todo.execute, appareil, sortie.getvalue()
 
     def test_enter_builds_the_main_checkout_on_the_chosen_device(self):
@@ -581,8 +620,10 @@ class LEntree(unittest.TestCase):
         self.assertIsNone(rendu)
         appareil.assert_not_called()
         execute.exec_command_live.assert_not_called()
-        self.assertEqual(1, len(sortie.strip().splitlines()))
-        self.assertIn("dev/mobile_call_probe", sortie)
+        lignes = sortie.strip().splitlines()
+        self.assertEqual("Which call bench to build:", lignes[0])
+        self.assertEqual(1, len(lignes[3:]))
+        self.assertIn("dev/mobile_call_probe", lignes[3])
 
     def test_the_action_comes_after_the_device(self):
         self._sonde(self.principal)
@@ -757,6 +798,113 @@ class LEntree(unittest.TestCase):
         )
         self.assertNotIn("The launch failed", sortie)
 
+    def _voix(self, depot, lit=True):
+        """A vite.config.ts in `depot`, which reads CALL_VOICE when `lit`."""
+        os.makedirs(depot, exist_ok=True)
+        texte = 'process.env["CALL_VOICE"] === "1"' if lit else "export default {}"
+        Path(depot, probe.VOICE_FILE).write_text(texte, encoding="utf-8")
+
+    def test_the_bench_question_comes_first_and_enter_takes_the_probe(self):
+        self._sonde(self.principal)
+        rendu, execute, _, sortie = self.jouer(["", "", ""], banc=None)
+        self.assertEqual(0, rendu)
+        self.assertEqual("Bench, Enter for 1, 0 to cancel: ", self.invites[0])
+        self.assertEqual(
+            "Checkout number, Enter for 1, 0 to cancel: ", self.invites[1]
+        )
+        self.assertIn("[1] The call probe of phase 0 (default)", sortie)
+        self.assertIn(
+            "[2] The real app with voice calls on (CALL_VOICE=1, for m5 --app call)",
+            sortie,
+        )
+        self.assertLess(
+            sortie.index("Which call bench to build:"),
+            sortie.index("App checkouts that carry the call probe:"),
+        )
+        execute.exec_command_live.assert_called_once_with(
+            probe.build_command(probe.APP_MOBILE, SERIE),
+            source_erplibre=False,
+        )
+
+    def test_zero_at_the_bench_builds_nothing(self):
+        self._sonde(self.principal)
+        rendu, execute, appareil, sortie = self.jouer([], banc="0")
+        self.assertIsNone(rendu)
+        appareil.assert_not_called()
+        execute.exec_command_live.assert_not_called()
+        self.assertIn("Cancelled.", sortie)
+        self.assertNotIn("App checkouts", sortie)
+
+    def test_an_unknown_bench_asks_again(self):
+        self._sonde(self.principal)
+        _, execute, _, sortie = self.jouer(["3", "1", "", ""], banc=None)
+        self.assertIn("Unknown choice: 3", sortie)
+        self.assertEqual(2, self.invites.count("Bench, Enter for 1, 0 to cancel: "))
+        execute.exec_command_live.assert_called_once()
+
+    def test_the_voice_bench_builds_only_a_checkout_that_reads_call_voice(self):
+        self._sonde(self.principal)
+        self._sonde(self.worktree)
+        self._voix(self.principal, lit=False)
+        self._voix(self.worktree)
+        rendu, execute, appareil, sortie = self.jouer(["", "1"], banc="2")
+        self.assertEqual(0, rendu)
+        appareil.assert_called_once_with(serial_required=True)
+        self.assertIn(
+            "App checkouts that turn voice calls on with CALL_VOICE=1:", sortie
+        )
+        self.assertIn(f"[1] {self.worktree} (detached at {'2' * 12})", sortie)
+        self.assertNotIn(f"{probe.APP_MOBILE} (", sortie)
+        self.assertEqual(["Checkout number, 0 to cancel: "] * 2, self.invites)
+        execute.exec_command_live.assert_called_once_with(
+            probe.build_command(self.worktree, SERIE, voice=True),
+            source_erplibre=False,
+        )
+        annonce = sortie.index("Building the bench APK of the app with voice calls on")
+        self.assertLess(
+            annonce,
+            sortie.index(
+                f"long_test/mobile_bench_calls_spike.py --serial {SERIE}"
+                " --measure m5 --app call"
+            ),
+        )
+        self.assertNotIn("What to do with the call probe", sortie)
+        self.assertNotIn("To switch the probe on", sortie)
+        self.epreuve.assert_not_called()
+
+    def test_enter_takes_the_main_checkout_for_the_voice_bench(self):
+        self._voix(self.principal)
+        _, execute, _, _ = self.jouer([""], banc="2")
+        self.assertEqual(
+            "Checkout number, Enter for 1, 0 to cancel: ", self.invites[0]
+        )
+        commande = execute.exec_command_live.call_args[0][0]
+        self.assertIn(f" MOBILE_APP_DIR={probe.APP_MOBILE} ", commande)
+        self.assertTrue(commande.endswith(probe.VOICE_COMMAND), commande)
+
+    def test_no_checkout_reads_call_voice_says_so_in_one_line(self):
+        self._sonde(self.principal)
+        rendu, execute, appareil, sortie = self.jouer([], banc="2")
+        self.assertIsNone(rendu)
+        appareil.assert_not_called()
+        execute.exec_command_live.assert_not_called()
+        lignes = sortie.strip().splitlines()
+        self.assertEqual(1, len(lignes[3:]))
+        self.assertIn("vite.config.ts must turn voice calls on", lignes[3])
+
+    def test_a_failed_voice_build_gives_no_m5_line(self):
+        self._voix(self.principal)
+        rendu, _, _, sortie = self.jouer([""], code=1, banc="2")
+        self.assertEqual(1, rendu)
+        self.assertNotIn("--measure m5", sortie)
+
+    def test_a_cancelled_device_builds_no_voice_bench(self):
+        self._voix(self.principal)
+        rendu, execute, _, sortie = self.jouer([""], cible=(None, False), banc="2")
+        self.assertIsNone(rendu)
+        execute.exec_command_live.assert_not_called()
+        self.assertNotIn("Building the bench APK", sortie)
+
     def test_an_app_not_cloned_is_named(self):
         rendu, _, appareil, sortie = self.jouer([])
         self.assertIsNone(rendu)
@@ -806,6 +954,19 @@ class LEntree(unittest.TestCase):
             "The app could not be stopped ({message}): nothing was launched.",
             "The log could not be cleared ({message}) nor the phone's time"
             " read: nothing was launched.",
+            "Which call bench to build:",
+            "The call probe of phase 0 (default)",
+            "The real app with voice calls on (CALL_VOICE=1, for m5 --app call)",
+            "Bench, Enter for 1, 0 to cancel: ",
+            "No checkout of the mobile app reads CALL_VOICE: its"
+            " vite.config.ts must turn voice calls on under CALL_VOICE=1.",
+            "App checkouts that turn voice calls on with CALL_VOICE=1:",
+            "Building the bench APK of the app with voice calls on"
+            " (CALL_VOICE=1): cleartext HTTP and trust in the user CAs; a"
+            " bench build, never a release.",
+            "To measure the cold start of a call:"
+            " long_test/mobile_bench_calls_spike.py --serial {serial}"
+            " --measure m5 --app call",
         ):
             with self.subTest(cle=cle):
                 entree = todo_i18n.TRANSLATIONS[cle]

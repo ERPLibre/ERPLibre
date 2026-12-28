@@ -66,7 +66,15 @@ Ce que ces tests gardent :
   avant chaque essai et refuse quand la commande échoue ou que `pidof`
   la trouve encore, ne fait appeler le pair qu'après le premier arrêt et
   l'y remet s'il en sort, attend que l'ancienne connexion tombe, sinon
-  refuse, puis chronomètre la nouvelle par son `id` ; m6 cherche la
+  refuse, puis chronomètre la nouvelle par son `id` ; m5 --app call
+  (m5 only) reads the `[call]` lines and leaves the `[spike]` ones,
+  closes the activity by Back with the process alive, refusing an
+  activity that stays open or a process gone, waits for the native call
+  watch and its open socket, read since the run's first Back, refusing
+  before the peer rings without either, has the peer ring, taps
+  only an Answer that sits beside a Decline after two reads agree, never
+  by `am start` nor a `call_answer` extra, refuses without a ring, and
+  notes a page that writes no line ; m6 cherche la
   ligne `pip_mode` active et `pip_action`, n'annonce l'attente de
   `pip_action` qu'en son absence, et compte `videoFramesDecoded` sur les
   lignes `stats` reçues de l'entrée en PiP à `pip_action`, « not
@@ -830,6 +838,81 @@ class FauxPairM5:
             0.2,
             bool(etablies),
         )
+
+
+class FauxPairAppel(FauxPairM5):
+    """The peer of m5 on the phase 1 app: out of any call at first, its
+    last connection already dropped; `hangup` after a run ends the call,
+    and its connection drops `lache_apres` seconds later."""
+
+    def __init__(self, horloge, **kw):
+        super().__init__(horloge, **kw)
+        self.fermer()
+        self.ferme = -1e9
+
+    def run(self, commande, **args):
+        if commande == "hangup" and self.lance is not None:
+            self.fermer()
+        return super().run(commande, **args)
+
+
+# A uiautomator dump of an open notification shade, invented: a messaging
+# notification whose Reply is also « Répondre », then the app's call
+# notification, Decline and Answer side by side.
+ECRAN_APPEL = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+<node index="0" text="" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node index="0" text="Nouveau message" class="android.widget.TextView" bounds="[40,120][1040,200]" />
+  <node index="1" text="" class="android.widget.LinearLayout" bounds="[0,300][1080,400]">
+    <node index="0" text="Répondre" class="android.widget.Button" bounds="[0,300][540,400]" />
+    <node index="1" text="Marquer comme lu" class="android.widget.Button" bounds="[540,300][1080,400]" />
+  </node>
+  <node index="2" text="Appel entrant" class="android.widget.TextView" bounds="[40,1500][1040,1580]" />
+  <node index="3" text="" class="android.widget.LinearLayout" bounds="[0,1600][1080,1700]">
+    <node index="0" text="Refuser" class="android.widget.Button" bounds="[0,1600][540,1700]" />
+    <node index="1" text="Répondre" class="android.widget.Button" bounds="[540,1600][1080,1700]" />
+  </node>
+</node>
+</hierarchy>"""
+
+# `dumpsys activity activities` with the app's activity alive, then gone:
+# only a `mLast…` line still names it. Record ids invented.
+ACTIVITES_OUVERTES = """ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+Display #0 (activities from top to bottom):
+  * Task{5e6f7a8 #42 type=standard A=10234:ca.erplibre.home U=0 visible=true}
+    * Hist #0: ActivityRecord{1a2b3c4 u0 ca.erplibre.home/.MainActivity t42}
+  * Task{9b8c7d6 #1 type=home}
+    * Hist #0: ActivityRecord{4d5e6f7 u0 com.android.launcher3/.Launcher t1}
+"""
+ACTIVITES_FERMEES = """ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+Display #0 (activities from top to bottom):
+  * Task{9b8c7d6 #1 type=home}
+    * Hist #0: ActivityRecord{4d5e6f7 u0 com.android.launcher3/.Launcher t1}
+  mLastPausedActivity: ActivityRecord{1a2b3c4 u0 ca.erplibre.home/.MainActivity t42 f}
+"""
+
+# The `[call]` lines of one cold answer, phone clock in ms, invented.
+LIGNES_APPEL = [
+    {"kind": "activity_create", "t": 10_000, "hote": 0.0},
+    {"kind": "boot_join", "t": 11_200, "hote": 0.0},
+    {"kind": "join_start", "t": 11_250, "hote": 0.0},
+    {"kind": "joined", "t": 12_400, "hote": 0.0},
+    {"kind": "first_audio", "t": 12_900, "hote": 0.0},
+]
+
+# The native `[call]` lines of a call watch that takes over the bus when
+# the activity closes: the watch state, then its socket per account.
+# Account digest and phone clock invented.
+ECOUTE_NATIVE = [
+    {"kind": "watch", "state": "native", "accounts": 1, "t": 9_000},
+    {
+        "kind": "watch_socket",
+        "acct": "0f1e2d3c",
+        "event": "open",
+        "code": 0,
+        "t": 9_200,
+    },
+]
 
 
 class FauxPairM1:
@@ -3535,6 +3618,438 @@ class TestCallsSpikeGate(unittest.TestCase):
         with self.assertRaises(self.s.Refus):
             self.s.ids_connexions([{"iceConnectionState": "failed"}])
         self.assertEqual(set(), self.s.ids_connexions([]))
+
+    def essai_m5_appel(
+        self,
+        pair,
+        horloge,
+        journal,
+        ouverte_apres=1,
+        vivant=True,
+        ecran=ECRAN_APPEL,
+        lignes=LIGNES_APPEL,
+        ecoutes=None,
+        avant=(),
+    ):
+        """An Essai of m5 --app call on a fake adb. Each adb argv goes to
+        `journal`. `dumpsys activity activities` shows the app's activity
+        open until `ouverte_apres` Back presses of the run (None: always
+        open); `pidof` finds the process while `vivant`; `cat` of the dump
+        gives `ecran`; `input tap` launches the peer's new connection.
+
+        The logcat gives `lignes` whatever the instant asked, and, read
+        from an instant, the native lines written since then: the Back
+        press that closes the activity writes, stamped with the clock,
+        ECOUTE_NATIVE, or with `ecoutes` its i-th list at the i-th close
+        and nothing past the last. `avant` are native lines written before
+        m5 starts, as when the activity was closed before it."""
+        retours = [0]
+        natives = [dict(e, hote=-1.0) for e in avant]
+        fermetures = [0]
+        logcat = mock.Mock()
+        logcat.evenements.side_effect = lambda depuis=None: (
+            [e for e in natives if depuis is None or e["hote"] >= depuis] + list(lignes)
+        )
+
+        def fermer():
+            if ecoutes is None:
+                ecrites = ECOUTE_NATIVE
+            elif fermetures[0] < len(ecoutes):
+                ecrites = ecoutes[fermetures[0]]
+            else:
+                ecrites = []
+            fermetures[0] += 1
+            natives.extend(dict(e, hote=horloge()) for e in ecrites)
+
+        def run(argv, **_kw):
+            journal.append(list(argv))
+            commande = argv[4:]
+            sortie = ""
+            if commande[:1] == ["pidof"]:
+                if not vivant:
+                    return subprocess.CompletedProcess(argv, 1, stdout="", stderr="")
+                sortie = "4242\n"
+            elif commande[:3] == ["dumpsys", "activity", "activities"]:
+                ouverte = ouverte_apres is None or retours[0] < ouverte_apres
+                sortie = ACTIVITES_OUVERTES if ouverte else ACTIVITES_FERMEES
+            elif commande[:3] == ["input", "keyevent", "KEYCODE_BACK"]:
+                retours[0] += 1
+                if retours[0] == ouverte_apres:
+                    fermer()
+            elif commande[:1] == ["cat"]:
+                sortie = ecran
+            elif commande[:2] == ["input", "tap"]:
+                retours[0] = 0
+                pair.lancer()
+            return subprocess.CompletedProcess(argv, 0, stdout=sortie, stderr="")
+
+        return self.s.Essai(
+            pair,
+            logcat,
+            4,
+            "0123456789ABCDEF",
+            run=run,
+            ask=lambda _invite: "",
+            vider=lambda: None,
+            sleep=horloge.dormir,
+            clock=horloge,
+            app="call",
+        )
+
+    def test_m5_call_app_reads_call_lines(self):
+        """--app call reads the `[call]` lines, native under ErplibreCall
+        and of the page under the console, and leaves the `[spike]` ones;
+        the phone side runs from activity_create to first_audio."""
+        logcat = self.s.Logcat("0123456789ABCDEF", app="call")
+        argv = logcat.argv()
+        self.assertIn("ErplibreCall:V", argv)
+        self.assertIn("Capacitor/Console:V", argv)
+        self.assertNotIn("SpikeCall:V", argv)
+        self.assertIn("SpikeCall:V", self.s.Logcat("0123456789ABCDEF").argv())
+        console = (
+            "1700000001.300  4242  4242 I Capacitor/Console: File: https://localhost/"
+            "assets/index.js - Line 7 - Msg: [call] "
+        )
+        logcat._processus = mock.Mock(
+            stdout=[
+                "1700000000.100  4242  4242 I ErplibreCall: [call]"
+                ' {"kind":"activity_create","t":10000}\n',
+                console + '{"kind":"boot_join","t":11200}\n',
+                "1700000001.400  4242  4242 I SpikeCall: [spike]"
+                ' {"kind":"first_audio","t":11300}\n',
+                console + '{"kind":"join_start","t":11250}\n',
+                console + '{"kind":"joined","t":12400}\n',
+                console + '{"kind":"first_audio","t":12900}\n',
+            ]
+        )
+        logcat._lire()
+        evenements = logcat.evenements()
+        self.assertEqual(
+            ["activity_create", "boot_join", "join_start", "joined", "first_audio"],
+            [e["kind"] for e in evenements],
+        )
+        telephone, etapes = self.s.etapes_appel(evenements)
+        self.assertEqual(2.9, telephone)
+        self.assertEqual(
+            {"boot_join": 1.2, "join_start": 1.25, "joined": 2.4, "first_audio": 2.9},
+            etapes,
+        )
+        self.assertEqual((None, {}), self.s.etapes_appel(evenements[1:]))
+
+    def test_m5_call_app_launch_argv(self):
+        """Each run: Back until the activity is gone with the process
+        alive, the peer rings, the shade opens, two reads agree on the
+        Answer beside Decline, then one tap there; never `am start`,
+        `am force-stop` nor a `call_answer` extra."""
+        horloge = Horloge()
+        pair = FauxPairAppel(horloge, lache_apres=3.0, nouvelle_apres=2.5)
+        journal = []
+        essai = self.essai_m5_appel(pair, horloge, journal)
+        with mock.patch("builtins.print"):
+            conditions = self.s.mesure_m5_appel(essai)
+        commandes = [argv[4:] for argv in journal]
+        self.assertEqual(["adb", "-s", "0123456789ABCDEF", "shell"], journal[0][:4])
+        premier = commandes[: commandes.index(["input", "tap", "810", "1650"]) + 1]
+        self.assertEqual(
+            [
+                ["pidof", self.s.APP],
+                ["dumpsys", "activity", "activities"],
+                ["input", "keyevent", "KEYCODE_BACK"],
+                ["pidof", self.s.APP],
+                ["dumpsys", "activity", "activities"],
+                ["cmd", "statusbar", "expand-notifications"],
+                ["uiautomator", "dump", self.s.CONTENU_UI],
+                ["cat", self.s.CONTENU_UI],
+                ["rm", "-f", self.s.CONTENU_UI],
+                ["uiautomator", "dump", self.s.CONTENU_UI],
+                ["cat", self.s.CONTENU_UI],
+                ["rm", "-f", self.s.CONTENU_UI],
+                ["input", "tap", "810", "1650"],
+            ],
+            premier[-13:],
+        )
+        self.assertEqual(
+            self.s.M5_ESSAIS, commandes.count(["input", "tap", "810", "1650"])
+        )
+        for argv in journal:
+            with self.subTest(argv=argv):
+                self.assertNotIn("start", argv)
+                self.assertNotIn("force-stop", argv)
+                self.assertFalse(any("call_answer" in a for a in argv))
+        self.assertEqual(self.s.M5_ESSAIS, pair.lancements)
+        self.assertEqual(self.s.M5_ESSAIS, pair.commandes.count("call"))
+        self.assertEqual(
+            [
+                "phone first_audio - activity_create < 4 s",
+                "peer first packet - Answer tap < 4 s",
+            ],
+            [nom for nom, _ok, _detail in conditions],
+        )
+        self.assertTrue(self.s.tenu(conditions))
+        self.assertIn("median 2.90 s over 5/5", conditions[0][2])
+        self.assertIn(
+            "  [call] boot_join +1.20 s, join_start +1.25 s, joined +2.40 s,"
+            " first_audio +2.90 s",
+            essai.lignes,
+        )
+        self.assertEqual([], essai.notes)
+
+    def test_m5_call_app_taps_only_the_answer_beside_decline(self):
+        self.assertEqual((810, 1650), self.s.bouton_repondre(ECRAN_APPEL))
+        anglais = ECRAN_APPEL.replace('"Refuser"', '"DECLINE"').replace(
+            'text="Répondre" class="android.widget.Button" bounds="[540,1600]',
+            'text="Answer" class="android.widget.Button" bounds="[540,1600]',
+        )
+        self.assertEqual((810, 1650), self.s.bouton_repondre(anglais))
+        sans_appel = ECRAN_APPEL.replace('"Refuser"', '"Ignorer"')
+        self.assertIsNone(self.s.bouton_repondre(sans_appel))
+        deux = ECRAN_APPEL.replace('"Marquer comme lu"', '"Refuser"')
+        self.assertIsNone(self.s.bouton_repondre(deux))
+        self.assertIsNone(self.s.bouton_repondre(""))
+        self.assertIsNone(self.s.bouton_repondre("ERROR: null root node returned"))
+
+    def test_m5_call_app_reads_the_activity_from_hist_lines(self):
+        self.assertTrue(self.s.activite_ouverte(ACTIVITES_OUVERTES))
+        self.assertFalse(self.s.activite_ouverte(ACTIVITES_FERMEES))
+        self.assertFalse(
+            self.s.activite_ouverte(
+                ACTIVITES_OUVERTES.replace("ca.erplibre.home/", "ca.erplibre.homex/")
+            )
+        )
+
+    def test_m5_call_app_refuses_an_activity_that_stays_open(self):
+        horloge = Horloge()
+        pair = FauxPairAppel(horloge)
+        journal = []
+        essai = self.essai_m5_appel(pair, horloge, journal, ouverte_apres=None)
+        with mock.patch("builtins.print"), self.assertRaises(self.s.Refus) as e:
+            self.s.mesure_m5_appel(essai)
+        self.assertIn(
+            f"still open after {self.s.M5_RETOURS} Back presses", str(e.exception)
+        )
+        retours = [a for a in journal if a[4:] == ["input", "keyevent", "KEYCODE_BACK"]]
+        self.assertEqual(self.s.M5_RETOURS, len(retours))
+        self.assertNotIn("call", pair.commandes)
+
+    def test_m5_call_app_refuses_a_process_not_running(self):
+        horloge = Horloge()
+        pair = FauxPairAppel(horloge)
+        journal = []
+        essai = self.essai_m5_appel(pair, horloge, journal, vivant=False)
+        with mock.patch("builtins.print"), self.assertRaises(self.s.Refus) as e:
+            self.s.mesure_m5_appel(essai)
+        self.assertIn("is not running", str(e.exception))
+        self.assertIn("CALL_VOICE=1", str(e.exception))
+        self.assertEqual(
+            [["dumpsys", "package", self.s.APP], ["pidof", self.s.APP]],
+            [a[4:] for a in journal],
+        )
+
+    def test_m5_call_app_waits_native_watch(self):
+        """After the activity closes, m5 waits M5_ECOUTE s at most for the
+        native watch line and its open socket, read since the first Back
+        of the run; without either, it refuses before the peer rings and
+        names what failed. A line of an earlier run, a watch with no
+        account or a watch off does not count."""
+        sans_relais = "the native call watch did not take over"
+        sans_socket = "opened no socket"
+        montre, socket_ouvert = ECOUTE_NATIVE
+        for nom, ecoutes, attendu, appels in (
+            ("no line", [[]], sans_relais, 0),
+            ("no account", [[dict(montre, accounts=0), socket_ouvert]], sans_relais, 0),
+            ("off", [[dict(montre, state="off"), socket_ouvert]], sans_relais, 0),
+            ("page", [[dict(montre, state="page"), socket_ouvert]], sans_relais, 0),
+            ("no socket", [[montre]], sans_socket, 0),
+            (
+                "socket closed",
+                [[montre, dict(socket_ouvert, event="close")]],
+                sans_socket,
+                0,
+            ),
+            ("first run only", [ECOUTE_NATIVE], sans_relais, 1),
+        ):
+            with self.subTest(nom):
+                horloge = Horloge()
+                pair = FauxPairAppel(horloge)
+                journal = []
+                essai = self.essai_m5_appel(pair, horloge, journal, ecoutes=ecoutes)
+                with mock.patch("builtins.print"), self.assertRaises(self.s.Refus) as e:
+                    self.s.mesure_m5_appel(essai)
+                self.assertIn(attendu, str(e.exception))
+                self.assertIn(f"within {self.s.M5_ECOUTE} s", str(e.exception))
+                self.assertEqual(appels, pair.commandes.count("call"))
+                fermee = max(
+                    i
+                    for i, a in enumerate(journal)
+                    if a[4:] == ["input", "keyevent", "KEYCODE_BACK"]
+                )
+                self.assertFalse(
+                    any(a[4:5] == ["cmd"] for a in journal[fermee:]), journal[fermee:]
+                )
+        self.assertEqual(5, self.s.M5_ECOUTE)
+
+    def test_m5_call_app_reads_the_watch_of_an_activity_already_closed(self):
+        """An activity already closed before m5 (Back pressed by hand, or
+        reclaimed by Android) took the watch over before the run: m5 reads
+        the last watch state since the logcat started, and refuses with
+        what to do when it is not an open native watch."""
+        montre, socket_ouvert = ECOUTE_NATIVE
+        with self.subTest("native, socket open"):
+            horloge = Horloge()
+            pair = FauxPairAppel(horloge)
+            journal = []
+            essai = self.essai_m5_appel(
+                pair, horloge, journal, ouverte_apres=0, avant=ECOUTE_NATIVE
+            )
+            with mock.patch("builtins.print"):
+                self.s.mesure_m5_appel(essai)
+            self.assertEqual(self.s.M5_ESSAIS, pair.commandes.count("call"))
+            self.assertFalse(
+                any(a[4:] == ["input", "keyevent", "KEYCODE_BACK"] for a in journal)
+            )
+        for nom, avant, attendu in (
+            ("no line", [], "was already closed"),
+            (
+                "page since",
+                [montre, socket_ouvert, dict(montre, state="page")],
+                "was already closed",
+            ),
+            (
+                "socket closed since",
+                [montre, socket_ouvert, dict(socket_ouvert, event="close")],
+                "opened no socket",
+            ),
+        ):
+            with self.subTest(nom):
+                horloge = Horloge()
+                pair = FauxPairAppel(horloge)
+                essai = self.essai_m5_appel(
+                    pair, horloge, [], ouverte_apres=0, avant=avant
+                )
+                with mock.patch("builtins.print"), self.assertRaises(self.s.Refus) as e:
+                    self.s.mesure_m5_appel(essai)
+                self.assertIn(attendu, str(e.exception))
+                self.assertEqual(0, pair.commandes.count("call"))
+
+    def test_m5_call_app_refuses_without_a_ring(self):
+        horloge = Horloge()
+        pair = FauxPairAppel(horloge)
+        journal = []
+        essai = self.essai_m5_appel(
+            pair, horloge, journal, ecran=ECRAN_APPEL.replace('"Refuser"', '"x"')
+        )
+        with mock.patch("builtins.print"), self.assertRaises(self.s.Refus) as e:
+            self.s.mesure_m5_appel(essai)
+        self.assertIn("no call notification with « Répondre »", str(e.exception))
+        commandes = [a[4:] for a in journal]
+        self.assertEqual(["cmd", "statusbar", "collapse"], commandes[-1])
+        self.assertFalse(any(c[:2] == ["input", "tap"] for c in commandes))
+        self.assertEqual("hangup", pair.commandes[-1])
+        self.assertGreaterEqual(horloge.t, self.s.ATTENTE_INVITATION)
+
+    def test_m5_call_app_notes_a_page_without_lines(self):
+        horloge = Horloge()
+        pair = FauxPairAppel(horloge)
+        essai = self.essai_m5_appel(pair, horloge, [], lignes=LIGNES_APPEL[:1])
+        with mock.patch("builtins.print"):
+            conditions = self.s.mesure_m5_appel(essai)
+        self.assertIsNone(conditions[0][1])
+        self.assertEqual(1, len(essai.notes))
+        self.assertIn("no [call] line of the page", essai.notes[0])
+
+    def test_m5_call_app_reaches_the_logcat_and_the_essai(self):
+        recus = []
+
+        def jouer(essai, *_args):
+            recus.append(essai.app)
+            return [("m5", [("x", True, "y")])]
+
+        with (
+            mock.patch.object(self.s, "ouvrir", return_value=(mock.Mock(), 4)),
+            mock.patch.object(self.s, "Logcat") as logcat,
+            mock.patch.object(self.s, "jouer", jouer),
+            mock.patch("builtins.print"),
+        ):
+            code = self.s.main(
+                ["--serial", "0123456789ABCDEF", "--measure", "m5", "--app", "call"]
+            )
+        self.assertEqual(0, code)
+        logcat.assert_called_once_with("0123456789ABCDEF", app="call")
+        self.assertEqual(["call"], recus)
+
+    def test_m5_call_app_applies_to_m5_only(self):
+        for argv in (["--measure", "m1", "--app", "call"], ["--app", "call"]):
+            with self.subTest(argv=argv):
+                with mock.patch("sys.stderr"), self.assertRaises(SystemExit) as fin:
+                    self.s.main(["--serial", "0123456789ABCDEF", *argv])
+                self.assertEqual(2, fin.exception.code)
+
+    def ouvrir_appel(self, canal, genre):
+        """`ouvrir` for m5 --app call on a running bench, with --channel
+        `canal` (None: left out) whose channel_type reads `genre`; returns
+        (result or the Refus, the mock of type_de_canal)."""
+        args = mock.Mock(
+            root=Path("/nonexistent/erplibre"), serial="X", channel=canal, app="call"
+        )
+        with (
+            mock.patch.object(
+                self.s.mb,
+                "load_state",
+                return_value=({"ports": {"odoo": 18069}}, None),
+            ),
+            mock.patch.object(
+                self.s.mb,
+                "load_env",
+                return_value=({"BENCH_CALLPEER_TOKEN": "jeton"}, None),
+            ),
+            mock.patch.object(self.s.srv, "health_odoo", return_value=True),
+            mock.patch.object(
+                self.s.srv, "callpeer_url", return_value="http://127.0.0.1:18090"
+            ),
+            mock.patch.object(self.s.srv, "health_callpeer", return_value=True),
+            mock.patch.object(self.s, "adb_connecte", return_value=True),
+            mock.patch.object(self.s, "conversation_directe", return_value=4),
+            mock.patch.object(
+                self.s, "type_de_canal", return_value=genre
+            ) as type_de_canal,
+        ):
+            try:
+                return self.s.ouvrir(args, run=mock.Mock()), type_de_canal
+            except self.s.Refus as e:
+                return e, type_de_canal
+
+    def test_m5_call_app_refuses_a_channel_that_is_not_a_chat(self):
+        """Hanging up the peer ends the phone's call in a chat only: in a
+        group channel the phone stays in the call and run 2 never rings."""
+        for genre, lu in (
+            ("channel", "channel"),
+            ("group", "group"),
+            (None, "not found"),
+        ):
+            with self.subTest(genre=genre):
+                refus, _ = self.ouvrir_appel(9, genre)
+                self.assertIsInstance(refus, self.s.Refus)
+                self.assertEqual(
+                    "m5 --app call needs a chat channel, the bench_phone–bench_peer"
+                    f" chat by default: channel 9 is {lu}; leave out --channel,"
+                    " then run m5 again",
+                    str(refus),
+                )
+
+    def test_m5_call_app_takes_a_chat_channel_or_the_default_chat(self):
+        (_, canal), type_de_canal = self.ouvrir_appel(9, "chat")
+        self.assertEqual(9, canal)
+        (_, canal), type_de_canal = self.ouvrir_appel(None, None)
+        self.assertEqual(4, canal)
+        type_de_canal.assert_not_called()
+
+    def test_channel_type_reads_discuss_channel(self):
+        run = mock.Mock()
+        with mock.patch.object(self.s.srv, "psql", return_value="chat") as psql:
+            self.assertEqual("chat", self.s.type_de_canal(9, run))
+        self.assertEqual({"canal": 9}, psql.call_args.kwargs["variables"])
+        with mock.patch.object(self.s.srv, "psql", return_value=""):
+            self.assertIsNone(self.s.type_de_canal(9, run))
 
     def essai_m6(self, horloge, evenements, invites, reponse="y"):
         """Un Essai de m6 : un pair qui reçoit déjà, un logcat qui rend

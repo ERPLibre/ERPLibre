@@ -113,7 +113,13 @@ npx cap open android     # Ouvrir Android Studio
   avec la sonde, depuis le dépôt de l'app ou un de ses worktrees qui la porte
   (`MOBILE_APP_DIR`) ; l'action [2] ferme l'app (`am force-stop`, coupe un
   appel en cours), puis vérifie sur l'appareil qu'un lancement `spike_join`
-  est ignoré (`join_ignored` dans logcat)
+  est ignoré (`join_ignored` dans logcat). Le même [7] propose d'abord le
+  banc [2] : la vraie app aux appels vocaux allumés,
+  `CALL_VOICE=1 ./mobile/compile_and_run.sh --bench`, depuis un dépôt dont
+  `vite.config.ts` lit `CALL_VOICE` ; c'est l'APK que mesure
+  `long_test/mobile_bench_calls_spike.py --measure m5 --app call`.
+  `CALL_VOICE=1` exige `--bench` et compile le web en mode développement
+  (`npm run build:dev`), qui garde les lignes `[call]`
 - **RAM et CPU des applis** (TODO › Execute › Mobile › [18]) : classement
   par paquet, RAM de `dumpsys meminfo` (PSS, sinon RSS), CPU d'une itération
   de `top` (repli `dumpsys cpuinfo`), lu par `script/todo/mobile_app_top.py`

@@ -59,7 +59,7 @@ boundary.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | the background watch: one pass and its notifications, the standalone copy it runs from, the user units and install plans, the System menu entry [14] |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | the shared confirm-and-run protocol, the systemd configuration precedence, reports saved under `private/diagnostic/`, the sudo flow of the programs that read as root |
 | `mobile_adb.py`, `mobile_menu.py` | the Mobile menu: Android devices over adb, adb over Wi-Fi set up through the cable or paired without one, phone logs filtered on the Stream Deck or the ERPLibre Home app, copied under `private/mobile/` |
-| `mobile_call_probe.py` | the app checkouts that carry the call probe, read from `git worktree list --porcelain`, the command that builds the bench APK with it, and the check that a bench launch is ignored |
+| `mobile_call_probe.py` | the app checkouts that carry the call probe, or that read `CALL_VOICE`, read from `git worktree list --porcelain`, the commands that build the bench APK with the probe or with voice calls on, and the check that a bench launch is ignored |
 | `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
 | `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the export of a reading with its public addresses masked and the comparison of two readings, entry [19] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
@@ -90,7 +90,10 @@ back into two copies.
 ## Call probe build
 
 `TODO › Execute › Mobile › [7] Mobile - Compile the call probe (bench)`
-builds the bench APK with the app's phase 0 call probe:
+first asks which bench to build: `[1]`, Enter's default, the phase 0
+call probe, described below; `[2]`, the real app with voice calls on, at
+the end of this section. The probe build makes the bench APK with the
+app's phase 0 call probe:
 `compile_and_run.sh --bench --call-probe`, without manifest repos or the
 workspace root, whisper.cpp included. It offers only the app checkouts
 that carry the probe, `src/call_probe/` and `android/app/src/callspike/`
@@ -114,6 +117,17 @@ launch count. `join_ignored` with its reason, `not_debuggable` or
 an `activity_create` without `join_ignored`, says the launch joins the
 call, a debuggable build with the probe on. Nothing seen means an APK
 without the probe or an app that did not start.
+
+The bench `[2]` builds the real app with voice calls on, the APK that
+`long_test/mobile_bench_calls_spike.py --measure m5 --app call` measures:
+`CALL_VOICE=1 compile_and_run.sh --bench`, without manifest repos or the
+workspace root. It offers only the app checkouts whose `vite.config.ts`
+reads `CALL_VOICE`, the main one first, then asks for a ready device; it
+asks no action, and after a build that succeeds it gives the m5 command
+on that device. A bench build, never a release: under `CALL_VOICE=1`,
+`compile_and_run.sh` refuses to build without `--bench`, and runs the web
+build in development mode (`npm run build:dev`), which keeps the page's
+`[call]` lines that m5 reads.
 
 ## uiautomator tests
 
@@ -559,7 +573,7 @@ frontière.
 | `system_watch.py`, `system_watch_copie.py`, `system_watch_service.py`, `system_watch_menu.py` | la surveillance en arrière-plan : un passage et ses notifications, la copie autonome qui le lance, les unités utilisateur et leurs plans d'installation, l'entrée [14] du menu Système |
 | `system_plan_menu.py`, `system_conf.py`, `system_rapport.py`, `system_sudo.py` | le protocole commun de confirmation, la priorité des configurations systemd, les rapports sauvés dans `private/diagnostic/`, le flux sudo des programmes qui lisent en root |
 | `mobile_adb.py`, `mobile_menu.py` | le menu Mobile : les appareils Android par adb, adb par Wi-Fi configuré par le câble ou appairé sans câble, les journaux du téléphone filtrés sur le Stream Deck ou l'application ERPLibre Home, copiés dans `private/mobile/` |
-| `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, lus dans `git worktree list --porcelain`, la commande qui construit l'APK du banc avec elle, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
+| `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, ou qui lisent `CALL_VOICE`, lus dans `git worktree list --porcelain`, les commandes qui construisent l'APK du banc avec la sonde ou aux appels vocaux allumés, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
 | `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, l'export d'un relevé aux adresses publiques masquées et la comparaison de deux relevés, l'entrée [19] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
@@ -591,7 +605,10 @@ retomber en deux copies.
 ## Compilation de la sonde d'appel
 
 `TODO › Exécution › Mobile › [7] Mobile - Compiler la sonde d'appel (banc)`
-construit l'APK du banc avec la sonde d'appel de la phase 0 de
+demande d'abord quel banc compiler : `[1]`, défaut d'Entrée, la sonde
+d'appel de la phase 0, décrite ci-dessous ; `[2]`, la vraie application
+aux appels vocaux allumés, à la fin de cette section. La compilation de la
+sonde construit l'APK du banc avec la sonde d'appel de la phase 0 de
 l'application : `compile_and_run.sh --bench --call-probe`, sans dépôt du
 manifeste ni racine du workspace, whisper.cpp compris. Elle ne propose que
 les dépôts de l'application qui portent la sonde, `src/call_probe/` et
@@ -618,6 +635,18 @@ ligne de la page comme `boot_join`, ou un `activity_create` sans
 `join_ignored`, dit que le lancement rejoint l'appel, une compilation
 débogable avec la sonde allumée. Rien de vu : un APK sans la sonde ou une
 application qui n'a pas démarré.
+
+Le banc `[2]` construit la vraie application aux appels vocaux allumés,
+l'APK que mesure `long_test/mobile_bench_calls_spike.py --measure m5 --app
+call` : `CALL_VOICE=1 compile_and_run.sh --bench`, sans dépôt du manifeste
+ni racine du workspace. Il ne propose que les dépôts de l'application dont
+`vite.config.ts` lit `CALL_VOICE`, le principal d'abord, puis demande un
+appareil prêt ; il ne pose pas de question d'action et, après une
+compilation réussie, donne la commande de m5 sur cet appareil. Une
+compilation de banc, jamais une version publiée : sous `CALL_VOICE=1`,
+`compile_and_run.sh` refuse de compiler sans `--bench` et fait la
+compilation web en mode développement (`npm run build:dev`), qui garde les
+lignes `[call]` de la page que lit m5.
 
 ## Tests uiautomator
 
