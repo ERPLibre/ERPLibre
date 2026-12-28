@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -48,6 +49,12 @@ type Meta struct {
 	// laquelle il est rangé (voir CleStatut), pas un champ qu'un tel lecteur
 	// ignore.
 	StatusOnly bool `json:"status_only,omitempty"`
+	// Accept porte, sur la copie d'une REPRÉSENTATION (voir CleVariante),
+	// l'en-tête Accept normalisé qui l'a choisie. Son URL est celle de
+	// l'objet de base : sans ce champ, rien dans le méta ne dit sous quelle
+	// clé la variante se range, et « --recle » ne saurait que la confondre
+	// avec sa base. Vide sur un objet de base.
+	Accept string `json:"accept,omitempty"`
 }
 
 // StatutReel rend le statut gardé, 200 quand le méta n'en porte pas : un méta
@@ -83,26 +90,6 @@ func Key(method, rawURL string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// KeySansHote range un objet sous son CHEMIN, l'hôte écarté.
-//
-// Une liste de miroirs tourne : pacman tire un fichier de « fastly », le
-// suivant de « geo », et une clé qui porte l'hôte réduit alors le cache à
-// néant — même fichier, autre nom, défaut de cache. Le chemin, lui, identifie
-// le fichier sur TOUS les miroirs d'une même distribution :
-// « /core/os/x86_64/bash-5.3-1-x86_64.pkg.tar.zst » nomme le même octet
-// partout, sa version et son architecture étant dans son nom.
-//
-// Réservé aux fichiers dont le NOM porte l'identité — paquets, index de
-// dépôt. L'appliquer à tout ferait entrer en collision les « /index.html » de
-// deux sites sans rapport.
-//
-// Le chemin ENTIER ne suffisait pas : un miroir le préfixe à sa guise —
-// « /rocky/10.2/… », « /mirror/rocky-linux/10.2/… », « /pub/archive/fedora/… »
-// — et le même octet prenait alors deux clés. Seule la FIN du chemin est
-// retenue (voir SegmentsDeCle), ce qui réunit ces copies. La borne varie
-// selon la famille : elle doit garder ce qui distingue deux distributions, ou
-// deux versions d'une même distribution, qui publient un même nom pour
-// d'autres octets.
 // SegmentsDeCle : combien de segments de FIN de chemin identifient un fichier.
 //
 // Six, et pas moins : un chemin Debian en porte exactement six —
@@ -128,27 +115,6 @@ const SegmentsDeCle = 6
 // la borne haute ; celui d'Arch n'appartient qu'à lui.
 const SegmentsDeCleArch = 4
 
-// SegmentsDeCleRPM : les paquets RPM en demandent PLUS.
-//
-// L'arbre « releases » de Fedora est le plus profond :
-// « <version>/Everything/<arch>/os/Packages/<lettre>/<fichier>.rpm », sept
-// segments. Six effacent le numéro de version, et c'est une collision : Fedora
-// garde dans l'arbre d'une version les paquets qu'elle n'a pas reconstruits,
-// sous leur nom d'origine (« .fc41 » dans l'arbre de la 42), mais re-signés
-// avec la clé de la nouvelle version. Même nom, autres octets : la copie
-// gardée pour l'une est servie à l'autre, et dnf la rejette sur sa somme
-// auprès de chaque miroir, puisque tous répondent par la même copie.
-//
-// Sept, et pas plus : sur l'arbre « releases » de Fedora et sur celui de
-// Rocky, la clé commence au numéro de version, et ce qui le précède —
-// « fedora/linux/releases », « pub/rocky » — est le préfixe que chaque miroir
-// écrit à sa guise. Un arbre moins profond — EPEL, CentOS Stream, AlmaLinux —
-// fait entrer dans la clé un segment de ce préfixe (« epel » ou
-// « fedora-epel », « centos-stream » ou rien, « almalinux ») : les mêmes
-// octets servis par deux miroirs y prennent alors deux clés. C'est une copie
-// de trop dans le cache, jamais un paquet servi à la place d'un autre.
-const SegmentsDeCleRPM = 7
-
 // estPaquetArch reconnaît un paquet de la famille pacman à son nom.
 func estPaquetArch(nom string) bool {
 	nom = strings.ToLower(nom)
@@ -156,29 +122,216 @@ func estPaquetArch(nom string) bool {
 		strings.HasSuffix(nom, ".pkg.tar.xz")
 }
 
-func KeySansHote(method string, u *url.URL) string {
-	segments := make([]string, 0, SegmentsDeCleRPM+2)
+// estRPM reconnaît un paquet RPM à son nom, source comprise (« .src.rpm »).
+func estRPM(nom string) bool {
+	return strings.HasSuffix(strings.ToLower(nom), ".rpm")
+}
+
+// segmentsDe découpe le chemin d'une URL en segments non vides : un miroir
+// écrit « /pub/rocky//10.2 », et deux écritures d'un même chemin feraient
+// sinon deux clés.
+func segmentsDe(u *url.URL) []string {
+	segments := make([]string, 0, 12)
 	for _, s := range strings.Split(u.Path, "/") {
-		// Les segments vides tombent : un miroir écrit « /pub/rocky//10.2 »,
-		// et deux écritures d'un même chemin feraient sinon deux clés.
 		if s != "" {
 			segments = append(segments, s)
 		}
 	}
-	borne := SegmentsDeCle
-	if len(segments) > 0 {
-		nom := strings.ToLower(segments[len(segments)-1])
-		switch {
-		case estPaquetArch(nom):
-			borne = SegmentsDeCleArch
-		case strings.HasSuffix(nom, ".rpm"):
-			borne = SegmentsDeCleRPM
+	return segments
+}
+
+// segmentDeVersion reconnaît le segment qui nomme la version d'un arbre RPM :
+// « 44 », « 9.8 », « 10.3 », « 9-stream », « 7.9.2009 », « 16.0 », et les
+// arbres roulants « rawhide » et « tumbleweed », qui n'en portent pas.
+var segmentDeVersion = regexp.MustCompile(
+	`^([0-9]+(\.[0-9]+)*([-_][a-z0-9_.]+)?|rawhide|tumbleweed)$`)
+
+// distributionsDesSegments donne, pour chaque segment de préfixe qui nomme
+// une distribution, son nom canonique. La table est EXACTE, comparée sans
+// casse : un segment qui CONTIENT le nom d'une distribution sans être l'un de
+// ceux-ci — chroot de COPR « fedora-44-x86_64 », dépôt de forge
+// « fedora-tool », organisation « SUSE », projet d'OBS « openSUSE: » — ne
+// désigne pas l'arbre d'une distribution, et le paquet garde son hôte.
+// « fedora-epel » est EPEL, pas Fedora.
+var distributionsDesSegments = map[string]string{
+	"epel":             "epel",
+	"fedora-epel":      "epel",
+	"fedora":           "fedora",
+	"fedora-linux":     "fedora",
+	"fedora-secondary": "fedora",
+	"fedora-archive":   "fedora",
+	"fedora-buffet":    "fedora",
+	"rocky":            "rocky",
+	"rocky-linux":      "rocky",
+	"almalinux":        "almalinux",
+	"centos":           "centos",
+	"centos-stream":    "centos",
+	"opensuse":         "opensuse",
+	"opensuse-full":    "opensuse",
+}
+
+// distributionDuSegment rend le nom canonique de la distribution qu'un segment
+// de préfixe désigne, "" s'il n'en désigne aucune.
+func distributionDuSegment(segment string) string {
+	return distributionsDesSegments[strings.ToLower(segment)]
+}
+
+// arbreConnu reconnaît l'ARBRE d'une distribution, ce qui sépare le segment
+// qui la nomme de celui de la version : « releases », « updates »,
+// « updates/testing », « development », « testing » (EPEL), « distribution/
+// leap », « update/leap », éventuellement sous « ports/<architecture> »
+// d'openSUSE, ou rien. Tout autre arbre — « releases/download » d'une forge,
+// « <projet>/<chroot> » de COPR, « SIGs » — est l'espace d'un tiers qui peut
+// publier un même nom pour d'autres octets.
+var arbreConnu = regexp.MustCompile(
+	`^(|releases|updates|updates/testing|development|testing|` +
+		`(ports/[a-z0-9_]+/)?(distribution|update)/leap(-micro)?)$`)
+
+// cheminDeCleRPM rend le chemin sous lequel un paquet RPM est rangé, et faux
+// quand le chemin ne nomme pas sa distribution.
+//
+// La clé s'ANCRE sur le segment de version, et non sur un nombre fixe de
+// segments de fin : la profondeur d'un arbre varie de cinq segments sous la
+// version (« 9.8/BaseOS/<arch>/os/Packages/<f> ») à sept (arbre de débogage
+// de Fedora, « 44/Everything/<arch>/debug/tree/Packages/<l>/<f> »). Une borne
+// fixe effaçait la version de l'arbre le plus profond — Fedora garde dans
+// l'arbre d'une version les paquets non reconstruits sous leur nom d'origine,
+// re-signés avec la clé de la nouvelle : même nom, autres octets, et dnf
+// rejette sur sa somme la copie gardée pour l'autre version — et gardait un
+// segment de préfixe de miroir dans l'arbre le moins profond.
+//
+// La clé vaut « <distribution>|<arbre>|<version>/<reste> » :
+//   - la VERSION et tout ce qui la suit sont gardés tels quels. La version
+//     est le premier segment qui en a la forme (voir segmentDeVersion), hors
+//     le répertoire d'initiale sous « Packages » (« Packages/3/389-… ») ;
+//   - la DISTRIBUTION est lue dans le dernier segment du préfixe qui en nomme
+//     une, par son nom exact (voir distributionsDesSegments). Rocky et AlmaLinux publient les mêmes
+//     noms « .elN » pour des octets signés autrement, sous la même
+//     arborescence : sans elle, la clé servirait le paquet de l'une à
+//     l'autre ;
+//   - l'ARBRE est ce qui suit ce segment dans le préfixe, « linux » retiré,
+//     et doit être l'un de ceux que publie la distribution (voir
+//     arbreConnu) : « releases », « updates », « updates/testing »,
+//     « development », « distribution/leap ». Ce qui précède la distribution
+//     — « pub/archive », « mirror », « fedora-linux », « opensuse-full » —
+//     est le préfixe que chaque miroir écrit à sa guise, et tombe.
+//
+// Deux arbres servis à la racine se reconnaissent sans nom de distribution :
+// « <n>-stream » est CentOS Stream, et un préfixe en « leap… » ou une version
+// « tumbleweed » sont openSUSE ; leur arbre est alors le préfixe entier.
+// Sinon — EPEL ou un coffre d'AlmaLinux servis à la racine, une forge, koji,
+// COPR, un projet d'OBS — le chemin ne dit pas à qui est le paquet, ou le
+// range dans l'espace d'un tiers dont le nom tomberait avec le préfixe :
+// rangé sans son hôte, il pourrait répondre pour une autre distribution, un
+// autre chroot ou un autre auteur qui publie le même nom. Il garde donc
+// son hôte (voir PortableParChemin) : une copie de trop dans le pire cas,
+// jamais un paquet servi à la place d'un autre.
+func cheminDeCleRPM(segments []string) (string, bool) {
+	version := -1
+	for i := 0; i < len(segments)-1; i++ {
+		if i > 0 && strings.EqualFold(segments[i-1], "Packages") {
+			continue
+		}
+		if segmentDeVersion.MatchString(strings.ToLower(segments[i])) {
+			version = i
+			break
 		}
 	}
-	if len(segments) > borne {
-		segments = segments[len(segments)-borne:]
+	if version < 0 {
+		return "", false
 	}
-	chemin := strings.Join(segments, "/")
+	prefixe := segments[:version]
+	distribution, debutArbre := "", 0
+	for i, s := range prefixe {
+		// « projet: » est la syntaxe d'un projet d'OBS : un espace de
+		// construction propre à son auteur, jamais un préfixe de miroir.
+		if strings.Contains(s, ":") {
+			return "", false
+		}
+		if d := distributionDuSegment(s); d != "" {
+			distribution, debutArbre = d, i+1
+		}
+	}
+	if distribution == "" {
+		v := strings.ToLower(segments[version])
+		switch {
+		case strings.HasSuffix(v, "-stream"):
+			distribution = "centos"
+		case v == "tumbleweed" || contientSegmentLeap(prefixe):
+			distribution = "opensuse"
+		default:
+			return "", false
+		}
+	}
+	arbre := make([]string, 0, len(prefixe))
+	for _, s := range prefixe[debutArbre:] {
+		if !strings.EqualFold(s, "linux") {
+			arbre = append(arbre, strings.ToLower(s))
+		}
+	}
+	if !arbreConnu.MatchString(strings.Join(arbre, "/")) {
+		return "", false
+	}
+	return distribution + "|" + strings.Join(arbre, "/") + "|" +
+		strings.Join(segments[version:], "/"), true
+}
+
+// contientSegmentLeap dit si un préfixe porte l'arbre d'openSUSE Leap
+// (« leap », « leap-micro »), servi à la racine par le site principal.
+func contientSegmentLeap(prefixe []string) bool {
+	for _, s := range prefixe {
+		if strings.HasPrefix(strings.ToLower(s), "leap") {
+			return true
+		}
+	}
+	return false
+}
+
+// KeySansHote range un objet sous son CHEMIN, l'hôte écarté.
+//
+// Une liste de miroirs tourne : pacman tire un fichier de « fastly », le
+// suivant de « geo », et une clé qui porte l'hôte réduit alors le cache à
+// néant — même fichier, autre nom, défaut de cache. Le chemin, lui, identifie
+// le fichier sur TOUS les miroirs d'une même distribution :
+// « /core/os/x86_64/bash-5.3-1-x86_64.pkg.tar.zst » nomme le même octet
+// partout, sa version et son architecture étant dans son nom.
+//
+// Réservé aux fichiers dont le NOM porte l'identité — paquets, index de
+// dépôt. L'appliquer à tout ferait entrer en collision les « /index.html » de
+// deux sites sans rapport.
+//
+// Le chemin ENTIER ne suffit pas : un miroir le préfixe à sa guise —
+// « /rocky/10.2/… », « /mirror/rocky-linux/10.2/… », « /pub/archive/fedora/… »
+// — et le même octet prendrait alors deux clés. Un paquet RPM est rangé sous
+// le chemin que rend cheminDeCleRPM ; tout autre fichier sous la FIN de son
+// chemin, dont la borne varie selon la famille (SegmentsDeCle,
+// SegmentsDeCleArch) : elle garde ce qui distingue deux distributions, ou
+// deux versions d'une même distribution, qui publient un même nom pour
+// d'autres octets.
+func KeySansHote(method string, u *url.URL) string {
+	segments := segmentsDe(u)
+	var chemin string
+	nom := ""
+	if len(segments) > 0 {
+		nom = segments[len(segments)-1]
+	}
+	if cle, ok := cheminDeCleRPM(segments); ok && estRPM(nom) {
+		// Le préfixe « rpm » tient cette forme à part des chemins de fin.
+		chemin = "rpm " + cle
+	} else {
+		borne := SegmentsDeCle
+		if estPaquetArch(nom) {
+			borne = SegmentsDeCleArch
+		}
+		// Un RPM qui ne nomme pas sa distribution garde son chemin entier :
+		// rien n'y distingue le préfixe du miroir de ce qui identifie le
+		// paquet. Il n'arrive ici que par un appel direct, CleDe le rangeant
+		// avec son hôte.
+		if len(segments) > borne && !estRPM(nom) {
+			segments = segments[len(segments)-borne:]
+		}
+		chemin = strings.Join(segments, "/")
+	}
 	if u.RawQuery != "" {
 		chemin += "?" + u.RawQuery
 	}
@@ -210,7 +363,7 @@ func CleDe(method string, u *url.URL) string {
 // chaque fois. La clé de base reste écrite comme avant ; la variante s'y
 // ajoute. Rend "" pour un Accept vide : la requête n'en choisit aucune.
 func CleVariante(key, accept string) string {
-	accept = strings.Join(strings.Fields(strings.ToLower(accept)), " ")
+	accept = normaliserAccept(accept)
 	if accept == "" {
 		return ""
 	}
@@ -218,15 +371,23 @@ func CleVariante(key, accept string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Copier publie sous dst le corps et les métadonnées rangés sous src, par le
+// normaliserAccept rend l'en-tête Accept sous la forme que hache CleVariante :
+// en minuscules, les blancs réduits à une espace.
+func normaliserAccept(accept string) string {
+	return strings.Join(strings.Fields(strings.ToLower(accept)), " ")
+}
+
+// CopierVariante publie sous dst le corps et les métadonnées rangés sous src,
+// le méta marqué de l'en-tête Accept qui choisit cette représentation, par le
 // même temporaire et le même renommage qu'une écriture ordinaire : une copie
 // interrompue ne laisse rien de visible. La date d'usage de src n'est pas
 // touchée.
-func (s *Store) Copier(src, dst string) error {
+func (s *Store) CopierVariante(src, dst, accept string) error {
 	m, err := s.LireMeta(src)
 	if err != nil {
 		return err
 	}
+	m.Accept = normaliserAccept(accept)
 	_, bodyPath := s.paths(src)
 	f, err := os.Open(bodyPath)
 	if err != nil {

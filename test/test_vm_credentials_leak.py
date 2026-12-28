@@ -207,6 +207,7 @@ def _deploie(todo, spec):
 
     todo._qemu_deploy_jobs_cli = jobs_cli
     todo._qemu_deploy_jobs_tui = lambda *a, **k: None
+    todo._qemu_lot_disk_refusal = lambda n: ""
     todo._qemu_resolve_ips = lambda noms, labels=None, **k: {
         n: IPS[n] for n in noms if n in IPS
     }

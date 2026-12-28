@@ -1071,6 +1071,19 @@ class TestDependances(Banc):
         self.assertTrue(charge["dependances"]["a_installer"])
         installer.assert_called_once_with(self.racine, STAMP, echeance=None)
         self.assertEqual(charge["deps"], {"code": 0})
+        self.assertFalse(charge["budget_epuise"])
+
+    def test_budget_epuise_pendant_l_attente_du_verrou(self):
+        self.avancer(
+            "erplibre.git",
+            {f"requirement/poetry.{self.COUPLE}.lock": "deux\n"},
+        )
+        donnees = self.diag()
+        saute = {"code": None, "error": repo_pull.MOTIF_DELAI, "saute_delai": True}
+        with patch.object(repo_pull, "_installer", return_value=(saute, 0)):
+            charge, code = self.appliquer(donnees, approuver_deps=True)
+        self.assertEqual(code, 0, charge)
+        self.assertTrue(charge["budget_epuise"])
 
     def test_lien_redirige_changement_de_version(self):
         source = self.sources["erplibre.git"]
@@ -1098,7 +1111,7 @@ class TestDependances(Banc):
         self.ecrire(venv, "bin/poetry", "")
         appels = []
 
-        def lancer(argv, delai, cwd, env, en_direct=False):
+        def lancer(argv, delai, cwd, env, en_direct=False, pass_fds=()):
             appels.append((argv, {"delai": delai, "cwd": cwd, "env": env}))
             os.makedirs(os.path.join(self.racine, "artifacts"))
             return 0, "ok\n"

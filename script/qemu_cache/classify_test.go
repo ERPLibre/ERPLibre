@@ -303,9 +303,9 @@ func TestDeuxVersionsDeFedoraNePartagentPasLaCle(t *testing.T) {
 	}
 }
 
-// La borne des paquets RPM garde la version SANS perdre la réunion des
-// miroirs : l'arbre « releases » de Fedora, le plus profond, préfixé de deux
-// façons, ne fait toujours qu'une clé.
+// La clé des paquets RPM garde la version SANS perdre la réunion des
+// miroirs : l'arbre « releases » de Fedora, préfixé de deux façons, ne fait
+// toujours qu'une clé.
 func TestLaBorneRPMReunitEncoreLesMiroirs(t *testing.T) {
 	a, _ := url.Parse("https://a.example/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/Packages/o/openexr-libs-3.2.4-3.fc41.x86_64.rpm")
 	b, _ := url.Parse("https://b.example/fedora-buffet/archive/fedora/linux/releases/42/Everything/x86_64/os/Packages/o/openexr-libs-3.2.4-3.fc41.x86_64.rpm")
@@ -314,7 +314,7 @@ func TestLaBorneRPMReunitEncoreLesMiroirs(t *testing.T) {
 	}
 }
 
-// La borne RPM ne déborde pas sur la famille deb : un préfixe de miroir
+// La règle RPM ne déborde pas sur la famille deb : un préfixe de miroir
 // devant « debian/pool/… » ne doit toujours pas faire deux clés.
 func TestLaBorneRPMNeVautQuePourLesRPM(t *testing.T) {
 	a, _ := url.Parse("https://a.example/debian/pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb")

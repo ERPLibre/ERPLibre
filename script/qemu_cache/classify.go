@@ -131,6 +131,31 @@ var parEmpreinteDeDepot = regexp.MustCompile(
 var dernierePublication = regexp.MustCompile(
 	`^/[^/]+/[^/]+/releases/latest/download/[^/]+$`)
 
+// rpmDArbreRoulant reconnaît un paquet RPM d'un arbre ROULANT : Fedora
+// « rawhide », openSUSE « tumbleweed ». Un tel arbre n'a pas de numéro de
+// version dans son chemin, si bien que la même URL nomme le paquet avant et
+// après un changement de clé de signature — Fedora re-signe les paquets de
+// rawhide avec la clé de la version suivante quand elle en détache une — et
+// sert alors d'autres octets sous le même nom.
+//
+// Il est donc VOLATILE, comme un index : repris à l'amont tant qu'il répond,
+// servi hors ligne seul. Et il garde son hôte (voir PortableParChemin) : sous
+// une clé sans hôte, il ne pourrait pas partir avec son validateur, celui
+// d'un miroir ne valant rien pour un autre, et serait retéléchargé en entier
+// à chaque demande ; avec son hôte, un « 304 » le fait sortir du disque.
+func rpmDArbreRoulant(u *url.URL) bool {
+	if !estRPM(path.Base(u.Path)) {
+		return false
+	}
+	for _, s := range segmentsDe(u) {
+		s = strings.ToLower(s)
+		if s == "rawhide" || s == "tumbleweed" {
+			return true
+		}
+	}
+	return false
+}
+
 // Chemins du protocole « smart HTTP » de git. Ce sont des points de
 // NÉGOCIATION : le serveur calcule sa réponse en fonction de ce que le client
 // détient déjà. Rien n'y est réutilisable d'une requête à l'autre, et servir
@@ -190,6 +215,10 @@ func Classify(u *url.URL) Class {
 	if parEmpreinte.MatchString(u.Path) || parEmpreinteDeDepot.MatchString(u.Path) {
 		return ClassImmutable
 	}
+	// Avant les suffixes : « .rpm » le dirait figé.
+	if rpmDArbreRoulant(u) {
+		return ClassVolatile
+	}
 	for _, n := range volatileNames {
 		if name == n {
 			return ClassVolatile
@@ -233,6 +262,13 @@ func PortableParChemin(u *url.URL) bool {
 		return true
 	}
 	name := strings.ToLower(path.Base(u.Path))
+	// Un paquet RPM n'est portable que si son chemin nomme sa distribution
+	// et sa version (voir cheminDeCleRPM), et qu'il n'est pas d'un arbre
+	// roulant (voir rpmDArbreRoulant).
+	if estRPM(name) {
+		_, nomme := cheminDeCleRPM(segmentsDe(u))
+		return nomme && !rpmDArbreRoulant(u)
+	}
 	for _, s := range immutableSuffixes {
 		if strings.HasSuffix(name, s) {
 			return true

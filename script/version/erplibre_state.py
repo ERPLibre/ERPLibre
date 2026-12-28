@@ -91,6 +91,17 @@ def set_version_installed(
     )
 
 
+def set_version_extra(odoo_version: str, extra: bool) -> None:
+    """Inscrit le choix des modules extra d'une version, sans toucher à son
+    témoin « installed » : le choix sert à la fusion des manifestes, qu'un
+    venv soit installé ou non."""
+    state = read_state()
+    entry = state["odoo_versions"].get(odoo_version, _deep_copy(_EMPTY_VERSION_ENTRY))
+    entry["extra"] = extra
+    state["odoo_versions"][odoo_version] = entry
+    write_state(state)
+
+
 def set_version_switched(odoo_version: str) -> None:
     """Record that the workspace was switched to an Odoo version."""
     state = read_state()

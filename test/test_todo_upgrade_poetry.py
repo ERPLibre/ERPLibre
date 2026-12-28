@@ -22,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from script.todo import todo  # noqa: E402
+from script.version import install_lock  # noqa: E402
 
 INSTALLER = "EL_PHASE=poetry ./script/install/install_locally.sh"
 
@@ -79,6 +80,36 @@ class TestUpgradePoetry(unittest.TestCase):
         commandes, questions = self.lancer([0, 1], ["n"])
         self.assertEqual(1, questions)
         self.assertNotIn(INSTALLER, commandes)
+
+    def test_la_mise_a_jour_tourne_sous_le_verrou(self):
+        """pip et poetry_update.py écrivent dans le venv et les verrous
+        Poetry : le verrou d'installation est tenu pendant l'étape, et
+        relâché avant la question qui suit."""
+        tenu = []
+
+        def statut(commande, **kwargs):
+            tenu.append(install_lock.inherited_lock_fd() is not None)
+            return 0
+
+        self.todo.execute.exec_command_live.side_effect = statut
+        with (
+            patch.dict(os.environ),
+            patch("builtins.input", side_effect=["n", "n"]),
+        ):
+            os.environ.pop(install_lock.INSTALL_LOCK_FD_ENV, None)
+            self.todo.upgrade_poetry()
+            self.assertNotIn(install_lock.INSTALL_LOCK_FD_ENV, os.environ)
+        self.assertEqual([False, True], tenu)
+
+    def test_un_verrou_non_obtenu_ne_lance_rien(self):
+        refus = install_lock.InstallLockTimeout("lock held by pid 4242")
+        with patch.object(todo, "install_lock", side_effect=refus):
+            commandes, questions = self.lancer([0], ["n"])
+        self.assertEqual(1, questions)
+        self.assertEqual(1, len(commandes))
+        texte = " ".join(str(c.args) for c in print.call_args_list)
+        self.assertIn("pid 4242", texte)
+        self.assertIn(todo.t("Install lock not obtained:"), texte)
 
 
 if __name__ == "__main__":

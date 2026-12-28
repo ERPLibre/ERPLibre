@@ -4,6 +4,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
@@ -14,18 +16,31 @@ import (
 // « --recle » range à nouveau les objets sous la clé que le service calcule
 // AUJOURD'HUI.
 //
-// LE MANQUE QU'IL COMBLE. La clé d'un fichier portable a changé : seule la fin
-// du chemin compte désormais (voir SegmentsDeCle), là où le chemin entier
-// comptait. Les objets écrits sous l'ancienne règle restent sur le disque mais
-// deviennent introuvables : le service les redemande à l'amont, et l'espace
-// qu'ils occupent ne sert plus personne. La passe les range sous la clé
-// courante, sans rien retélécharger.
+// LE MANQUE QU'IL COMBLE. Quand la règle qui calcule la clé d'un fichier
+// portable change (voir KeySansHote), les objets écrits sous l'ancienne règle
+// restent sur le disque mais deviennent introuvables : le service les
+// redemande à l'amont, et l'espace qu'ils occupent ne sert plus personne. La
+// passe recalcule la clé de chaque objet depuis l'URL de son méta, quelle que
+// soit la règle qui l'avait rangé, et le range sous la clé courante, sans
+// rien retélécharger. Un fichier qui ne se range plus sans son hôte — un RPM
+// d'arbre roulant, ou dont le chemin ne nomme pas la distribution — part de
+// même sous la clé de son URL entière.
 //
 // ELLE FOND AUSSI LES COPIES. Un même fichier vivait sous plusieurs chemins de
 // miroir, donc sous plusieurs clés ; la clé courante les réunit, et deux
 // objets tombent alors au même endroit. Le plus récemment rangé est gardé —
 // les octets sont les mêmes, seule la date de service les sépare — et l'autre
 // rend sa place.
+//
+// LES VARIANTES. La copie d'une représentation choisie par Accept (voir
+// CleVariante) porte l'URL de sa base : CleDe y rend la clé de la BASE, et la
+// déplacer là écraserait la base ou la variante. Son méta porte l'Accept qui
+// l'a choisie, et elle se range sous la variante de la clé courante de sa
+// base. Une variante écrite avant que le méta porte ce champ ne dit pas son
+// Accept : un objet qui annonce « Vary: Accept », sans Accept noté, hors de
+// la clé courante et de toute clé de base d'une règle antérieure (voir
+// cleHistorique), est une telle variante, et reste où il est — introuvable
+// au pire, jamais détruit.
 //
 // CE QU'ELLE NE TOUCHE PAS. Un statut seul est rangé sous CleStatut, qui hache
 // l'URL ENTIÈRE : la règle du chemin ne l'atteint pas, et recalculer sa clé
@@ -50,6 +65,9 @@ type Reclassement struct {
 	Inchanges  int
 	Illisibles int
 	Refus      int
+	// VariantesLaissees : objets laissés en place faute de pouvoir dire s'ils
+	// sont une variante ou une base (voir « LES VARIANTES »).
+	VariantesLaissees int
 	// OctetsRendus : ce que les copies fondues rendent au disque.
 	OctetsRendus int64
 }
@@ -58,9 +76,9 @@ type Reclassement struct {
 func (r Reclassement) Ligne() string {
 	return fmt.Sprintf(
 		"lus %d, déplacés %d, fondus %d (%s rendus), inchangés %d,"+
-			" illisibles %d, refus %d",
+			" illisibles %d, refus %d, variantes laissées %d",
 		r.Lus, r.Deplaces, r.Fondus, HumanBytes(r.OctetsRendus),
-		r.Inchanges, r.Illisibles, r.Refus)
+		r.Inchanges, r.Illisibles, r.Refus, r.VariantesLaissees)
 }
 
 // Recler range chaque objet sous la clé courante. À blanc, rien n'est écrit et
@@ -107,6 +125,14 @@ func (s *Store) Recler(aBlanc bool) (Reclassement, error) {
 			continue
 		}
 		nouvelle := CleDe(m.Method, u)
+		switch {
+		case m.Accept != "":
+			nouvelle = CleVariante(nouvelle, m.Accept)
+		case nouvelle != ancienne && varieSurAccept(m.Header) &&
+			!cleHistorique(ancienne, m.Method, u):
+			r.VariantesLaissees++
+			continue
+		}
 		if nouvelle == ancienne {
 			r.Inchanges++
 			continue
@@ -114,6 +140,39 @@ func (s *Store) Recler(aBlanc bool) (Reclassement, error) {
 		s.deplacer(&r, ancienne, nouvelle, m, aBlanc)
 	}
 	return r, nil
+}
+
+// cleHistorique dit si cle est l'une des clés de BASE qu'une règle antérieure
+// a pu donner à l'URL : l'URL entière, le chemin entier, ou sa fin de quatre,
+// six ou sept segments — la borne de chaque famille avant que la clé d'un RPM
+// s'ancre sur sa version. Une clé de variante hache une clé de base suivie de
+// l'Accept, et ne tombe sur aucune d'elles : un objet sous l'une de ces clés
+// est une base, et se déplace sans risque.
+func cleHistorique(cle, methode string, u *url.URL) bool {
+	if cle == Key(methode, u.String()) {
+		return true
+	}
+	// Le chemin entier, tel quel : la première règle le hachait sans en
+	// retirer ni la barre de tête ni les segments vides.
+	chemins := []string{u.Path}
+	segments := segmentsDe(u)
+	for _, borne := range []int{SegmentsDeCleArch, SegmentsDeCle, 7} {
+		fin := segments
+		if len(fin) > borne {
+			fin = fin[len(fin)-borne:]
+		}
+		chemins = append(chemins, strings.Join(fin, "/"))
+	}
+	for _, chemin := range chemins {
+		if u.RawQuery != "" {
+			chemin += "?" + u.RawQuery
+		}
+		sum := sha256.Sum256([]byte(methode + " path " + chemin))
+		if cle == hex.EncodeToString(sum[:]) {
+			return true
+		}
+	}
+	return false
 }
 
 // deplacer range un objet sous sa nouvelle clé, ou le fond dans la copie qui

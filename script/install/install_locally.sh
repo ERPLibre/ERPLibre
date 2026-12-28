@@ -1,4 +1,25 @@
 #!/usr/bin/env bash
+# Le verrou d'installation du checkout (script/version/install_lock.py) :
+# le script se relance par sa commande « exec », qui prend le verrou, ou le
+# reprend sans attendre quand il est hérité, puis redevient ce script sous le
+# même PID. EL_INSTALL_LOCK_PID égal à $$ dit que c'est fait ; un
+# install_locally.sh enfant a un autre $$ et repasse par elle, qui reprend le
+# verrou hérité. Sans Python 3 utilisable, le script continue sans verrou :
+# une installation ne se bloque pas faute de verrou. Les options données à
+# bash (« bash -x », « bash -e »…) passent à la relance ; « ${a[@]+…} » tient
+# sous « set -u » avec le bash 3.2 de macOS, où un tableau vide y échoue.
+if [[ "${EL_INSTALL_LOCK_PID:-}" != "$$" ]]; then
+    if [[ -f ./script/version/install_lock.py ]] \
+        && python3 -c 'import sys; sys.exit(sys.version_info < (3, 6))' 2>/dev/null; then
+        el_bash_opts=()
+        for el_opt in e u v x; do
+            [[ $- == *${el_opt}* ]] && el_bash_opts+=("-${el_opt}")
+        done
+        exec python3 ./script/version/install_lock.py exec -- "${BASH:-bash}" \
+            ${el_bash_opts[@]+"${el_bash_opts[@]}"} "$0" "$@"
+    fi
+    echo "WARNING: python3 3.6+ or install_lock.py unavailable, install without the install lock." >&2
+fi
 . ./env_var.sh
 EL_USER=${USER}
 EL_HOME=$PWD
@@ -72,6 +93,12 @@ if [[ "${EL_PHASE}" != "poetry" ]]; then
     fi
 
     if [[ ! -n "${DOCKER_BUILD}" ]]; then
+        # Sur s390x, pip compile ce qui n'a pas de roue : on vérifie qu'il en
+        # a les moyens AVANT les venvs, comme install_erplibre.sh. Ce chemin
+        # crée le même venv d'outillage sans passer par lui.
+        if [ "$(uname -m)" = "s390x" ]; then
+            . ./script/install/S390x/build_check.sh
+        fi
         # Install ERPLibre venv
         echo -e "Install ${VENV_ERPLIBRE_PATH} with ${EL_PYTHON_ERPLIBRE_VERSION}"
         # Le code de retour n'était PAS regardé : quand l'interpréteur ne
@@ -180,6 +207,33 @@ if [[ "${EL_PHASE}" != "setup" ]]; then
     # sans jamais nommer la mémoire. On borne d'après la mémoire disponible.
     if [[ "$(uname -m)" == "s390x" ]]; then
         el_build_limit_jobs
+        # PyNaCl n'a pas de roue s390x : PyPI n'en publie que pour x86_64 et
+        # aarch64. Son sdist compile donc une copie embarquée de libsodium
+        # 1.0.20, et son setup.py enchaîne OBLIGATOIREMENT « make check »
+        # dessus. Le test kdf_hkdf y sort en ERREUR sur cette architecture —
+        # 80 tests, un seul fautif — make rend 1, et l'installation s'arrête.
+        # SODIUM_INSTALL=system saute tout ce build et lie l'extension au
+        # libsodium de la distribution, dont la 1.0.22 passe ses 101 tests.
+        #
+        # Conditionné à une bibliothèque d'au moins 1.0.19 : PyNaCl 1.6 appelle
+        # les fonctions AEGIS, apparues dans cette version, et sa compilation
+        # échoue contre une plus ancienne (« implicit declaration of function
+        # crypto_aead_aegis256_* »). Sous ce seuil, ou sans bibliothèque, la
+        # copie embarquée reste le repli ; son « make check » ne tombe pas sur
+        # toutes les distributions s390x.
+        if pkg-config --atleast-version=1.0.19 libsodium 2> /dev/null; then
+            export SODIUM_INSTALL=system
+            echo "  PyNaCl : lié au libsodium du système."
+        else
+            echo "  libsodium absent ou antérieur à 1.0.19 :" \
+                "PyNaCl bâtira sa copie embarquée." >&2
+        fi
+        # grpcio n'a pas de roue s390x non plus, et la BoringSSL qu'il
+        # embarque ne connaît pas cette architecture : sa compilation s'arrête
+        # sur « #error "Unknown target CPU" ». Le lier à l'OpenSSL de la
+        # distribution, dont les en-têtes viennent de libssl-dev, contourne
+        # BoringSSL entièrement.
+        export GRPC_PYTHON_BUILD_SYSTEM_OPENSSL=1
     fi
     "${POETRY_ODOO_PATH}" --version
     # To fix keyring problem when installation is blocked, use

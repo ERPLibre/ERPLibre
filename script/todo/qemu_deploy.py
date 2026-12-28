@@ -2220,6 +2220,11 @@ class QemuDeployMixin:
         for vm in vms:
             parts = self._qemu_deploy_parts_for(vm, spec, dry_run=True)
             print("  " + " ".join(shlex.quote(p) for p in parts))
+        # L'aperçu ne lance aucun deploy_qemu.py : le manque de place s'y
+        # annonce ici, dès une seule VM, sans rien bloquer.
+        refus = self._qemu_lot_disk_refusal(len(vms), n_min=1)
+        if refus:
+            print(f"\n  ⚠ {refus}")
 
     def _qemu_collect_vms_cli(self, mod):
         """Invites en ligne : architecture, catalogue, ressources, noms.
@@ -3503,6 +3508,35 @@ class QemuDeployMixin:
                 return self._qemu_deploie_spec_corps(spec, coupee, session)
         return self._qemu_deploie_spec_corps(spec, coupee, session)
 
+    def _qemu_lot_disk_refusal(self, n_vms, n_min=2):
+        """Le refus de deploy_qemu.disk_space_refusal pour un lot de `n_vms`
+        VM créées ensemble dans son --disk-dir par défaut, ou "" ; "" aussi
+        sous `n_min` VM.
+
+        Chaque deploy_qemu.py du lot vérifie le seuil à son propre départ,
+        sur un libre que les autres n'ont pas encore entamé : leurs qcow2
+        creux ne grossissent qu'à l'installation de l'invité. Le lot exige
+        donc le seuil plus VM_INSTALLED_GIB par autre VM, en parallèle comme
+        en série. Au déploiement, une VM seule n'est vérifiée que par
+        deploy_qemu.py ; l'aperçu, qui n'en lance aucun, passe n_min=1. Un
+        module illisible ne bloque pas ; un seuil invalide, si : chaque
+        deploy_qemu.py le refuserait de même. Sans sudo : un répertoire
+        illisible donne un état inconnu, signalé sans bloquer."""
+        if n_vms < max(n_min, 1):
+            return ""
+        try:
+            mod = self._qemu_import_module()
+        except Exception:
+            return ""
+        try:
+            seuil = mod.min_free_gib(None)
+        except SystemExit as exc:
+            return str(exc.code)
+        runner = mod.Runner(use_sudo=False, dry_run=False)
+        return mod.disk_space_refusal(
+            mod.DEFAULT_DISK_DIR, seuil, runner, autres_vms=n_vms - 1
+        )
+
     @staticmethod
     def _qemu_spec_vm(spec, vm):
         """La spec réduite à la seule VM `vm` : tous ses choix de parc, cette
@@ -3621,6 +3655,11 @@ class QemuDeployMixin:
         deploy_start = time.time()
         n_ok = 0
         failed = []
+        refus_lot = self._qemu_lot_disk_refusal(len(jobs))
+        if refus_lot:
+            print(f"\n❌ {refus_lot}\n   {t('Cancelled.')}")
+            failed = [name for _id, name, _parts in jobs]
+            jobs = []
         if jobs:
             workers = min(parallelism, len(jobs))
             print(

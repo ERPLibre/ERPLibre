@@ -23,6 +23,18 @@ try:
 except ModuleNotFoundError as e:
     humanize = None
 
+# Une commande lancée sous le verrou d'installation garde son descripteur :
+# Popen fermerait sinon tout ce qu'il ne transmet pas, et la commande qui
+# reprend le verrou (update_env_version.py) attendrait le processus qui l'a
+# lancée. Hors du dépôt, rien n'est transmis.
+try:
+    from script.version.install_lock import lock_fds
+except ImportError:
+
+    def lock_fds():
+        return ()
+
+
 VENV_ERPLIBRE = ".venv.erplibre"
 
 # Une commande construite ailleurs peut porter un secret en clair : todo.py et
@@ -336,6 +348,7 @@ class Execute:
                 # réponse, et l'on répondait à l'aveugle.
                 bufsize=0,
                 env=my_env,
+                pass_fds=lock_fds(),
             )
 
             sink = getattr(self, "log_sink", None)

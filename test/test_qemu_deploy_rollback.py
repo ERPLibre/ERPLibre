@@ -396,6 +396,7 @@ class BoutEnBout(unittest.TestCase):
         faux = {
             "Runner": lambda **_kw: self.runner,
             "ensure_tools": mock.Mock(),
+            "disk_space_refusal": lambda *_a: "",
             "preflight_firmware": mock.Mock(),
             "host_arch": lambda: "amd64",
             "image_candidates": lambda *a, **k: ["https://x.invalid/i"],

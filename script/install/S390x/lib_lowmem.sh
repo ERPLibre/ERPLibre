@@ -143,9 +143,51 @@ el_build_jobs() {
   echo "${jobs}"
 }
 
+# Gio libres qu'il faut au répertoire temporaire des compilations.
+EL_BUILD_TMP_MIN_GIB="${EL_BUILD_TMP_MIN_GIB:-8}"
+
+# Redirige TMPDIR vers le disque quand le répertoire temporaire courant a
+# moins de ${EL_BUILD_TMP_MIN_GIB} Gio libres.
+#
+# pip bâtit chaque roue sous TMPDIR, et plusieurs à la fois sous Poetry : un
+# arbre de grpc et un de numpy ensemble dépassent 2 Gio. Une distribution qui
+# monte /tmp en tmpfs à la moitié de la RAM (openSUSE Leap 16, Fedora) n'en
+# offre que 2 sur 4 Gio de mémoire, et la compilation s'arrête sur « No space
+# left on device » alors que le disque est presque vide. Le répertoire de
+# remplacement vit dans le cache de l'utilisateur, sur le disque ; il n'est
+# retenu que s'il offre lui-même davantage.
+el_build_tmpdir() {
+  local courant libre cible libre_cible
+  courant="${TMPDIR:-/tmp}"
+  libre="$(df --output=avail -BG "${courant}" 2> /dev/null | tail -1 | tr -dc 0-9)"
+  [ -n "${libre}" ] || return 0
+  [ "${libre}" -ge "${EL_BUILD_TMP_MIN_GIB}" ] && return 0
+  cible="${XDG_CACHE_HOME:-${HOME}/.cache}/erplibre/build-tmp"
+  mkdir -p "${cible}" || return 0
+  libre_cible="$(df --output=avail -BG "${cible}" 2> /dev/null | tail -1 | tr -dc 0-9)"
+  [ -n "${libre_cible}" ] && [ "${libre_cible}" -gt "${libre}" ] || return 0
+  export TMPDIR="${cible}"
+  echo "  ${courant} n'offre que ${libre} Gio : compilations dans ${TMPDIR} (${libre_cible} Gio)."
+}
+
+# Paquets que Poetry construit en même temps. Le budget d'el_build_jobs est
+# PARTAGÉ entre eux : par défaut Poetry en lance nproc + 4 à la fois, chacun
+# avec le parallélisme exporté plus bas, et leur somme dépasse la mémoire même
+# quand chaque paquet seul y tient. Deux plutôt qu'un : la plupart se
+# construisent par setuptools, qui compile un fichier à la fois ; le second
+# paquet occupe les cœurs que le premier laisse, sans dépasser le budget.
+EL_POETRY_BUILD_WORKERS="${EL_POETRY_BUILD_WORKERS:-2}"
+
 # Exporte de quoi brider les moteurs de build. À appeler AVANT « poetry
 # install », dans le shell qui le lance.
 #
+# Le budget d'el_build_jobs borne le TOTAL des compilations simultanées :
+# paquets en parallèle × tâches par paquet ne le dépasse jamais. Un seul
+# fichier de PyGLM demande 2,6 Gio à cc1plus, et Poetry le construit à côté
+# de scipy, de scikit-learn et de rpds-py : borner les tâches sans borner les
+# paquets laisse le tueur de mémoire frapper sur une VM de 10 Gio.
+#
+#   poetry POETRY_INSTALLER_MAX_WORKERS, paquets installés en parallèle.
 #   make   MAKEFLAGS, lu par tout Makefile.
 #   cmake  CMAKE_BUILD_PARALLEL_LEVEL, lu par « cmake --build » (manifold3d).
 #   ninja  aucune variable de parallélisme n'existe — mais meson-python lit
@@ -153,9 +195,17 @@ el_build_jobs() {
 #          « env_ninja = os.environ.get('NINJA') »). On y met une enveloppe
 #          qui ajoute le -j. C'est ce qui sauve matplotlib.
 #   MAX_JOBS  convention de PyTorch et de quelques autres.
+#
+# Le répertoire temporaire est borné lui aussi, par el_build_tmpdir.
 el_build_limit_jobs() {
-  local jobs real wrapper
-  jobs="$(el_build_jobs)"
+  el_build_tmpdir
+  local budget workers jobs real wrapper
+  budget="$(el_build_jobs)"
+  workers="${EL_POETRY_BUILD_WORKERS}"
+  [ "${workers}" -ge 1 ] 2> /dev/null || workers=1
+  [ "${workers}" -gt "${budget}" ] && workers="${budget}"
+  jobs=$((budget / workers))
+  export POETRY_INSTALLER_MAX_WORKERS="${workers}"
   export MAKEFLAGS="-j${jobs}"
   export CMAKE_BUILD_PARALLEL_LEVEL="${jobs}"
   export MAX_JOBS="${jobs}"
@@ -166,5 +216,5 @@ el_build_limit_jobs() {
     chmod +x "${wrapper}"
     export NINJA="${wrapper}"
   fi
-  echo "  compilation bridee a ${jobs} tache(s) simultanee(s)."
+  echo "  compilation bridee a ${workers} paquet(s) x ${jobs} tache(s) simultanee(s)."
 }

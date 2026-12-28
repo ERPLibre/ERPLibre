@@ -914,6 +914,7 @@ class MainOrder(unittest.TestCase):
             **self.mocks,
             "preflight_firmware": self.preflight,
             "ensure_tools": mock.Mock(),
+            "disk_space_refusal": lambda *_a: "",
             "ensure_emulator": mock.Mock(),
             "host_arch": lambda: "amd64",
             "image_candidates": lambda *a, **k: ["https://x.invalid/i"],
