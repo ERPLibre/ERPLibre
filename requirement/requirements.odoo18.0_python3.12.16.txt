@@ -49,7 +49,7 @@ certifi==2026.10.23
 # PyPDF2 ne la corrige. Son alias PYSEC-2026-1835 annonce « corrigée en
 # 3.9.0 », une version de pypdf : PyPDF2 s'arrête à 3.0.1, que l'avis touche
 # aussi, et dont l'API retirée casse les modules OCA qui l'importent.
-pypdf==6.21.4
+pypdf==7.2.0
 
 # Dépendances transitives touchées par des CVE connues (base OSV) : la
 # première version qui les corrige toutes. Chaque épingle l'emporte sur la
