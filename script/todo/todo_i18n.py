@@ -34094,6 +34094,14 @@ TRANSLATIONS = {
         "fr": "Continuer sans cible ? Capacitor listera ses émulateurs (o/N) : ",
         "en": "Continue without a target? Capacitor will list its emulators (y/N): ",
     },
+    "Checking the devices again…": {
+        "fr": "Nouvelle vérification des appareils…",
+        "en": "Checking the devices again…",
+    },
+    "Still no ready device: quit (q), scan again (r, Enter) or use the emulators (e)? ": {
+        "fr": "Toujours aucun appareil prêt : quitter (q), revérifier (r, Entrée) ou utiliser les émulateurs (e) ? ",
+        "en": "Still no ready device: quit (q), scan again (r, Enter) or use the emulators (e)? ",
+    },
     "Build cancelled.": {
         "fr": "Compilation annulée.",
         "en": "Build cancelled.",

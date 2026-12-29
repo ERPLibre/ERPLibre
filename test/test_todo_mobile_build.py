@@ -103,6 +103,9 @@ OUTIL = "script/outil_factice"
 ADDONS = "odoo17.0/addons/Factice_addons"
 
 ADB = "/opt/invented/platform-tools/adb"
+MENU_SANS_CIBLE = (
+    "Still no ready device: quit (q), scan again (r, Enter) or use the emulators (e)? "
+)
 SERIE_USB = "MOBTEST0001"
 SERIE_WIFI = "192.0.2.10:5555"
 TELEPHONE_USB = mobile_adb.Appareil(SERIE_USB, "device", "usb", "TESTPHONE_A")
@@ -553,10 +556,13 @@ class LaCommandeDuMenu(unittest.TestCase):
         todo_i18n._current_lang = "en"
         self.addCleanup(setattr, todo_i18n, "_current_lang", None)
 
-    def _lancer(self, reponses, adb=None, appareils=()):
+    def _lancer(self, reponses, adb=None, appareils=(), relectures=()):
         """(commande finale, input doublé, sortie). La commande vaut None
         quand la compilation ne part pas : seul le renommage a tourné. Par
-        défaut adb manque, et la compilation part sans cible."""
+        défaut adb manque, et la compilation part sans cible.
+
+        `appareils` est ce que rend le premier balayage d'adb, chaque liste
+        de `relectures` ce que rend le balayage suivant."""
         todo = TODO.__new__(TODO)
         todo.execute = mock.Mock()
         todo.execute.exec_command_live.return_value = 0
@@ -569,14 +575,18 @@ class LaCommandeDuMenu(unittest.TestCase):
             mock.patch.object(TODO, "_mobile_rename_preflight", return_value=True),
             mock.patch.object(mobile_adb, "adb_path", return_value=adb),
             mock.patch.object(
-                mobile_adb, "devices", return_value=list(appareils)
+                mobile_adb,
+                "devices",
+                side_effect=[list(appareils), *map(list, relectures)],
             ) as lister,
             mock.patch("builtins.input", side_effect=reponses) as entree,
             contextlib.redirect_stdout(sortie),
         ):
             todo.callback_make_mobile_home({})
         if adb:
-            lister.assert_called_once_with(adb)
+            self.assertEqual(
+                [mock.call(adb)] * (1 + len(relectures)), lister.call_args_list
+            )
         else:
             lister.assert_not_called()
         appels = todo.execute.exec_command_live.call_args_list
@@ -700,22 +710,77 @@ class LaCommandeDuMenu(unittest.TestCase):
         self.assertIsNone(commande)
         self.assertIn("Build cancelled.", sortie)
 
-    def test_none_ready_and_no_cancels_the_build(self):
+    def test_none_ready_and_no_checks_the_phones_again(self):
+        """Non, la réponse par défaut, relit adb avant tout : le téléphone
+        branché entre-temps devient la cible, sans autre question."""
         non_autorise = mobile_adb.Appareil(SERIE_USB, "unauthorized", "usb")
         for reponse in ("", "n"):
             with self.subTest(reponse=reponse):
                 commande, entree, sortie = self._lancer(
-                    ["", "1", "", reponse], ADB, [non_autorise]
+                    ["", "1", "", reponse], ADB, [non_autorise], [[TELEPHONE_USB]]
                 )
-                self.assertIsNone(commande)
-                self.assertIn(f"{SERIE_USB} [USB] (unauthorized)", sortie)
-                self.assertIn("RSA key fingerprint", sortie)
-                self.assertIn("Build cancelled.", sortie)
+                self.assertTrue(
+                    commande.endswith(
+                        f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh"
+                    ),
+                    commande,
+                )
                 self.assertEqual(
                     "Continue without a target? Capacitor will list its"
                     " emulators (y/N): ",
                     entree.call_args_list[-1][0][0],
                 )
+                self.assertIn(f"{SERIE_USB} [USB] (unauthorized)", sortie)
+                self.assertIn("RSA key fingerprint", sortie)
+                self.assertIn("Checking the devices again", sortie)
+                self.assertIn(f"📱 Target: {SERIE_USB} [USB] TESTPHONE A", sortie)
+
+    def test_the_second_scan_offers_the_chooser(self):
+        commande, entree, _ = self._lancer(
+            ["", "1", "", "", "2"], ADB, [], [[TELEPHONE_USB, TELEPHONE_WIFI]]
+        )
+        self.assertIn(f" CAP_TARGET={SERIE_WIFI} ", commande)
+        self.assertEqual(
+            "Device number, Enter for 1, 0 to cancel: ",
+            entree.call_args_list[-1][0][0],
+        )
+
+    def test_still_none_ready_and_quit_cancels_the_build(self):
+        non_autorise = mobile_adb.Appareil(SERIE_USB, "unauthorized", "usb")
+        commande, entree, sortie = self._lancer(
+            ["", "1", "", "", "q"], ADB, [non_autorise], [[non_autorise]]
+        )
+        self.assertIsNone(commande)
+        self.assertIn("Build cancelled.", sortie)
+        self.assertEqual(MENU_SANS_CIBLE, entree.call_args_list[-1][0][0])
+        self.assertEqual(2, sortie.count("RSA key fingerprint"))
+
+    def test_reload_scans_until_a_phone_is_ready(self):
+        """r et Entrée relisent adb et reposent la question tant qu'aucun
+        appareil n'est prêt ; une réponse inconnue la repose sans relire."""
+        commande, entree, sortie = self._lancer(
+            ["", "1", "", "", "x", "r", ""],
+            ADB,
+            [],
+            [[], [], [TELEPHONE_USB]],
+        )
+        self.assertTrue(
+            commande.endswith(f" CAP_TARGET={SERIE_USB} ./mobile/compile_and_run.sh"),
+            commande,
+        )
+        invites = [appel[0][0] for appel in entree.call_args_list]
+        self.assertEqual([MENU_SANS_CIBLE] * 3, invites[4:])
+        self.assertIn("Unknown choice: x", sortie)
+        self.assertEqual(3, sortie.count("No device found."))
+
+    def test_still_none_ready_and_emulators_builds_without_a_target(self):
+        commande, _, _ = self._lancer(["", "1", "", "", "e"], ADB, [], [[]])
+        self.assertEqual(
+            "env -u ORG_GRADLE_PROJECT_slimApk -u ERPLIBRE_MANIFEST_PATH"
+            " -u CAP_TARGET BUNDLE_SKIP_REPOS=1 BUNDLE_SKIP_ERPLIBRE=1"
+            " VITE_DEBUG_DEV=false ./mobile/compile_and_run.sh",
+            commande,
+        )
 
     def test_no_device_and_yes_builds_without_a_target(self):
         commande, _, sortie = self._lancer(["", "1", "", "y"], ADB, [])
@@ -1590,6 +1655,8 @@ class LesTraductions(unittest.TestCase):
             "Device number, Enter for {number}, 0 to cancel: ",
             "No device ready to install the APK.",
             ("Continue without a target? Capacitor will list its emulators (y/N): "),
+            "Checking the devices again…",
+            MENU_SANS_CIBLE,
             "Build cancelled.",
             (
                 "Use Capacitor livereload — the script starts a Vite dev"

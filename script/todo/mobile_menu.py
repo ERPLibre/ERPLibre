@@ -2018,7 +2018,11 @@ class MobileMenuMixin:
         téléphones dès qu'une entrée de `adb devices` ne répond pas. Sans
         adb, la compilation part sans série et Capacitor choisit. Sans appareil
         prêt, chaque appareil vu est affiché avec le geste qui le rend prêt,
-        et la compilation ne part sans série que sur un oui.
+        et la compilation part sans série sur un oui. Le non relit
+        adb : un appareil prêt entre-temps devient la cible, et s'il n'y en
+        a toujours aucun, _mobile_no_target_choice offre de quitter, de
+        relire adb encore, autant de fois qu'il le faut, ou de partir sans
+        série vers les émulateurs.
 
         serial_required sert la compilation qui installe toujours par
         gradle puis `adb install`, sans le menu de Capacitor : sans adb ou
@@ -2035,6 +2039,39 @@ class MobileMenuMixin:
                 f"  {t('adb is not installed: Capacitor will choose the target itself.')}"
             )
             return None, True
+        question = t(
+            "Continue without a target? Capacitor will list its emulators (y/N): "
+        )
+        while True:
+            trouve = self._mobile_scan_target(adb)
+            if trouve is not None:
+                return trouve
+            if serial_required:
+                print(
+                    f"  {t('This APK is installed by adb on a ready device: nothing is built.')}"
+                )
+                return None, False
+            if question is not None:
+                if self._is_yes(input(question)):
+                    return None, True
+                question = None
+                print(t("Checking the devices again…"))
+                continue
+            choix = self._mobile_no_target_choice()
+            if choix == "q":
+                print(t("Build cancelled."))
+                return None, False
+            if choix == "e":
+                return None, True
+
+    def _mobile_scan_target(self, adb):
+        """Un balayage d'adb : (série, poursuivre) quand un appareil prêt
+        tranche, None quand aucun n'est prêt.
+
+        Un seul appareil prêt est pris d'office ; plusieurs passent par
+        _mobile_choose, dont l'annulation rend (None, False). Sans appareil
+        prêt, chaque appareil vu est affiché avec le geste qui le rend
+        prêt, ou, sans aucun appareil, ce qu'il faut vérifier."""
         appareils = mobile_adb.devices(adb)
         prets = [a for a in appareils if a.pret]
         if prets:
@@ -2059,21 +2096,22 @@ class MobileMenuMixin:
             print(
                 f"  {t('No device found. Check the cable carries data (some only charge), that USB debugging is enabled in the Developer options, and that the phone is unlocked.')}"
             )
-        if serial_required:
-            print(
-                f"  {t('This APK is installed by adb on a ready device: nothing is built.')}"
-            )
-            return None, False
-        if self._is_yes(
-            input(
-                t(
-                    "Continue without a target? Capacitor will list its emulators (y/N): "
-                )
-            )
-        ):
-            return None, True
-        print(t("Build cancelled."))
-        return None, False
+        return None
+
+    @staticmethod
+    def _mobile_no_target_choice():
+        """« q » quitter, « r » relire adb, « e » partir sans cible vers les
+        émulateurs de Capacitor ; Entrée vaut « r », et une autre réponse
+        fait reposer la question."""
+        invite = t(
+            "Still no ready device: quit (q), scan again (r, Enter)"
+            " or use the emulators (e)? "
+        )
+        while True:
+            reponse = input(invite).strip().lower() or "r"
+            if reponse in ("q", "r", "e"):
+                return reponse
+            print(t("Unknown choice: {choice}").format(choice=reponse))
 
     def _mobile_devices(self):
         adb = self._mobile_adb()
