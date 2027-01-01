@@ -35951,6 +35951,59 @@ TRANSLATIONS = {
         "fr": "Dans l'application : Médias › Rebalayer. Le dossier doit se trouver dans un dossier de la bibliothèque (ou activez « Tous les médias du téléphone »).",
         "en": "In the app: Media › Rescan. The folder must lie in a library folder (or turn on « All phone media »).",
     },
+    # Navigateur de fichiers : marquer plusieurs entrées, choisir un dossier
+    "Storage volumes": {
+        "fr": "Volumes de stockage",
+        "en": "Storage volumes",
+    },
+    "↑↓ move · Enter: open a folder, mark a file · Space: mark · ←: parent · s: confirm · t: type the paths · q: cancel": {
+        "fr": "↑↓ déplacer · Entrée : ouvrir un dossier, marquer un fichier · Espace : marquer · ← : parent · s : valider · t : taper les chemins · q : annuler",
+        "en": "↑↓ move · Enter: open a folder, mark a file · Space: mark · ←: parent · s: confirm · t: type the paths · q: cancel",
+    },
+    "Nothing marked yet: Space marks a file or a folder.": {
+        "fr": "Rien de marqué : Espace marque un fichier ou un dossier.",
+        "en": "Nothing marked yet: Space marks a file or a folder.",
+    },
+    "{count} marked: {names}": {
+        "fr": "{count} marqué(s) : {names}",
+        "en": "{count} marked: {names}",
+    },
+    "Confirm the {count} marked item(s)": {
+        "fr": "Valider les {count} élément(s) marqué(s)",
+        "en": "Confirm the {count} marked item(s)",
+    },
+    "Nothing marked: Space marks a file or a folder, then s confirms.": {
+        "fr": "Rien de marqué : Espace marque un fichier ou un dossier, puis s valide.",
+        "en": "Nothing marked: Space marks a file or a folder, then s confirms.",
+    },
+    "↑↓ move · Enter: open · ←: parent · s: choose this folder · n: new folder here · r: reread · t: type the path · q: cancel": {
+        "fr": "↑↓ déplacer · Entrée : ouvrir · ← : parent · s : choisir ce dossier · n : nouveau dossier ici · r : relire · t : taper le chemin · q : annuler",
+        "en": "↑↓ move · Enter: open · ←: parent · s: choose this folder · n: new folder here · r: reread · t: type the path · q: cancel",
+    },
+    "Choose this folder": {
+        "fr": "Choisir ce dossier",
+        "en": "Choose this folder",
+    },
+    "{count} file(s) here, not listed": {
+        "fr": "{count} fichier(s) ici, non listé(s)",
+        "en": "{count} file(s) here, not listed",
+    },
+    "This folder cannot be chosen: open a folder inside it, or n names a new one here.": {
+        "fr": "Ce dossier ne peut pas être choisi : ouvrez un dossier qu'il contient, ou n en nomme un nouveau ici.",
+        "en": "This folder cannot be chosen: open a folder inside it, or n names a new one here.",
+    },
+    "This folder cannot be read: r rereads it, ← goes back to the parent.": {
+        "fr": "Ce dossier ne se lit pas : r le relit, ← remonte au dossier parent.",
+        "en": "This folder cannot be read: r rereads it, ← goes back to the parent.",
+    },
+    "No new folder here: open a folder first.": {
+        "fr": "Pas de nouveau dossier ici : ouvrez d'abord un dossier.",
+        "en": "No new folder here: open a folder first.",
+    },
+    "Name of the new folder (Enter: confirm, Esc: back): ": {
+        "fr": "Nom du nouveau dossier (Entrée : valider, Échap : retour) : ",
+        "en": "Name of the new folder (Enter: confirm, Esc: back): ",
+    },
     "The snapshots could not be read:": {
         "fr": "Les instantanés n'ont pas pu être lus :",
         "en": "The snapshots could not be read:",
