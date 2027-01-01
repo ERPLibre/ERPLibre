@@ -21,7 +21,9 @@ la progression d'adb s'affiche au terminal.
 """
 
 import dataclasses
+import errno
 import os
+import posixpath
 import re
 import shlex
 import subprocess
@@ -52,6 +54,11 @@ MAX_FOLDER_BYTES = 240
 #: Les fichiers d'un envoi, comme un import dans l'application.
 MAX_FILES = 500
 BASE_DEFAULT = "/sdcard/Music"
+#: Le haut de PhoneBackend : sa liste est celle des volumes permis.
+TOP = ""
+SHARED_ROOT = "/sdcard"
+#: Le stockage partagé sous son autre nom, ramené à SHARED_ROOT.
+_EMULATED = "/storage/emulated/0"
 SCAN_ACTION = "android.intent.action.MEDIA_SCANNER_SCAN_FILE"
 
 #: La plus longue extension, en caractères, qu'une coupe garde entière.
@@ -76,6 +83,7 @@ _PAQUET_TS = 188
 _RE_BASE = re.compile(
     r"^/(sdcard|storage/emulated/0|storage/[0-9A-F]{4}-[0-9A-F]{4})(/[^/]+)*$"
 )
+_RE_CARTE = re.compile(r"^[0-9A-F]{4}-[0-9A-F]{4}$")
 _RE_SEQUENCES = re.compile(r"[0-9]+|[^0-9]+")
 _RE_MARQUES = re.compile(r"[̀-ͯ]")
 
@@ -449,21 +457,28 @@ def shell_line(*args):
     return " ".join(shlex.quote(a) for a in args)
 
 
-def parse_ls(texte):
-    """(dossiers, fichiers) de la sortie de `ls -1ap` : les dossiers sans
-    leur « / », en ordre naturel, puis l'ensemble des noms de fichiers
-    pliés. Les noms qui commencent par un point (« ./ », « ../ », cachés,
-    copies partielles de l'application) sont laissés de côté."""
+def parse_ls_names(texte):
+    """(dossiers, fichiers) de la sortie de `ls -1ap`, tous deux en ordre
+    naturel et sous leur nom exact, les dossiers sans leur « / ». Les noms
+    qui commencent par un point (« ./ », « ../ », cachés, copies partielles
+    de l'application) sont laissés de côté."""
     dossiers = []
-    fichiers = set()
+    fichiers = []
     for ligne in texte.splitlines():
         if not ligne or ligne.startswith("."):
             continue
         if ligne.endswith("/"):
             dossiers.append(ligne[:-1])
         else:
-            fichiers.add(fold(ligne))
-    return sorted(dossiers, key=natural_key), fichiers
+            fichiers.append(ligne)
+    return sorted(dossiers, key=natural_key), sorted(fichiers, key=natural_key)
+
+
+def parse_ls(texte):
+    """(dossiers, fichiers) de la sortie de `ls -1ap` : les dossiers de
+    parse_ls_names, puis l'ensemble des noms de fichiers pliés."""
+    dossiers, fichiers = parse_ls_names(texte)
+    return dossiers, {fold(f) for f in fichiers}
 
 
 def parse_df(texte):
@@ -484,13 +499,163 @@ def _shell(serial, adb, run, *args):
     )
 
 
-def list_dir(serial, dossier, adb, run=None):
-    """parse_ls du dossier distant, ou None quand ls échoue (dossier absent,
-    appareil perdu)."""
+def list_names(serial, dossier, adb, run=None):
+    """parse_ls_names du dossier distant, ou None quand ls échoue (dossier
+    absent, appareil perdu)."""
     code, sortie = _shell(serial, adb, run, "ls", "-1ap", "--", dossier)
     if code != 0:
         return None
-    return parse_ls(sortie)
+    return parse_ls_names(sortie)
+
+
+def list_dir(serial, dossier, adb, run=None):
+    """parse_ls du dossier distant, ou None quand ls échoue (dossier absent,
+    appareil perdu)."""
+    lecture = list_names(serial, dossier, adb, run)
+    if lecture is None:
+        return None
+    dossiers, fichiers = lecture
+    return dossiers, {fold(f) for f in fichiers}
+
+
+def resolve_album(nom, albums):
+    """(nom, existe déjà) d'un album nommé parmi les dossiers `albums` : le
+    nom exact d'abord, puis un dossier égal sans casse (FAT et FUSE n'en
+    feraient qu'un), sinon `nom` lui-même, à créer."""
+    if nom in albums:
+        return nom, True
+    pli = fold(nom)
+    for existant in albums:
+        if fold(existant) == pli:
+            return existant, True
+    return nom, False
+
+
+class PhoneBackend:
+    """Le fond de lecture de todo_file_browser pour les dossiers d'un
+    téléphone, par `ls` sur adb.
+
+    Les volumes permis sont le stockage partagé (SHARED_ROOT, qui est
+    aussi /storage/emulated/0) et chaque carte /storage/XXXX-XXXX que liste
+    /storage. Au-dessus d'eux, le haut (TOP) liste ces volumes ; aucun
+    chemin hors d'eux, ni caché, ni porteur d'un caractère de contrôle
+    (valid_base) ne se lit : `listing` lève PermissionError sans lancer
+    adb, `child` lève ValueError pour « . », « .. », un nom caché ou un nom
+    qui porte « / ».
+
+    Chaque dossier lu se garde jusqu'à `forget` ; un échec ne se garde
+    pas. `unreadable` est le gabarit de la ligne d'erreur, avec {folder} :
+    ce module n'affiche rien, l'appelant le traduit."""
+
+    def __init__(self, serial, adb, run=None, unreadable="{folder}"):
+        self.serial = serial
+        self.adb = adb
+        self.run = run
+        self._message = unreadable
+        self._cache = {}
+        self._volumes = None
+
+    def volumes(self):
+        """SHARED_ROOT, puis les cartes de /storage en ordre naturel ;
+        SHARED_ROOT seul quand /storage ne se lit pas. Une lecture réussie
+        se garde jusqu'à `forget` ; un échec ne se garde pas, si bien que
+        la lecture suivante redemande /storage au téléphone."""
+        if self._volumes is not None:
+            return list(self._volumes)
+        lecture = list_names(self.serial, "/storage", self.adb, self.run)
+        if lecture is None:
+            return [SHARED_ROOT]
+        cartes = [f"/storage/{d}" for d in lecture[0] if _RE_CARTE.match(d)]
+        self._volumes = [SHARED_ROOT] + cartes
+        return list(self._volumes)
+
+    def normalize(self, chemin):
+        """`chemin` sans « . », « .. », « / » doublé ni final, et
+        /storage/emulated/0 ramené à SHARED_ROOT ; TOP et un chemin
+        relatif restent tels quels."""
+        if not chemin or not chemin.startswith("/"):
+            return chemin
+        n = "/" + posixpath.normpath(chemin).lstrip("/")
+        if n == _EMULATED or n.startswith(_EMULATED + "/"):
+            n = SHARED_ROOT + n[len(_EMULATED) :]
+        return n
+
+    def root_of(self, chemin):
+        """Le volume permis qui contient `chemin` (normalisé), ou None."""
+        n = self.normalize(chemin)
+        if n == SHARED_ROOT or n.startswith(SHARED_ROOT + "/"):
+            return SHARED_ROOT
+        parties = n.split("/")
+        if (
+            len(parties) >= 3
+            and parties[1] == "storage"
+            and _RE_CARTE.match(parties[2])
+        ):
+            return "/storage/" + parties[2]
+        return None
+
+    def allowed(self, chemin):
+        n = self.normalize(chemin)
+        return n == TOP or (self.root_of(n) is not None and valid_base(n))
+
+    def parent(self, chemin):
+        """Le dossier au-dessus ; TOP au-dessus d'un volume (et d'un chemin
+        refusé) ; None au-dessus de TOP."""
+        n = self.normalize(chemin)
+        if n == TOP:
+            return None
+        if not self.allowed(n) or self.root_of(n) == n:
+            return TOP
+        return posixpath.dirname(n)
+
+    def child(self, chemin, nom):
+        if chemin == TOP:
+            n = self.normalize(nom or "")
+            if not n or self.root_of(n) != n:
+                raise ValueError(nom)
+            return n
+        if not nom or "/" in nom or nom.startswith("."):
+            raise ValueError(nom)
+        return self.normalize(chemin) + "/" + nom
+
+    def listing(self, chemin):
+        """(dossiers, fichiers) du dossier ; à TOP, (volumes, [])."""
+        n = self.normalize(chemin)
+        if n == TOP:
+            return self.volumes(), []
+        if not self.allowed(n):
+            raise PermissionError(errno.EACCES, "outside the shared storage", n)
+        if n not in self._cache:
+            lecture = list_names(self.serial, n, self.adb, self.run)
+            if lecture is None:
+                raise OSError(errno.EIO, "ls", n)
+            self._cache[n] = lecture
+        dossiers, fichiers = self._cache[n]
+        return list(dossiers), list(fichiers)
+
+    def forget(self, chemin=None):
+        """Oublie le dossier `chemin`, les volumes pour TOP, ou tout
+        (volumes compris) sans argument."""
+        if chemin is None:
+            self._cache.clear()
+            self._volumes = None
+        elif self.normalize(chemin) == TOP:
+            self._volumes = None
+        else:
+            self._cache.pop(self.normalize(chemin), None)
+
+    def can_choose(self, chemin):
+        """Vrai pour un dossier sous un volume : un envoi va dans un
+        dossier d'album, jamais à la racine d'un volume."""
+        n = self.normalize(chemin)
+        return n != TOP and self.allowed(n) and self.root_of(n) != n
+
+    def can_create(self, chemin):
+        n = self.normalize(chemin)
+        return n != TOP and self.allowed(n)
+
+    def unreadable(self, chemin, exc):
+        return self._message.format(folder=chemin or "/storage")
 
 
 def free_bytes(serial, dossier, adb, run=None):

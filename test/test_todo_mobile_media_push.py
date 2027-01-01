@@ -23,11 +23,18 @@ Ce que ces tests gardent :
 - l'entrée : un nouvel album créé avant l'envoi, un nom déjà pris gardé
   avec un suffixe, un nouvel album qui rejoint son jumeau sans casse,
   l'espace manquant qui refuse tout, Ctrl+C qui retire la copie partielle,
-  un refus de confirmation, sans adb ou sans appareil prêt.
+  un refus de confirmation, sans adb ou sans appareil prêt ;
+- PhoneBackend ne lit rien hors de /sdcard et des cartes, ramène
+  /storage/emulated/0 à /sdcard, lit chaque dossier une fois, et un nom
+  bizarre arrive au téléphone en un seul argument ;
+- les navigateurs, doublés, remplacent les questions sans rien changer au
+  reste : un nouvel album ne se crée qu'après la confirmation, `t`, urwid
+  absent ou hors terminal ramènent les questions.
 """
 
 import contextlib
 import io
+import os
 import re
 import shlex
 import sys
@@ -46,6 +53,7 @@ from script.todo import (  # noqa: E402
     todo_i18n,
 )
 from script.todo import mobile_media_push as mmp  # noqa: E402
+from script.todo import todo_file_browser as tfb  # noqa: E402
 from script.todo.todo import TODO  # noqa: E402
 
 ADB = "/opt/invented/platform-tools/adb"
@@ -586,6 +594,139 @@ DF_SMALL = (
 )
 
 
+class LeTelephoneParcouru(unittest.TestCase):
+    """PhoneBackend : les dossiers du téléphone par `ls`, jamais hors du
+    stockage partagé ni d'une carte, chaque dossier lu une fois."""
+
+    STORAGE = "./\n../\nemulated/\nself/\n1A2B-3C4D/\nabcd-1234/\n"
+
+    def fond(self, ls=None):
+        self.faux = FauxAdb(ls=ls)
+        return mmp.PhoneBackend(
+            SERIAL, ADB, run=self.faux, unreadable="cannot read {folder}"
+        )
+
+    def ls_vus(self):
+        return [m[-1] for m in self.faux.commandes("ls")]
+
+    def test_the_top_lists_the_shared_storage_and_the_cards(self):
+        fond = self.fond(ls={"/storage": self.STORAGE})
+        self.assertEqual((["/sdcard", "/storage/1A2B-3C4D"], []), fond.listing(mmp.TOP))
+        self.assertEqual(
+            "/storage/1A2B-3C4D", fond.child(mmp.TOP, "/storage/1A2B-3C4D")
+        )
+
+    def test_the_top_keeps_sdcard_when_storage_cannot_be_read(self):
+        self.assertEqual((["/sdcard"], []), self.fond().listing(mmp.TOP))
+
+    def test_the_cards_appear_once_storage_reads_again(self):
+        fond = self.fond()
+        self.assertEqual((["/sdcard"], []), fond.listing(mmp.TOP))
+        self.faux.ls["/storage"] = self.STORAGE
+        cartes = (["/sdcard", "/storage/1A2B-3C4D"], [])
+        self.assertEqual(cartes, fond.listing(mmp.TOP))
+        # Une lecture réussie se garde, jusqu'à l'oubli du haut.
+        self.faux.ls["/storage"] = "./\n../\nemulated/\n"
+        self.assertEqual(cartes, fond.listing(mmp.TOP))
+        fond.forget(mmp.TOP)
+        self.assertEqual((["/sdcard"], []), fond.listing(mmp.TOP))
+
+    def test_reread_at_the_volume_list_reads_storage_again(self):
+        fond = self.fond(ls={"/storage": "./\n../\nemulated/\n"})
+        p = tfb.FolderPicker(mmp.TOP, backend=fond, title="Test")
+        self.assertEqual(["/sdcard/"], [w.text for w in p.walker])
+        self.faux.ls["/storage"] = self.STORAGE
+        p.keypress((80, 24), "r")
+        self.assertEqual(
+            ["/sdcard/", "/storage/1A2B-3C4D/"], [w.text for w in p.walker]
+        )
+
+    def test_paths_are_normalised(self):
+        fond = self.fond()
+        self.assertEqual("/sdcard/Music", fond.normalize("/storage/emulated/0/Music/"))
+        self.assertEqual("/sdcard", fond.normalize("/storage/emulated/0"))
+        self.assertEqual("/sdcard/Movies", fond.normalize("/sdcard/Music/../Movies"))
+        self.assertEqual("/sdcard/Music", fond.normalize("//sdcard//Music/."))
+        self.assertEqual(mmp.TOP, fond.normalize(mmp.TOP))
+
+    def test_going_up_stops_at_the_top(self):
+        fond = self.fond()
+        self.assertEqual("/sdcard", fond.parent("/sdcard/Music"))
+        self.assertEqual(mmp.TOP, fond.parent("/sdcard"))
+        self.assertEqual(mmp.TOP, fond.parent("/storage/1A2B-3C4D"))
+        self.assertIsNone(fond.parent(mmp.TOP))
+
+    def test_nothing_outside_the_roots_is_read(self):
+        fond = self.fond(ls={"/data": "./\n../\nsecret/\n"})
+        for chemin in (
+            "/data",
+            "/system/etc",
+            "/sdcard/../data",
+            "/storage/emulated/1",
+            "/storage/self/primary",
+            "/sdcard/.thumbnails",
+            "relative/Music",
+        ):
+            with self.assertRaises(OSError, msg=chemin):
+                fond.listing(chemin)
+        self.assertEqual([], self.faux.shell)
+        for nom in ("..", ".", "a/b", "", ".hidden"):
+            with self.assertRaises(ValueError, msg=nom):
+                fond.child("/sdcard", nom)
+        with self.assertRaises(ValueError):
+            fond.child(mmp.TOP, "/data")
+
+    def test_a_folder_is_read_once_until_forgotten(self):
+        fond = self.fond(ls={"/sdcard/Music": "./\n../\nB/\nA/\nx.mp3\n"})
+        self.assertEqual((["A", "B"], ["x.mp3"]), fond.listing("/sdcard/Music"))
+        fond.listing("/storage/emulated/0/Music")
+        self.assertEqual(["/sdcard/Music"], self.ls_vus())
+        fond.forget("/sdcard/Music")
+        fond.listing("/sdcard/Music")
+        self.assertEqual(2, len(self.ls_vus()))
+        fond.forget()
+        fond.listing("/sdcard/Music")
+        self.assertEqual(3, len(self.ls_vus()))
+
+    def test_odd_names_reach_the_phone_as_one_argument(self):
+        nom = 'L\'été "x" $(rm -rf) a b'
+        chemin = f"/sdcard/Music/{nom}"
+        fond = self.fond(ls={chemin: "./\n../\n"})
+        self.assertEqual(chemin, fond.child("/sdcard/Music", nom))
+        self.assertEqual(([], []), fond.listing(chemin))
+        self.assertEqual([chemin], self.ls_vus())
+
+    def test_a_failed_listing_names_the_folder(self):
+        fond = self.fond()
+        with self.assertRaises(OSError) as ctx:
+            fond.listing("/sdcard/Gone")
+        self.assertEqual(
+            "cannot read /sdcard/Gone", fond.unreadable("/sdcard/Gone", ctx.exception)
+        )
+        # Un échec ne se garde pas : l'essai suivant redemande au téléphone.
+        with self.assertRaises(OSError):
+            fond.listing("/sdcard/Gone")
+        self.assertEqual(2, len(self.ls_vus()))
+
+    def test_what_can_be_chosen_and_created(self):
+        fond = self.fond()
+        self.assertFalse(fond.can_choose(mmp.TOP))
+        self.assertFalse(fond.can_choose("/sdcard"))
+        self.assertFalse(fond.can_choose("/storage/1A2B-3C4D"))
+        self.assertTrue(fond.can_choose("/sdcard/Music"))
+        self.assertTrue(fond.can_choose("/storage/1A2B-3C4D/Albums/Live"))
+        self.assertFalse(fond.can_create(mmp.TOP))
+        self.assertTrue(fond.can_create("/sdcard"))
+        self.assertTrue(fond.can_create("/sdcard/Music"))
+
+    def test_an_album_name_joins_its_folded_twin(self):
+        albums = ["Album A", "Été"]
+        self.assertEqual(("Album A", True), mmp.resolve_album("Album A", albums))
+        self.assertEqual(("Album A", True), mmp.resolve_album("album a", albums))
+        self.assertEqual(("Été", True), mmp.resolve_album("éTÉ", albums))
+        self.assertEqual(("New", False), mmp.resolve_album("New", albums))
+
+
 class MenuPush(unittest.TestCase):
     def setUp(self):
         self.todo = TODO.__new__(TODO)
@@ -605,6 +746,9 @@ class MenuPush(unittest.TestCase):
             )
             pile.enter_context(mock.patch.object(mobile_adb.subprocess, "run", faux))
             pile.enter_context(mock.patch("builtins.input", side_effect=list(reponses)))
+            pile.enter_context(
+                mock.patch.object(TODO, "_mobile_media_push_tui", return_value=False)
+            )
             sortie = io.StringIO()
             pile.enter_context(contextlib.redirect_stdout(sortie))
             self.todo._mobile_media_push()
@@ -832,6 +976,141 @@ class MenuPush(unittest.TestCase):
             entree = todo_i18n.TRANSLATIONS.get(cle)
             self.assertIsNotNone(entree, cle)
             self.assertTrue(entree["fr"] and entree["en"], cle)
+
+
+class MenuPushTui(unittest.TestCase):
+    """Les deux navigateurs à la place des questions : leurs réponses sont
+    doublées, le reste de l'entrée est celui de la saisie."""
+
+    setUp = MenuPush.setUp
+
+    def jouer_tui(self, reponses, faux, sources, cible, navigateur=True):
+        self.nav = mock.Mock()
+        self.nav.pick_paths.side_effect = list(sources)
+        self.nav.pick_folder.side_effect = list(cible)
+        with contextlib.ExitStack() as pile:
+            pile.enter_context(
+                mock.patch.object(mobile_adb, "adb_path", return_value=ADB)
+            )
+            pile.enter_context(mock.patch.object(mobile_adb.subprocess, "run", faux))
+            pile.enter_context(mock.patch("builtins.input", side_effect=list(reponses)))
+            pile.enter_context(
+                mock.patch.object(
+                    mobile_menu, "todo_file_browser", self.nav if navigateur else None
+                )
+            )
+            pile.enter_context(
+                mock.patch.object(mobile_menu.sys.stdin, "isatty", return_value=True)
+            )
+            sortie = io.StringIO()
+            pile.enter_context(contextlib.redirect_stdout(sortie))
+            pile.enter_context(mock.patch.object(sortie, "isatty", return_value=True))
+            self.todo._mobile_media_push()
+        return sortie.getvalue()
+
+    def choix(self, action, value, where=None):
+        return mock.Mock(action=action, value=value, where=where)
+
+    def test_picked_files_go_to_the_picked_folder(self):
+        faux = FauxAdb(ls={"/sdcard/Music/Album A": "./\n../\n"})
+        sources = [self.choix("paths", [str(self.dossier)], str(self.dossier))]
+        cible = [self.choix("folder", "/sdcard/Music/Album A")]
+        sortie = self.jouer_tui(["y"], faux, sources, cible)
+        self.assertEqual(
+            ["/sdcard/Music/Album A/01 Intro.wav", "/sdcard/Music/Album A/02 Next.wav"],
+            [d for _l, d in faux.pushes],
+        )
+        self.assertEqual([], faux.commandes("mkdir"))
+        self.assertEqual("/sdcard/Music/Album A", faux.commandes("df")[0][-1])
+        self.assertIn("2 file(s) sent to /sdcard/Music/Album A.", sortie)
+        depart, fond = self.nav.pick_folder.call_args.args[:2]
+        self.assertEqual(mmp.BASE_DEFAULT, depart)
+        self.assertIsInstance(fond, mmp.PhoneBackend)
+        kw = self.nav.pick_folder.call_args.kwargs
+        self.assertIsNone(kw["new_folder"]("a/b"))
+        self.assertEqual("Live", kw["new_folder"](" Live "))
+        self.assertIn("240", kw["refused_name"])
+
+    def test_the_source_picker_starts_home_then_where_it_was_left(self):
+        faux = FauxAdb(ls={"/sdcard/Music/A": "./\n../\n"})
+        sources = [self.choix("paths", [str(self.dossier)], str(self.dossier))]
+        cible = [self.choix("folder", "/sdcard/Music/A")]
+        self.jouer_tui(["n"], faux, sources, cible)
+        self.assertEqual(os.path.expanduser("~"), self.nav.pick_paths.call_args.args[0])
+        self.jouer_tui(["n"], faux, sources, cible)
+        self.assertEqual(str(self.dossier), self.nav.pick_paths.call_args.args[0])
+        accepte = self.nav.pick_paths.call_args.kwargs["accept"]
+        self.assertTrue(accepte("a.MP3"))
+        self.assertFalse(accepte("a.txt"))
+
+    def test_a_new_folder_is_created_only_after_the_confirmation(self):
+        faux = FauxAdb(ls={"/sdcard/Music": "./\n../\nOther/\n"})
+        sources = [self.choix("paths", [str(self.dossier)], str(self.dossier))]
+        cible = [self.choix("new", ("/sdcard/Music", "Live"))]
+        self.jouer_tui(["n"], faux, sources, cible)
+        self.assertEqual([], faux.commandes("mkdir"))
+        self.assertEqual([], faux.pushes)
+        self.jouer_tui(["y"], faux, sources, cible)
+        self.assertEqual(
+            [["mkdir", "-p", "--", "/sdcard/Music/Live"]], faux.commandes("mkdir")
+        )
+        self.assertEqual(2, len(faux.pushes))
+
+    def test_a_new_folder_joins_its_folded_twin(self):
+        faux = FauxAdb(
+            ls={
+                "/sdcard/Music": "./\n../\nAlbum A/\n",
+                "/sdcard/Music/Album A": "./\n../\n",
+            }
+        )
+        sources = [self.choix("paths", [str(self.dossier)], str(self.dossier))]
+        cible = [self.choix("new", ("/sdcard/Music", "album a"))]
+        self.jouer_tui(["y"], faux, sources, cible)
+        self.assertEqual([], faux.commandes("mkdir"))
+        self.assertEqual("/sdcard/Music/Album A/01 Intro.wav", faux.pushes[0][1])
+
+    def test_typing_instead_falls_back_to_each_question(self):
+        faux = FauxAdb(
+            ls={
+                "/sdcard/Music": "./\n../\nAlbum A/\n",
+                "/sdcard/Music/Album A": "./\n../\n",
+            }
+        )
+        reponses = [shlex.quote(str(self.dossier)), "", "1", "y"]
+        sortie = self.jouer_tui(
+            reponses, faux, [self.choix("type", None)], [self.choix("type", None)]
+        )
+        self.assertIn("2 file(s) sent to /sdcard/Music/Album A.", sortie)
+
+    def test_cancelling_a_browser_sends_nothing(self):
+        faux = FauxAdb(ls={"/sdcard/Music/A": "./\n../\n"})
+        self.jouer_tui([], faux, [None], [])
+        self.assertEqual([], faux.shell)
+        sources = [self.choix("paths", [str(self.dossier)], str(self.dossier))]
+        self.jouer_tui([], faux, sources, [None])
+        self.assertEqual([], faux.pushes)
+
+    def test_a_refused_folder_sends_nothing(self):
+        faux = FauxAdb(ls={"/data/x": "./\n../\n"})
+        sources = [self.choix("paths", [str(self.dossier)], str(self.dossier))]
+        sortie = self.jouer_tui([], faux, sources, [self.choix("folder", "/data/x")])
+        self.assertIn("Refused folder", sortie)
+        self.assertEqual([], faux.pushes)
+
+    def test_without_urwid_the_questions_stay(self):
+        faux = FauxAdb(
+            ls={
+                "/sdcard/Music": "./\n../\nAlbum A/\n",
+                "/sdcard/Music/Album A": "./\n../\n",
+            }
+        )
+        reponses = [shlex.quote(str(self.dossier)), "", "1", "y"]
+        sortie = self.jouer_tui(reponses, faux, [], [], navigateur=False)
+        self.assertIn("2 file(s) sent to /sdcard/Music/Album A.", sortie)
+
+    def test_without_a_terminal_the_questions_stay(self):
+        with mock.patch.object(mobile_menu.sys.stdin, "isatty", return_value=False):
+            self.assertFalse(TODO._mobile_media_push_tui())
 
 
 if __name__ == "__main__":

@@ -36004,6 +36004,15 @@ TRANSLATIONS = {
         "fr": "Nom du nouveau dossier (Entrée : valider, Échap : retour) : ",
         "en": "Name of the new folder (Enter: confirm, Esc: back): ",
     },
+    # Mobile : envoi de médias par les navigateurs
+    "Files or folders to send to the phone": {
+        "fr": "Fichiers ou dossiers à envoyer au téléphone",
+        "en": "Files or folders to send to the phone",
+    },
+    "Album folder on the phone": {
+        "fr": "Dossier d'album sur le téléphone",
+        "en": "Album folder on the phone",
+    },
     "The snapshots could not be read:": {
         "fr": "Les instantanés n'ont pas pu être lus :",
         "en": "The snapshots could not be read:",

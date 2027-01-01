@@ -63,6 +63,7 @@ import getpass
 import io
 import json
 import os
+import posixpath
 import shlex
 import shutil
 import subprocess
@@ -88,6 +89,13 @@ from script.todo import (
 from script.todo.system_menu import affichable
 from script.todo.todo_couleur import retour
 from script.todo.todo_i18n import get_lang, t
+
+try:
+    from script.todo import todo_file_browser
+except Exception:
+    # urwid peut manquer : l'envoi de médias pose alors ses questions au
+    # terminal, chemins tapés ou glissés.
+    todo_file_browser = None
 
 # La racine du dépôt, sous laquelle vit `private/mobile/`.
 RACINE = os.path.normpath(
@@ -4241,12 +4249,11 @@ class MobileMenuMixin:
 
     def _mobile_media_push(self):
         """Envoie des fichiers audio et vidéo de l'ordinateur dans un dossier
-        d'album d'un appareil prêt : les chemins tapés ou glissés dans le
-        terminal (mobile_media_push.collect, chaque fichier reconnu à ses
-        octets), le dossier des albums (/sdcard/Music sur Entrée), un album
-        existant par son numéro ou un nouveau, l'espace libre, puis une
-        confirmation. Rend le nombre de fichiers envoyés, ou None quand
-        rien ne part.
+        d'album d'un appareil prêt : les fichiers et dossiers locaux
+        (_mobile_media_push_sources ; mobile_media_push.collect reconnaît
+        chaque fichier à ses octets), le dossier d'album du téléphone
+        (_mobile_media_push_target), l'espace libre, puis une confirmation.
+        Rend le nombre de fichiers envoyés, ou None quand rien ne part.
 
         Les noms déjà présents se relisent sur le téléphone juste avant
         l'envoi : `adb push` écrase sans rien dire un fichier du même nom,
@@ -4267,17 +4274,9 @@ class MobileMenuMixin:
         if appareil is None:
             return None
         serial = appareil.serial
-        reponse = input(
-            t(
-                "Files or folders to send (paths, drag and drop accepted), Enter to cancel: "
-            )
-        ).strip()
-        if not reponse:
+        chemins = self._mobile_media_push_sources()
+        if not chemins:
             return None
-        try:
-            chemins = shlex.split(reponse)
-        except ValueError:
-            chemins = [reponse]
         fichiers, refus = mobile_media_push.collect(chemins)
         for chemin, raison in refus:
             message = t("Left out: {name} ({reason})")
@@ -4294,18 +4293,10 @@ class MobileMenuMixin:
         for f in fichiers:
             taille = mobile_emulator.format_size(f.taille)
             print(f"    {affichable(f.nom)} ({taille})")
-        base = self._mobile_media_push_base()
-        lecture = mobile_media_push.list_dir(serial, base, adb)
-        if lecture is None:
-            message = t(
-                "Cannot read {folder} on the phone: it does not exist, or adb refused."
-            )
-            print(f"  ⚠ {message.format(folder=affichable(base))}")
+        cible = self._mobile_media_push_target(serial, adb)
+        if cible is None:
             return None
-        albums, _fichiers = lecture
-        album, existe = self._mobile_media_push_album(base, albums)
-        if album is None:
-            return None
+        base, album, existe = cible
         dossier = f"{base}/{album}"
         if not all(c.isprintable() for c in dossier):
             # adb écrit lui-même le chemin distant dans le terminal pendant
@@ -4366,6 +4357,124 @@ class MobileMenuMixin:
             mobile_media_push.rmdir(serial, dossier, adb)
         return envoyes
 
+    @staticmethod
+    def _mobile_media_push_tui():
+        """Vrai quand les navigateurs urwid peuvent s'ouvrir : urwid est
+        installé, l'entrée et la sortie sont un terminal."""
+        return (
+            todo_file_browser is not None and sys.stdin.isatty() and sys.stdout.isatty()
+        )
+
+    def _mobile_media_push_sources(self):
+        """Les chemins locaux à envoyer, ou None quand on annule.
+
+        Au terminal, un PathPicker marque fichiers et dossiers ; il part du
+        dossier où le dernier choix de cette session s'est fait, sinon du
+        dossier personnel, et atténue ce qui n'a pas une extension de média.
+        « t » dans le navigateur, urwid absent ou hors terminal : les
+        chemins se tapent ou se glissent, découpés par shlex."""
+        if self._mobile_media_push_tui():
+            depart = getattr(self, "_media_push_depart", None)
+            if not depart or not os.path.isdir(depart):
+                depart = os.path.expanduser("~")
+            choix = todo_file_browser.pick_paths(
+                depart,
+                accept=lambda nom: mobile_media_push.kind_of(nom) is not None,
+                title=t("Files or folders to send to the phone"),
+            )
+            if choix is None:
+                return None
+            if choix.action == "paths":
+                self._media_push_depart = choix.where
+                return list(choix.value)
+        reponse = input(
+            t(
+                "Files or folders to send (paths, drag and drop accepted), Enter to cancel: "
+            )
+        ).strip()
+        if not reponse:
+            return None
+        try:
+            return shlex.split(reponse)
+        except ValueError:
+            return [reponse]
+
+    def _mobile_media_push_target(self, serial, adb):
+        """(base, album, existe déjà) : le dossier d'album du téléphone,
+        base/album, ou None quand on annule.
+
+        Au terminal, un FolderPicker parcourt les dossiers du téléphone
+        (mobile_media_push.PhoneBackend) à partir de BASE_DEFAULT. Le
+        dossier choisi donne base = son parent et album = son nom ; un
+        nouveau nom, validé par valid_folder, rejoint sans casse un dossier
+        existant du même parent, sinon il se crée après la confirmation
+        d'envoi, comme dans la saisie. « t » dans le navigateur, urwid
+        absent ou hors terminal : _mobile_media_push_target_typed."""
+        if self._mobile_media_push_tui():
+            fond = mobile_media_push.PhoneBackend(
+                serial,
+                adb,
+                unreadable=t(
+                    "Cannot read {folder} on the phone: it does not exist, or adb refused."
+                ),
+            )
+            refus = t(
+                "Refused name: too long (240 bytes), a leading dot, or one of {characters}."
+            )
+            choix = todo_file_browser.pick_folder(
+                mobile_media_push.BASE_DEFAULT,
+                fond,
+                title=t("Album folder on the phone"),
+                new_folder=mobile_media_push.valid_folder,
+                refused_name=refus.format(characters=CARACTERES_REFUSES),
+            )
+            if choix is None:
+                return None
+            if choix.action in ("folder", "new"):
+                return self._mobile_media_push_picked(fond, choix)
+        return self._mobile_media_push_target_typed(serial, adb)
+
+    def _mobile_media_push_picked(self, fond, choix):
+        """(base, album, existe) d'un Choice "folder" ou "new" du
+        FolderPicker, ou None quand la base est refusée ou illisible."""
+        if choix.action == "folder":
+            base, album = posixpath.split(choix.value)
+            existe = True
+        else:
+            base, album = choix.value
+            existe = False
+        if not album or not mobile_media_push.valid_base(base):
+            print(
+                f"  ⚠ {t('Refused folder: start with /sdcard/ or /storage/, no hidden or .. segment.')}"
+            )
+            return None
+        if not existe:
+            try:
+                albums, _fichiers = fond.listing(base)
+            except OSError as exc:
+                print(f"  ⚠ {affichable(fond.unreadable(base, exc))}")
+                return None
+            album, existe = mobile_media_push.resolve_album(album, albums)
+        return base, album, existe
+
+    def _mobile_media_push_target_typed(self, serial, adb):
+        """(base, album, existe) par les questions : le dossier des albums
+        (BASE_DEFAULT sur Entrée), puis un album par son numéro ou un
+        nouveau ; None quand on annule ou que la base ne se lit pas."""
+        base = self._mobile_media_push_base()
+        lecture = mobile_media_push.list_dir(serial, base, adb)
+        if lecture is None:
+            message = t(
+                "Cannot read {folder} on the phone: it does not exist, or adb refused."
+            )
+            print(f"  ⚠ {message.format(folder=affichable(base))}")
+            return None
+        albums, _fichiers = lecture
+        album, existe = self._mobile_media_push_album(base, albums)
+        if album is None:
+            return None
+        return base, album, existe
+
     def _mobile_media_push_base(self):
         """Le dossier des albums sur le téléphone, BASE_DEFAULT sur Entrée ;
         un dossier refusé par valid_base fait reposer la question."""
@@ -4415,13 +4524,7 @@ class MobileMenuMixin:
                 "Refused name: too long (240 bytes), a leading dot, or one of {characters}."
             )
             print(f"  ⚠ {message.format(characters=CARACTERES_REFUSES)}")
-        if nom in albums:
-            return nom, True
-        pli = mobile_media_push.fold(nom)
-        for existant in albums:
-            if mobile_media_push.fold(existant) == pli:
-                return existant, True
-        return nom, False
+        return mobile_media_push.resolve_album(nom, albums)
 
     @staticmethod
     def _mobile_media_push_partial_left(distant):

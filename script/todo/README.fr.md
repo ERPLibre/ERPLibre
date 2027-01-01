@@ -553,23 +553,48 @@ réglages d'Android, qui restent.
 
 `TODO › Exécution › Mobile › [37] Mobile - Envoyer musique et vidéos dans
 un album (adb)` prend le seul appareil prêt, ou le demande par son numéro,
-puis demande les fichiers ou dossiers à envoyer : des chemins tapés ou
-glissés dans le terminal, un dossier donnant les fichiers de son premier
-niveau. Chaque fichier est reconnu à ses 512 premiers octets, avec la
+puis ouvre un navigateur de l'ordinateur pour choisir les fichiers ou
+dossiers à envoyer, un dossier donnant les fichiers de son premier niveau.
+Il part du dossier personnel, ou de celui du dernier choix de la séance,
+et atténue les fichiers sans extension de média. Chaque fichier est reconnu à ses 512 premiers octets, avec la
 table de `MediaSniff` de l'application (MP3, FLAC, WAV, AMR, Ogg Opus,
 Vorbis ou FLAC, la famille MP4, Matroska et WebM, MPEG-TS, AAC) : une page
 ou un document renommé `.mp3` est écarté, comme un fichier dont les octets
 contredisent l'extension et un fichier de plus de 4 Gio, le plus grand
 qu'une carte FAT32 porte. Un nom sans extension de média reçoit celle que
-donnent ses octets. Un envoi compte au plus 500 fichiers. Les albums sont
-les dossiers de `/sdcard/Music` (Entrée), ou d'un autre dossier sous
-`/sdcard/` ou `/storage/` ; on en choisit un par son numéro, ou `n` en crée
-un nouveau, dont le nom est refusé, jamais changé, s'il dépasse 240
-octets, commence par un point ou porte `" * / : < > ? \ |`. Un nouvel
-album dont le nom, sans casse, est celui d'un dossier existant rejoint ce
+donnent ses octets. Un envoi compte au plus 500 fichiers. Un second
+navigateur parcourt ensuite les dossiers du téléphone par adb, à partir de
+`/sdcard/Music` : il ne monte pas plus haut que le stockage partagé
+`/sdcard` (aussi `/storage/emulated/0`) et les cartes `/storage/XXXX-XXXX`,
+listés au-dessus d'eux, et compte les fichiers d'un dossier sans les
+lister. `s` choisit le dossier affiché comme album, jamais le haut d'un
+volume ; `n` y nomme un nouvel album, dont le nom est refusé, jamais
+changé, s'il dépasse 240 octets, commence par un point ou porte
+`" * / : < > ? \ |` ; `r` relit le dossier. Chaque dossier se lit une
+fois par `ls`, et un dossier illisible, ou un appareil disparu, affiche
+une ligne dans la liste. Un nouvel album dont le nom, sans casse, est celui d'un dossier existant rejoint ce
 dossier, puisque FAT et le stockage partagé du téléphone comparent les
-noms sans casse. L'espace libre que lit `df` doit couvrir les fichiers et
-512 Mio de plus, sinon rien ne part.
+noms sans casse, et ne se crée qu'après la confirmation de l'envoi.
+L'espace libre que lit `df` doit couvrir les fichiers et 512 Mio de plus,
+sinon rien ne part.
+
+| Touche | Fichiers de l'ordinateur | Dossiers du téléphone |
+|--------|--------------------------|-----------------------|
+| ↑ ↓, Page préc./suiv. | déplacer | déplacer |
+| Entrée | ouvrir un dossier, marquer un fichier, valider sur la ligne « ✓ » | ouvrir un dossier, choisir sur la ligne « ✓ » |
+| Espace | marquer ou démarquer un fichier ou un dossier | |
+| ← ou Retour arrière | dossier parent | dossier parent, puis les volumes |
+| `s` | valider les entrées marquées | choisir le dossier affiché |
+| `n` | | nommer un nouvel album ici |
+| `r` | | relire le dossier |
+| `t` | taper les chemins plutôt | taper le dossier plutôt |
+| `q` ou Échap | annuler | annuler |
+
+`t`, un terminal sans urwid, ou une entrée qui n'est pas un terminal
+ramènent les questions : des chemins tapés ou glissés dans le terminal,
+puis le dossier des albums (`/sdcard/Music` sur Entrée, ou un autre
+dossier sous `/sdcard/` ou `/storage/`) et un album par son numéro, ou `n`
+pour un nouveau.
 
 Après une confirmation, chaque fichier part par `adb push`, sa
 progression affichée. `adb push` écrase sans rien dire un fichier du même

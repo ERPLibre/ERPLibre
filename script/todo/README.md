@@ -515,22 +515,49 @@ which stay.
 ## Push music and videos to an album
 
 `TODO › Execute › Mobile › [37] Mobile - Push music and videos to an album
-(adb)` takes the only ready device, or asks for one by number, then asks
-for the files or folders to send: paths typed or dragged into the
-terminal, a folder giving the files of its top level. Each file is
+(adb)` takes the only ready device, or asks for one by number, then
+opens a browser of the computer to pick the files or folders to send, a
+folder giving the files of its top level. It starts in the home folder,
+or where the last pick of the session was made, and dims the files
+without a media extension. Each file is
 checked by its first 512 bytes with the table of the app's `MediaSniff`
 (MP3, FLAC, WAV, AMR, Ogg Opus, Vorbis or FLAC, the MP4 family, Matroska
 and WebM, MPEG-TS, AAC): a page or a document renamed `.mp3` is left out,
 so is a file whose bytes contradict its extension, and a file over 4 GiB,
 the largest a FAT32 card holds. A name without a media extension gets the
-one its bytes give. A sending holds at most 500 files. The albums are the
-folders of `/sdcard/Music` (Enter), or of another folder under `/sdcard/`
-or `/storage/`; one is chosen by its number, or `n` makes a new one, whose
-name is refused, never changed, when it is over 240 bytes, starts with a
-dot or holds `" * / : < > ? \ |`. A new album whose name matches an
+one its bytes give. A sending holds at most 500 files. A second browser
+then walks the folders of the phone over adb, from `/sdcard/Music`: it
+goes no higher than the shared storage `/sdcard` (also
+`/storage/emulated/0`) and the cards `/storage/XXXX-XXXX`, listed above
+them, and counts the files of a folder without listing them. `s` chooses
+the folder shown as the album, never the top of a volume; `n` names a new
+album there, whose name is refused, never changed, when it is over 240
+bytes, starts with a dot or holds `" * / : < > ? \ |`; `r` reads the
+folder again. Each folder is read once by `ls`, and a folder that cannot
+be read, or a device gone, shows a line in the list. A new album whose
+name matches an
 existing folder without case joins that folder, as FAT and the phone's
-shared storage compare names without case. The free space `df` reads must
-cover the files plus 512 MiB, else nothing is sent.
+shared storage compare names without case, and is created only after the
+confirmation of the sending. The free space `df` reads must cover the
+files plus 512 MiB, else nothing is sent.
+
+| Key | Files of the computer | Folders of the phone |
+|-----|-----------------------|----------------------|
+| ↑ ↓, Page Up/Down | move | move |
+| Enter | open a folder, mark a file, confirm on the « ✓ » line | open a folder, choose on the « ✓ » line |
+| Space | mark or unmark a file or a folder | |
+| ← or Backspace | parent folder | parent folder, then the volumes |
+| `s` | confirm the marked entries | choose the folder shown |
+| `n` | | name a new album here |
+| `r` | | read the folder again |
+| `t` | type the paths instead | type the folder instead |
+| `q` or Esc | cancel | cancel |
+
+`t`, a terminal without urwid, or an input that is not a terminal bring
+back the questions: paths typed or dragged into the terminal, then the
+folder of the albums (`/sdcard/Music` on Enter, or another folder under
+`/sdcard/` or `/storage/`) and an album by its number, or `n` for a new
+one.
 
 After a confirmation, each file goes by `adb push`, its progress shown.
 `adb push` overwrites a file of the same name silently, so the names of

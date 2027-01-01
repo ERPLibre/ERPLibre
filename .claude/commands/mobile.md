@@ -142,7 +142,11 @@ npx cap open android     # Ouvrir Android Studio
   ou dossiers de l'ordinateur poussés par `adb push` dans un dossier d'album
   sous `/sdcard/Music` (ou un autre dossier du stockage partagé), chaque
   fichier reconnu à ses octets, un nom déjà pris gardé avec « (2) », lus par
-  `script/todo/mobile_media_push.py`
+  `script/todo/mobile_media_push.py`. Deux navigateurs urwid
+  (`todo_file_browser.PathPicker`, puis `FolderPicker` sur
+  `mobile_media_push.PhoneBackend`, confiné à `/sdcard` et aux cartes)
+  choisissent les sources et le dossier ; `t` ou l'absence d'urwid ramène
+  les questions
 - **Compilation native, protoc et flatc hôtes** : le manifeste fige
   sentencepiece `v0.2.3` et whisper.cpp `v1.9.6`. sentencepiece `v0.2.3`
   récupère protobuf et flatbuffers et exige un `protoc` et un `flatc`
