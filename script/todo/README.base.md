@@ -62,6 +62,7 @@ boundary.
 | `mobile_call_probe.py` | the app checkouts that carry the call probe, or that read `CALL_VOICE`, read from `git worktree list --porcelain`, the commands that build the bench APK with the probe or with voice calls on, and the check that a bench launch is ignored |
 | `mobile_app_top.py` | the RAM and CPU ranking of a phone's apps, read from `dumpsys meminfo` and `top` (or `dumpsys cpuinfo`), entry [18] of the Mobile menu |
 | `mobile_app_ports.py` | the network ports of a phone and the app that holds each, read from `ss`, else `netstat`, else `/proc/net`, the uid matched to its package by `list packages -U`, the export of a reading with its public addresses masked and the comparison of two readings, entry [19] of the Mobile menu |
+| `mobile_media_push.py` | music and videos pushed from the computer into an album folder of a phone: each file recognised by its first bytes (the table of the app's `MediaSniff`), names cleaned and kept unique without case, the free space read by `df`, every `adb shell` line quoted, entry [37] of the Mobile menu |
 | `mobile_bench.py` | the test bench's pure core: names, ports, URLs, the Odoo conf and ntfy `server.yml`, `state.json` and `bench.env`, the LAN address choice, the run.py summary parsing |
 | `mobile_bench_server.py` | the bench's PostgreSQL databases, module export, Odoo, the two proxies, ntfy, STUN and the web peer as processes with pidfiles and health checks |
 | `mobile_bench_stun.py` | the bench's STUN responder: RFC 5389 Binding only, over UDP |
@@ -516,6 +517,65 @@ the emulator stops; network and airplane mode are Android settings,
 which stay.
 
 
+## Push music and videos to an album
+
+`TODO › Execute › Mobile › [37] Mobile - Push music and videos to an album
+(adb)` takes the only ready device, or asks for one by number, then
+opens a browser of the computer to pick the files or folders to send, a
+folder giving the files of its top level. It starts in the home folder,
+or where the last pick of the session was made, and dims the files
+without a media extension. Each file is
+checked by its first 512 bytes with the table of the app's `MediaSniff`
+(MP3, FLAC, WAV, AMR, Ogg Opus, Vorbis or FLAC, the MP4 family, Matroska
+and WebM, MPEG-TS, AAC): a page or a document renamed `.mp3` is left out,
+so is a file whose bytes contradict its extension, and a file over 4 GiB,
+the largest a FAT32 card holds. A name without a media extension gets the
+one its bytes give. A sending holds at most 500 files. A second browser
+then walks the folders of the phone over adb, from `/sdcard/Music`: it
+goes no higher than the shared storage `/sdcard` (also
+`/storage/emulated/0`) and the cards `/storage/XXXX-XXXX`, listed above
+them, and counts the files of a folder without listing them. `s` chooses
+the folder shown as the album, never the top of a volume; `n` names a new
+album there, whose name is refused, never changed, when it is over 240
+bytes, starts with a dot or holds `" * / : < > ? \ |`; `r` reads the
+folder again. Each folder is read once by `ls`, and a folder that cannot
+be read, or a device gone, shows a line in the list. A new album whose
+name matches an
+existing folder without case joins that folder, as FAT and the phone's
+shared storage compare names without case, and is created only after the
+confirmation of the sending. The free space `df` reads must cover the
+files plus 512 MiB, else nothing is sent.
+
+| Key | Files of the computer | Folders of the phone |
+|-----|-----------------------|----------------------|
+| ↑ ↓, Page Up/Down | move | move |
+| Enter | open a folder, mark a file, confirm on the « ✓ » line | open a folder, choose on the « ✓ » line |
+| Space | mark or unmark a file or a folder | |
+| ← or Backspace | parent folder | parent folder, then the volumes |
+| `s` | confirm the marked entries | choose the folder shown |
+| `n` | | name a new album here |
+| `r` | | read the folder again |
+| `t` | type the paths instead | type the folder instead |
+| `q` or Esc | cancel | cancel |
+
+`t`, a terminal without urwid, or an input that is not a terminal bring
+back the questions: paths typed or dragged into the terminal, then the
+folder of the albums (`/sdcard/Music` on Enter, or another folder under
+`/sdcard/` or `/storage/`) and an album by its number, or `n` for a new
+one.
+
+After a confirmation, each file goes by `adb push`, its progress shown.
+`adb push` overwrites a file of the same name silently, so the names of
+the folder are read on the phone first: a name already there, compared
+without case, keeps both files, the new one getting « (2) », « (3) »…
+Each file sent is announced to Android's media scanner. Ctrl+C during a
+push removes that partial file from the phone and stops, the files
+already sent staying; a failed push is removed too, and the next file
+goes on. A new album left empty is removed. The entry cannot read the
+app's library folders: Media › Rescan in the app lists the album when its
+folder lies in one of them, or with « All phone media » turned on.
+
+
 <!-- [fr] -->
 TODO est un robot assistant pour utiliser ERPLibre
 Exécutez-le avec `./script/todo/todo.py` ou `make todo`.
@@ -576,6 +636,7 @@ frontière.
 | `mobile_call_probe.py` | les dépôts de l'application qui portent la sonde d'appel, ou qui lisent `CALL_VOICE`, lus dans `git worktree list --porcelain`, les commandes qui construisent l'APK du banc avec la sonde ou aux appels vocaux allumés, et l'épreuve qui vérifie qu'un lancement du banc est ignoré |
 | `mobile_app_top.py` | le classement RAM et CPU des applications d'un téléphone, lu dans `dumpsys meminfo` et `top` (ou `dumpsys cpuinfo`), l'entrée [18] du menu Mobile |
 | `mobile_app_ports.py` | les ports réseau d'un téléphone et l'application qui tient chacun, lus par `ss`, sinon `netstat`, sinon `/proc/net`, l'uid rapproché de son paquet par `list packages -U`, l'export d'un relevé aux adresses publiques masquées et la comparaison de deux relevés, l'entrée [19] du menu Mobile |
+| `mobile_media_push.py` | la musique et les vidéos envoyées de l'ordinateur dans un dossier d'album d'un téléphone : chaque fichier reconnu à ses premiers octets (la table de `MediaSniff` de l'application), les noms nettoyés et gardés uniques sans casse, l'espace libre lu par `df`, chaque ligne `adb shell` citée, l'entrée [37] du menu Mobile |
 | `mobile_bench.py` | le cœur pur du banc d'essai : noms, ports, URL, la conf Odoo et le `server.yml` de ntfy, `state.json` et `bench.env`, le choix de l'adresse LAN, la lecture du résumé de run.py |
 | `mobile_bench_server.py` | les bases PostgreSQL du banc, l'export du module, Odoo, les deux mandataires, ntfy, STUN et le pair web en processus avec pidfiles et vérifications de santé |
 | `mobile_bench_stun.py` | le répondeur STUN du banc : Binding seul (RFC 5389), en UDP |
@@ -1065,3 +1126,62 @@ chargeur (`power ac`, `power status`), ou remet tout à la normale ; l'état
 est montré de nouveau après chaque action. Débit, latence et batterie
 tiennent jusqu'à l'arrêt de l'émulateur ; réseau et mode avion sont des
 réglages d'Android, qui restent.
+
+## Envoyer musique et vidéos dans un album
+
+`TODO › Exécution › Mobile › [37] Mobile - Envoyer musique et vidéos dans
+un album (adb)` prend le seul appareil prêt, ou le demande par son numéro,
+puis ouvre un navigateur de l'ordinateur pour choisir les fichiers ou
+dossiers à envoyer, un dossier donnant les fichiers de son premier niveau.
+Il part du dossier personnel, ou de celui du dernier choix de la séance,
+et atténue les fichiers sans extension de média. Chaque fichier est reconnu à ses 512 premiers octets, avec la
+table de `MediaSniff` de l'application (MP3, FLAC, WAV, AMR, Ogg Opus,
+Vorbis ou FLAC, la famille MP4, Matroska et WebM, MPEG-TS, AAC) : une page
+ou un document renommé `.mp3` est écarté, comme un fichier dont les octets
+contredisent l'extension et un fichier de plus de 4 Gio, le plus grand
+qu'une carte FAT32 porte. Un nom sans extension de média reçoit celle que
+donnent ses octets. Un envoi compte au plus 500 fichiers. Un second
+navigateur parcourt ensuite les dossiers du téléphone par adb, à partir de
+`/sdcard/Music` : il ne monte pas plus haut que le stockage partagé
+`/sdcard` (aussi `/storage/emulated/0`) et les cartes `/storage/XXXX-XXXX`,
+listés au-dessus d'eux, et compte les fichiers d'un dossier sans les
+lister. `s` choisit le dossier affiché comme album, jamais le haut d'un
+volume ; `n` y nomme un nouvel album, dont le nom est refusé, jamais
+changé, s'il dépasse 240 octets, commence par un point ou porte
+`" * / : < > ? \ |` ; `r` relit le dossier. Chaque dossier se lit une
+fois par `ls`, et un dossier illisible, ou un appareil disparu, affiche
+une ligne dans la liste. Un nouvel album dont le nom, sans casse, est celui d'un dossier existant rejoint ce
+dossier, puisque FAT et le stockage partagé du téléphone comparent les
+noms sans casse, et ne se crée qu'après la confirmation de l'envoi.
+L'espace libre que lit `df` doit couvrir les fichiers et 512 Mio de plus,
+sinon rien ne part.
+
+| Touche | Fichiers de l'ordinateur | Dossiers du téléphone |
+|--------|--------------------------|-----------------------|
+| ↑ ↓, Page préc./suiv. | déplacer | déplacer |
+| Entrée | ouvrir un dossier, marquer un fichier, valider sur la ligne « ✓ » | ouvrir un dossier, choisir sur la ligne « ✓ » |
+| Espace | marquer ou démarquer un fichier ou un dossier | |
+| ← ou Retour arrière | dossier parent | dossier parent, puis les volumes |
+| `s` | valider les entrées marquées | choisir le dossier affiché |
+| `n` | | nommer un nouvel album ici |
+| `r` | | relire le dossier |
+| `t` | taper les chemins plutôt | taper le dossier plutôt |
+| `q` ou Échap | annuler | annuler |
+
+`t`, un terminal sans urwid, ou une entrée qui n'est pas un terminal
+ramènent les questions : des chemins tapés ou glissés dans le terminal,
+puis le dossier des albums (`/sdcard/Music` sur Entrée, ou un autre
+dossier sous `/sdcard/` ou `/storage/`) et un album par son numéro, ou `n`
+pour un nouveau.
+
+Après une confirmation, chaque fichier part par `adb push`, sa
+progression affichée. `adb push` écrase sans rien dire un fichier du même
+nom : les noms du dossier se lisent donc d'abord sur le téléphone, et un
+nom déjà présent, comparé sans casse, garde les deux fichiers, le nouveau
+recevant « (2) », « (3) »… Chaque fichier envoyé est annoncé au scanner de
+médias d'Android. Ctrl+C pendant un envoi retire du téléphone ce fichier
+partiel et s'arrête, les fichiers déjà envoyés restant ; un envoi en échec
+est retiré aussi, et le fichier suivant part. Un nouvel album resté vide
+est retiré. L'entrée ne lit pas les dossiers de la bibliothèque de
+l'application : Médias › Rebalayer y liste l'album quand son dossier se
+trouve dans l'un d'eux, ou avec « Tous les médias du téléphone » activé.
