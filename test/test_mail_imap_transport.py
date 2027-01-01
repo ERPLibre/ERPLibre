@@ -2,8 +2,9 @@
 # © 2026 TechnoLibre (http://www.technolibre.ca)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
+import ssl
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from script.todo.mail.accounts import account_from_preset
 from script.todo.mail.imap_transport import (
@@ -421,9 +422,29 @@ class TestConnect(unittest.TestCase):
         client = MagicMock()
         with patch("imaplib.IMAP4_SSL", return_value=client) as ctor:
             transport = connect(self._account("ssl"), "hunter2")
-        ctor.assert_called_once_with("imap.x.ca", 993, timeout=30)
+        ctor.assert_called_once_with("imap.x.ca", 993, ssl_context=ANY, timeout=30)
         client.login.assert_called_once_with("moi@x.ca", "hunter2")
         self.assertIsInstance(transport, ImaplibTransport)
+
+    def _assert_verified(self, context):
+        self.assertIsInstance(context, ssl.SSLContext)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_ssl_branch_verifies_the_certificate(self):
+        """Sans `ssl_context`, `IMAP4_SSL` prend le contexte non vérifié de
+        la stdlib. `autospec` refuse un nom d'argument que la vraie classe
+        n'accepte pas : le contexte arrive bien là où `imaplib` le lit."""
+        with patch("imaplib.IMAP4_SSL", autospec=True) as ctor:
+            connect(self._account("ssl"), "hunter2")
+        self._assert_verified(ctor.call_args.kwargs["ssl_context"])
+
+    def test_starttls_branch_verifies_the_certificate(self):
+        with patch("imaplib.IMAP4", autospec=True) as ctor:
+            connect(self._account("starttls"), "hunter2")
+        starttls = ctor.return_value.starttls
+        starttls.assert_called_once()
+        self._assert_verified(starttls.call_args.kwargs["ssl_context"])
 
     def test_starttls_branch_upgrades(self):
         client = MagicMock()

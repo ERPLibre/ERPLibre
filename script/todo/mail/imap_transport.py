@@ -605,15 +605,22 @@ def connect(account, secret: str) -> ImaplibTransport:
     """
     import imaplib
 
+    from script.todo.mail.tls import verified_context
+
     conf = account.imap
     delai = _delai_lecture()
     try:
         if conf.security == "ssl":
-            client = imaplib.IMAP4_SSL(conf.host, conf.port, timeout=delai)
+            client = imaplib.IMAP4_SSL(
+                conf.host,
+                conf.port,
+                ssl_context=verified_context(),
+                timeout=delai,
+            )
         else:
             client = imaplib.IMAP4(conf.host, conf.port, timeout=delai)
             if conf.security == "starttls":
-                client.starttls()
+                client.starttls(ssl_context=verified_context())
         if getattr(account, "auth", "login") == "oauth":
             chaine = xoauth2_chain(conf.user, secret)
             try:
